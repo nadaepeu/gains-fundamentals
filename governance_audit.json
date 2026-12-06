@@ -1,224 +1,46 @@
 {
-  "before": "data/20261206T182641Z.json",
-  "after": "data/20261206T212757Z.json",
-  "before_utc": "2026-12-06T18:26:41.342132+00:00",
-  "after_utc": "2026-12-06T21:27:57.060985+00:00",
+  "before": "data/20261206T220002Z.json",
+  "after": "data/20261206T220251Z.json",
+  "before_utc": "2026-12-06T22:00:02.115700+00:00",
+  "after_utc": "2026-12-06T22:02:51.966581+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
         {
           "vault": "gGNS",
           "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-          "before": "12948.81106777632876653",
+          "before": "0",
           "after": "0",
-          "net_change": "-12948.81106777632876653"
+          "net_change": "0"
         },
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "126487.15328",
-          "after": "210.99956",
-          "net_change": "-126276.15372"
+          "before": "626.030439",
+          "after": "633.272371",
+          "net_change": "7.241932"
         },
         {
           "vault": "gETH",
           "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-          "before": "1.376200388981165084",
+          "before": "0.0028202445077625",
           "after": "0.0028202445077625",
-          "net_change": "-1.373380144473402584"
+          "net_change": "0E-16"
         },
         {
           "vault": "gDAI",
           "token": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1",
-          "before": "0.805364460680887238",
+          "before": "0",
           "after": "0",
-          "net_change": "-0.805364460680887238"
+          "net_change": "0"
         }
       ],
-      "claims": [
-        {
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "block": 530887970,
-          "collateral_index": 1,
-          "vault": "gDAI",
-          "claimed_raw": "805364460680887238",
-          "claimed_units": "0.805364460680887238",
-          "candidate_transfers": [
-            {
-              "token": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "805364460680887238",
-              "log_index": 2,
-              "units": "0.805364460680887238"
-            }
-          ],
-          "recipient_status": "unique exact-amount ERC20 transfer from Diamond",
-          "recipient": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "recipient_matches_configured_treasury": true
-        },
-        {
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "block": 530887970,
-          "collateral_index": 2,
-          "vault": "gETH",
-          "claimed_raw": "1378080551986340084",
-          "claimed_units": "1.378080551986340084",
-          "candidate_transfers": [
-            {
-              "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "1378080551986340084",
-              "log_index": 4,
-              "units": "1.378080551986340084"
-            }
-          ],
-          "recipient_status": "unique exact-amount ERC20 transfer from Diamond",
-          "recipient": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "recipient_matches_configured_treasury": true
-        },
-        {
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "block": 530887970,
-          "collateral_index": 3,
-          "vault": "gUSDC",
-          "claimed_raw": "126602228502",
-          "claimed_units": "126602.228502",
-          "candidate_transfers": [
-            {
-              "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "126602228502",
-              "log_index": 6,
-              "units": "126602.228502"
-            }
-          ],
-          "recipient_status": "unique exact-amount ERC20 transfer from Diamond",
-          "recipient": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "recipient_matches_configured_treasury": true
-        },
-        {
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "block": 530887970,
-          "collateral_index": 4,
-          "vault": "gGNS",
-          "claimed_raw": "12948811067776328766530",
-          "claimed_units": "12948.81106777632876653",
-          "candidate_transfers": [
-            {
-              "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "12948811067776328766530",
-              "log_index": 8,
-              "units": "12948.81106777632876653"
-            },
-            {
-              "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "1886575993715737830129",
-              "log_index": 10,
-              "units": "1886.575993715737830129"
-            },
-            {
-              "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "1886575993715737830129",
-              "log_index": 12,
-              "units": "1886.575993715737830129"
-            },
-            {
-              "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "1886575993715737830129",
-              "log_index": 14,
-              "units": "1886.575993715737830129"
-            },
-            {
-              "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "1886575993715737830129",
-              "log_index": 16,
-              "units": "1886.575993715737830129"
-            },
-            {
-              "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-              "from": "0xff162c694eaa571f685030649814282ea457f169",
-              "to": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-              "raw": "1886575993715737830129",
-              "log_index": 18,
-              "units": "1886.575993715737830129"
-            }
-          ],
-          "recipient_status": "unique exact-amount ERC20 transfer from Diamond",
-          "recipient": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "recipient_matches_configured_treasury": true
-        }
-      ],
-      "treasury_outflows": [
-        {
-          "token": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1",
-          "from": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "to": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
-          "raw": "805364460680887238",
-          "log_index": 20,
-          "units": "0.805364460680887238",
-          "vault": "gDAI",
-          "block": 530887970,
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba"
-        },
-        {
-          "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-          "from": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "to": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
-          "raw": "1375456647731165086",
-          "log_index": 21,
-          "units": "1.375456647731165086",
-          "vault": "gETH",
-          "block": 530887970,
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba"
-        },
-        {
-          "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "from": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "to": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
-          "raw": "125358185603",
-          "log_index": 22,
-          "units": "125358.185603",
-          "vault": "gUSDC",
-          "block": 530887970,
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba"
-        },
-        {
-          "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
-          "from": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "to": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
-          "raw": "12948811067776328766530",
-          "log_index": 23,
-          "units": "12948.81106777632876653",
-          "vault": "gGNS",
-          "block": 530887970,
-          "transaction": "0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba",
-          "link": "https://arbiscan.io/tx/0x31fd34b181953463bac1c8e522bffb1c01c6448ac448b44501b06004d0700bba"
-        }
-      ],
+      "claims": [],
+      "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        530863014,
-        530901565
+        530907716,
+        530908391
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -229,16 +51,16 @@
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "49545.940879",
-          "after": "10.48629",
-          "net_change": "-49535.454589"
+          "before": "16.568052",
+          "after": "17.732538",
+          "net_change": "1.164486"
         },
         {
           "vault": "gBTCUSD",
           "token": "0xe4b20925d9e9a62f1e492e15a81dc0de62804dd4",
-          "before": "137.584148582136911857",
+          "before": "0",
           "after": "0",
-          "net_change": "-137.584148582136911857"
+          "net_change": "0"
         }
       ],
       "claims": [],
@@ -249,8 +71,8 @@
         "Treasury outflow scan incomplete for 0xe4b20925d9e9a62f1e492e15a81dc0de62804dd4"
       ],
       "blocks": [
-        66956112,
-        67010489
+        67020115,
+        67020964
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -270,8 +92,8 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        33784586,
-        33795461
+        33797387,
+        33797556
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -282,9 +104,9 @@
         {
           "vault": "gUSDC",
           "token": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
-          "before": "4627.455166",
+          "before": "4628.18573",
           "after": "4628.18573",
-          "net_change": "0.730564"
+          "net_change": "0.00000"
         },
         {
           "vault": "gETH",
@@ -305,8 +127,8 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98584050,
-        98591300
+        98592584,
+        98592697
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
