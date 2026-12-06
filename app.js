@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='1.31';
+const DASHBOARD_VERSION='1.32';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -340,7 +340,7 @@ function relativeValuation(){
     const scope=r=>r.valuation_scope_eligible===true?'Registered token/protocol scope':r.valuation_scope_eligible===false?'Scope not aligned':'Scope not verified';
     const multiple=r=>r.valuation_scope_eligible===true?num(r[multipleKey]):null;
     const valid=rows.filter(r=>multiple(r)!==null&&multiple(r)>0).sort((a,b)=>multiple(a)-multiple(b));
-    const selected=rows.find(r=>r.protocol===relativePeer&&r.protocol!=='gains-network')||rows.find(r=>r.protocol==='dydx'&&num(r.market_cap)>0)||rows.find(r=>r.protocol!=='gains-network'&&num(r.market_cap)>0)||rows.find(r=>r.protocol!=='gains-network');
+    const selected=rows.find(r=>r.protocol===relativePeer&&r.protocol!=='gains-network')||rows.find(r=>r.protocol==='hyperliquid'&&num(r.market_cap)>0)||rows.find(r=>r.protocol==='dydx'&&num(r.market_cap)>0)||rows.find(r=>r.protocol!=='gains-network'&&num(r.market_cap)>0)||rows.find(r=>r.protocol!=='gains-network');
     const periodLabel=reported?'Provider-reported 30d':p==='all'?'Lifetime (not annualized)':p+' completed UTC days';
     const label=field==='revenue'?'Revenue':field==='fees'?'Fees':'Holder revenue';
     const relative=r=>safeRatio(multiple(r),base), capRel=r=>safeRatio(r.market_cap,own.market_cap), flowRel=r=>safeRatio(r[flowKey],own[flowKey]);
