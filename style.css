@@ -64,3 +64,5 @@ body.synthwave{color-scheme:dark;--bg:#100e20;--paper:#1a172d;--ink:#f2effc;--mu
 
 /* v1.30: clearly labeled valuation scenarios and accessible, visible scope. */
 .scenario-scope{display:block;color:var(--muted);font-size:11px;white-space:normal;max-width:28ch;margin-top:3px}.panel details:not(.holdings-detail)>summary{cursor:pointer;color:var(--accent);overflow-wrap:anywhere}.panel .sub a{text-decoration:underline;text-underline-offset:2px}.market-controls select{max-width:100%;min-width:0}.market-controls .filters{max-width:100%}.panel .valuehero{overflow-wrap:anywhere}
+
+.governance-controls{gap:8px;flex-wrap:wrap}.governance-controls button,.governance-controls .button{white-space:normal}.panel:has(.governance-controls) h3{margin:18px 0 6px}.panel:has(.governance-controls) .tablewrap{margin-bottom:10px}
