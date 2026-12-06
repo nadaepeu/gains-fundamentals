@@ -53,3 +53,6 @@ body.synthwave{color-scheme:dark;--bg:#100e20;--paper:#1a172d;--ink:#f2effc;--mu
 
 /* Market comparison context and aggregate-first scorecard. */
 .market-window{margin:0 0 16px;padding:8px 12px;border-left:2px solid var(--accent);background:var(--soft);border-radius:0 6px 6px 0;overflow-wrap:anywhere}
+
+/* Release 1.20: unobtrusive version, explicit update and chart point detail. */
+#version,#updateStatus{font-size:11px;color:var(--muted);display:block}#updateStatus:empty{display:none}#update[hidden]{display:none}#update:not([hidden]){border-color:var(--accent);color:var(--accent);font-weight:700}.chart-card,#chartDialogBody{position:relative}.chart-point-tooltip{position:absolute;z-index:5;pointer-events:none;max-width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel,var(--bg));color:var(--ink);font-size:12px;line-height:1.35;box-shadow:0 3px 12px #0005;overflow-wrap:anywhere}.trend [data-point]{cursor:crosshair}.trend [data-point].point-active,.trend [data-point]:focus{stroke:var(--ink);stroke-width:2;r:5;outline:none}
