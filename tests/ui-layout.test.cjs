@@ -33,3 +33,5 @@ assert.ok(run('overviewCoverageMode="epoch";overviewVaultCoverage()').includes('
 assert.equal(count(run('liveVaultPanel()'),/id="vaultHistoryChoice"/g),1);assert.equal(count(run('vaultCharts()'),/class="panel chart-card"/g),1);
 assert.ok(!run('newsView="news";news()').includes('<h2>Governance operation history</h2>'));
 console.log('All nine pages rendered; section tabs, chart selectors, coverage switching, and News history exclusion passed.');
+const flow=run(`exchangeFlowsPanel({exchange_flows:[{chain:'arbitrum',status:'reconciled',inflow_gns:'7',outflow_gns:'2',net_gns:'5'},{chain:'base',status:'balance_mismatch',inflow_gns:'123456789'}]},'all')`);
+assert.ok(flow.includes('Reconciled'));assert.ok(flow.includes('Balance mismatch'));assert.ok(!flow.includes('123,456,789'));assert.ok(run('liveVaultPanel()').includes('USD price sources &amp; timestamps'));
