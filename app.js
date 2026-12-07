@@ -739,11 +739,13 @@ function receiptSummaryTable(operations){
     })+'<p class="sub">Unique transaction log entries within each vault; no cross-collateral total. Observed gross outgoing collateral is not confirmed OC recovery. Missing receipts and omitted history may understate the observed amount.</p>';
 }
 function recentVaultEventsPanel(){
-    const scans=timelockGroups().filter(([c,g])=>g.recent_vault_events).map(([c,g])=>({chain:c,...g.recent_vault_events}));
+    const scans=timelockGroups().filter(([c,g])=>g.persistent_vault_events||g.recent_vault_events).map(([c,g])=>({chain:c,persistent:!!g.persistent_vault_events,...(g.persistent_vault_events||g.recent_vault_events)}));
     if(!scans.length)return '';
     const rows=scans.flatMap(g=>arr(g.rows).map(r=>({...r,chain:g.chain})));
-    return panel('Recent independent vault events','Rolling block window; unmatched events do not prove direct execution or OC recovery.',table(['Chain','From block','To block','Successful ranges','Omitted'],scans,g=>[esc(chain(g.chain)),fmt(g.from_block,0),fmt(g.to_block,0),esc(arr(g.coverage).filter(r=>r.complete).length+' / '+arr(g.coverage).length),fmt(g.omitted,0)])+table(['Vault','Block','Event','Collateral raw units','Known timelock match','Transaction'],rows,r=>[esc(chain(r.chain)+' / '+r.vault),fmt(r.block,0),esc(r.event||r.kind||'Unknown'),esc(r.assets_raw??'—'),r.known_timelock_execution?'Matched':'Not matched',txLink(r.chain,r.transaction)]));
+    const coverage=scans.flatMap(g=>arr(g.coverage).map(r=>({...r,chain:g.chain,persistent:g.persistent})));
+    return panel('Independent vault event history','Retained indexed events, not lifetime coverage or confirmed OC recovery.',table(['Vault','First indexed block','Last indexed block','Coverage'],coverage,r=>[esc(chain(r.chain)+' / '+r.vault),fmt(r.from_block,0),fmt(r.to_block,0),esc(r.status||(r.complete?'Rolling scan complete':'Rolling scan gap'))])+ '<p class="sub">'+esc(scans.map(g=>chain(g.chain)+': '+arr(g.rows).length+' displayed, '+(g.omitted??0)+' omitted').join(' · '))+'</p>'+table(['Vault','Block','Event','Collateral','Known timelock match','Transaction'],rows,r=>{const v=timelockVault({...r,target:r.address}),d=num(v?.asset_decimals),n=num(r.assets_raw);return [v?vaultLink(v):esc(chain(r.chain)+' / '+r.vault),fmt(r.block,0),esc(r.event||r.kind||'Unknown'),d!==null&&n!==null&&Number.isInteger(d)&&d>=0&&d<=36?fmt(n/10**d,6):esc((r.assets_raw??'—')+' raw units'),r.known_timelock_execution?'Matched':'Not matched',txLink(r.chain,r.transaction)];}));
 }
+
 function ocAssetHistoryPanel(){
     const controllers=timelockGroups().flatMap(([c,g])=>arr(g.controllers).map(r=>({...r,chain:c})));
     const dedicated=controllers.filter(r=>r.vault_asset_history&&Array.isArray(r.vault_asset_history.rows));
