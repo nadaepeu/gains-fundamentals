@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.24';
+const DASHBOARD_VERSION='2.25';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -573,10 +573,42 @@ function protocolGnsTrades(rows){
         const key=r.chain+'/'+tx+'/'+wallet;if(seen.has(key))continue;seen.add(key);out.push({...r,side:buy?'Buy':'Sell',gns:g.units,counter});
     }return out;
 }
+// Aggregate only verified swaps in the loaded archive; no extrapolation across missing days.
+function protocolGnsTradeRaw(value){
+    const m=/^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value??''));
+    if(!m||m[1].length+(m[2]||'').length>100)return null;
+    const exponent=Number(m[3]||0);if(!Number.isInteger(exponent)||Math.abs(exponent)>100)return null;
+    const shift=18+exponent-(m[2]||'').length,n=BigInt(m[1]+(m[2]||''));
+    if(shift>=0)return n*10n**BigInt(shift);
+    const divisor=10n**BigInt(-shift);return n%divisor===0n?n/divisor:null;
+}
+function protocolGnsTradeHistory(trades){
+    const groups=new Map(),days=new Map();let excluded=0,bought=0n,sold=0n,count=0;
+    for(const r of trades){const key=r.chain+'/'+String(r.transaction).toLowerCase();if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+    for(const group of groups.values()){
+        if(group.length!==1){excluded+=group.length;continue;}
+        const r=group[0],raw=protocolGnsTradeRaw(r.gns),day=String(r.day||''),t=Date.parse(day);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==day||raw===null||raw<=0n||!['Buy','Sell'].includes(r.side)){excluded++;continue;}
+        const d=days.get(day)||{day,bought:0n,sold:0n,count:0};
+        if(r.side==='Buy'){d.bought+=raw;bought+=raw;}else{d.sold+=raw;sold+=raw;}d.count++;count++;days.set(day,d);
+    }
+    let cumulative=0n;
+    const rows=[...days.values()].sort((a,b)=>a.day.localeCompare(b.day)).map(d=>{const net=d.bought-d.sold;cumulative+=net;return {...d,net,cumulative};});
+    return {rows,bought,sold,net:bought-sold,count,excluded};
+}
+const protocolGnsAmount=raw=>(raw<0n?'−':'')+exactVaultAmount(raw<0n?-raw:raw,18);
+function protocolGnsTradeHistoryPanel(trades){
+    const h=protocolGnsTradeHistory(trades);if(!h.count)return h.excluded?callout('No unambiguous dated trades available for totals. '+h.excluded+' records excluded.') : '';
+    const points=h.rows.map(r=>({day:r.day,net:Number(r.net)/1e18,cumulative:Number(r.cumulative)/1e18}));
+    return kpis(kpi('Observed GNS bought',protocolGnsAmount(h.bought)),kpi('Observed GNS sold',protocolGnsAmount(h.sold)),kpi('Net GNS acquired',protocolGnsAmount(h.net)),kpi('Verified trades',fmt(h.count,0)))+
+        '<p class="sub">Selected archive and network only · '+esc(h.rows[0].day)+' to '+esc(h.rows.at(-1).day)+' UTC. Totals cover observed trades, not complete protocol activity. Missing dates are not zero.'+(h.excluded?' '+h.excluded+' ambiguous or invalid records excluded from totals.':'')+'</p>'+
+        chartGroup(chart('Observed daily net GNS traded',points,'net',fmt),chart('Cumulative observed net GNS acquired',points,'cumulative',fmt))+
+        '<details class="holdings-detail"><summary>Daily trade totals</summary>'+table(['UTC date','GNS bought','GNS sold','Net GNS','Trades'],h.rows.slice().reverse(),r=>[esc(r.day),esc(protocolGnsAmount(r.bought)),esc(protocolGnsAmount(r.sold)),esc(protocolGnsAmount(r.net)),fmt(r.count,0)])+'</details>';
+}
 function protocolGnsTradesPanel(){
     const trades=protocolGnsTrades(filtered(dailyGovernance?.wallet_exchange_candidates));
     const scope='<p class="sub">Archive: '+esc(dailyGovernance?.archive_month||'Recent retained observations')+' · '+esc(dailyGovernanceMessage||'')+'</p>';
-    return panel('Protocol GNS buys & sells','Observed matched single-pool swaps by configured DAO treasuries or the confirmed Arbitrum operating wallet. Partial evidence; excludes transfers, mint/burn, liquidity events and unsupported routes.',scope+(trades.length?table(['Date UTC','Network / wallet','Side','GNS','Counter-token amount','Counter-token / GNS','Transaction'],trades,r=>[esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),esc(r.side),esc(r.gns),esc(r.counter.units)+' '+addressLink(r.chain,r.counter.token),fmt(Number(r.counter.units)/Number(r.gns),8),txLink(r.chain,r.transaction)]):'<p class="empty">No verified GNS buys or sells in the loaded evidence. This does not establish zero trading activity.</p>'));
+    return panel('Protocol GNS buys & sells','Observed matched single-pool swaps by configured DAO treasuries or the confirmed Arbitrum operating wallet. Partial evidence; excludes transfers, mint/burn, liquidity events and unsupported routes.',scope+(trades.length?protocolGnsTradeHistoryPanel(trades)+'<details class="holdings-detail"><summary>Verified trade transactions ('+trades.length+')</summary>'+table(['Date UTC','Network / wallet','Side','GNS','Counter-token amount','Counter-token / GNS','Transaction'],trades,r=>[esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),esc(r.side),esc(r.gns),esc(r.counter.units)+' '+addressLink(r.chain,r.counter.token),fmt(Number(r.counter.units)/Number(r.gns),8),txLink(r.chain,r.transaction)])+'</details>':'<p class="empty">No verified GNS buys or sells in the loaded evidence. This does not establish zero trading activity.</p>'));
 }
 function walletExchangePanel(){
     const r=dailyGovernance, rows=filtered(r?.wallet_exchange_candidates);
