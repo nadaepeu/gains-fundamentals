@@ -187,3 +187,13 @@ assert.match(run('directionalMatrix()'),/gTrade · Arbitrum API/);
 assert.equal(run('gainsApiCosts({...a().gains_execution_api.rows[0],borrowing_hourly_bps:null},1000,"long",24,10).combined'),null);
 assert.equal(run('gainsApiCosts(a().gains_execution_api.rows[0],1000,"long",24,1).round'),undefined);
 console.log('Native Gains market scenarios: fee floor, signed funding, missing rates and leverage checks passed.');
+// Supply charts must all be rendered, not hidden behind a series selector.
+run('data=validate(snapshot);supplyPeriod="all";distributionView="all";distributionHistoryUnit="gns"');
+const supplyAll=run('supplyPage()');
+for(const title of ['Effective GNS supply history','Contract supply (4 chains)','Legacy GNS equivalent','Reconstructed gross supply','GNS at burn addresses','Calculated GNS market cap','GNS price'])assert.ok(supplyAll.includes('<h2>'+title+'</h2>'),title);
+const distributionAll=run('distribution()');
+for(const title of ['Total identified GNS','Official staked GNS','Legacy staking','GNS backing gGNS','CEX wallets','DEX pools'])assert.ok(distributionAll.includes('<h2>'+title+' history (GNS)</h2>'),title);
+assert.ok(distributionAll.includes('365D %'));
+assert.equal(run(`JSON.stringify(custodyPercentChanges([{day:'2026-12-06',observed_at:'2026-12-06T10:00:00Z',totals:{staking:{coverage_key:'a',gns:'100'}}},{day:'2026-11-30',observed_at:'2026-11-30T10:00:00Z',totals:{staking:{coverage_key:'b',gns:'50'}}},{day:'2026-11-07',observed_at:'2026-11-07T10:00:00Z',totals:{staking:{coverage_key:'a',gns:'0'}}}], 'totals','staking',{coverage_key:'a',gns:'120'},'2026-12-07T10:00:00Z'))`),'[20,null,null,null]');
+assert.equal(run(`(()=>{const token=addressKey(data.chains.find(c=>c.chain==='arbitrum').token),counter='0x'+'1'.repeat(40),row={chain:'arbitrum',wallet:'0x467fa8933ec756a52b84bdcdd538b581450ba91f',transaction:'0x'+'a'.repeat(64),incoming:[{token,units:'100'}],outgoing:[{token:counter,units:'20'}],swap_events:[{category:'swap',pool_verification:{status:'verified_pool',token0:token,token1:counter}}],pool_amount_comparison:{status:'amounts_match'}};const sale={...row,transaction:'0x'+'b'.repeat(64),incoming:row.outgoing,outgoing:row.incoming};return JSON.stringify(protocolGnsTrades([row,row,sale,{...row,transaction:'0x'+'c'.repeat(64),pool_amount_comparison:{status:'amounts_differ'}},{...row,transaction:'0x'+'d'.repeat(64),wallet:counter}]).map(x=>x.side));})()`),'["Buy","Sell"]');
+console.log('Visible supply and custody charts, exact-period percentage changes, and matched protocol GNS trades passed.');
