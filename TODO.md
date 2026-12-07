@@ -161,3 +161,7 @@ Maintain with each release; distinguish implementation from live verification.
 
 - Show ApeChain inventory freshness and completeness separately from canonical backing.
 - Pending: live recovery and pinned bridge mapping verification.
+
+## v2.83 — Independent historical supply events
+- [x] Display token-only historical coverage and complete mint/burn windows independently of shared vault/claim totals.
+- [ ] Verify production coverage and archive stock reconciliation; never sum alternative evidence with shared totals.
