@@ -77,3 +77,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.55: Display completed-day financial archive recovery diagnostics. Recovered provider holder revenue is not verified holder cash flow; valuation field-level backfill remains pending.
 - [x] Pages deployment hotfix reported working by operator; retain separate build/deploy jobs and live version verification.
+
+- [x] Add directional opening/closing fee scenarios on filled quotes and require matched book/funding timestamps for combined costs (v2.56). Historical measured fee matrix remains separate; live verification pending.

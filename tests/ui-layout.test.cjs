@@ -208,6 +208,15 @@ assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"long"
 assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"short",24,10).funding'),2.4);
 assert.equal(run('directionalCosts(a().directional_execution.rows[0],10000,"long",24,10).round'),null);
 assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"long",24,50).round'),undefined);
+assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"long",24,10).modeled_with_fees'),null);
+run(`a().directional_execution.rows[0].taker_fee_scenario={bps:4.5,basis:'standard_tier_assumption'}`);
+assert.ok(Math.abs(run('directionalCosts(a().directional_execution.rows[0],1000,"long",24,10).open_fee')-0.4545)<1e-10);
+assert.ok(Math.abs(run('directionalCosts(a().directional_execution.rows[0],1000,"short",24,10).open_fee')-0.4455)<1e-10);
+assert.ok(Math.abs(run('directionalCosts(a().directional_execution.rows[0],1000,"long",24,10).modeled_with_fees')-18.5)<1e-10);
+assert.equal(run('directionalCosts({...a().directional_execution.rows[0],coin:"xyz:BTC"},1000,"long",24,10).modeled_with_fees'),null);
+assert.equal(run('directionalCosts({...a().directional_execution.rows[0],funding_retrieved_at:new Date(Date.parse(data.observed_at)-180000).toISOString()},1000,"long",24,10).modeled_with_fees'),null);
+assert.equal(run('directionalCosts(a().directional_execution.rows[0],10000,"long",24,10).modeled_with_fees'),null);
+
 assert.equal(run('gainsScenarioCosts(a().gains_execution_scenarios.rows[0],1000,24).combined'),1.8);
 assert.match(run('directionalMatrix()'),/aria-haspopup="dialog"/);
 assert.match(run('directionalMatrix()'),/trading fees excluded/i);
