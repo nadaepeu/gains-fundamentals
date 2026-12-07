@@ -112,15 +112,23 @@ function executionMatrixRows(basis=executionBasis){
 function executionDirection(slug){return ['gains','gmx'].includes(slug)?'Long/short average':'Buy-side';}
 function sameExecutionObservation(a,b){const t=Date.parse(a.stamp);return a.source===b.source&&Number.isFinite(t)&&t===Date.parse(b.stamp);}
 function comparableExecutionRows(r,group){return group.filter(x=>x.size===r.size&&executionDirection(x.slug)===executionDirection(r.slug)&&sameExecutionObservation(r,x));}
+function executionHistoryInPeriod(r){
+    const end=Date.parse(data.completed_at||data.observed_at), stamp=Date.parse(r.as_of), day=Date.parse(r.day), last=Math.floor(end/86400000)*86400000;
+    return Number.isFinite(stamp)&&stamp<=end&&day===Math.floor(stamp/86400000)*86400000&&day>=last-(Number(executionHistoryPeriod)-1)*86400000;
+}
+function executionHistoryCoverage(rows,valid){
+    return `<p class="sub">${valid.length} / ${Number(executionHistoryPeriod)} UTC dates with valid observations · ${rows.length-valid.length} invalid or conflicting retained dates · ${Math.max(0,Number(executionHistoryPeriod)-rows.length)} dates without retained observations.</p>`;
+}
 function executionHistoryPanel(){
     if(executionIsReference(executionBasis))return '';
-    const h=a().execution_history||{}, rows=arr(h.daily).filter(r=>r.basis===executionBasis&&r.asset===tierAsset&&r.notional_usd===Number(tierNotional)&&typeof r.venue==='string'&&typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&Date.parse(r.as_of)<=Date.parse(data.completed_at||data.observed_at));
+    const h=a().execution_history||{}, rows=arr(h.daily).filter(r=>r.basis===executionBasis&&r.asset===tierAsset&&r.notional_usd===Number(tierNotional)&&typeof r.venue==='string'&&typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&executionHistoryInPeriod(r));
     const names=new Map(arr(data.benchmarks).flatMap(b=>arr(b.rows)).map(r=>[r.slug,r.venue]));
     const venues=[...new Set(rows.map(r=>r.venue))].sort();
     const selected=venues.includes(executionHistoryVenue)?executionHistoryVenue:venues.includes('gains')?'gains':venues[0];
-    const series=rows.filter(r=>r.venue===selected&&typeof r.bps==='number'&&Number.isFinite(r.bps)&&r.bps>=0);
+    const selectedRows=rows.filter(r=>r.venue===selected);
+    const series=selectedRows.filter(r=>typeof r.bps==='number'&&Number.isFinite(r.bps)&&r.bps>=0);
     const fmtCost=v=>executionUnit==='bps'?fmt(v,3)+' bps':usd(v*Number(tierNotional)/10000);
-    return panel('Execution cost history','Latest rolling 24h source gauge per UTC day; not realized fills.',selector('tierNotional',[1000,10000,100000,1000000].map(n=>[String(n),usd(n)]),String(tierNotional))+(venues.length?selector('executionHistoryVenue',venues.map(v=>[v,v==='gains'?'gTrade':names.get(v)||v]),selected)+chart((selected==='gains'?'gTrade':names.get(selected)||selected)+' · '+tierAsset+' · '+executionDirection(selected),series,'bps',fmtCost):'<p class="sub">No retained observations for this selection yet.</p>')+'<p class="sub">'+esc(fmt(h.retained_marks,0))+' archived source observations · '+esc(fmt(h.conflicting_marks,0))+' conflicting marks across all series. Missing or conflicting values are not plotted.</p>');
+    return panel('Execution cost history','Latest rolling 24h source gauge per UTC day; not realized fills.',selector('executionHistoryPeriod',[['7','7 days'],['30','30 days'],['90','90 days'],['365','365 days']],executionHistoryPeriod)+selector('tierNotional',[1000,10000,100000,1000000].map(n=>[String(n),usd(n)]),String(tierNotional))+(venues.length?selector('executionHistoryVenue',venues.map(v=>[v,v==='gains'?'gTrade':names.get(v)||v]),selected)+chart((selected==='gains'?'gTrade':names.get(selected)||selected)+' · '+tierAsset+' · '+executionDirection(selected),series,'bps',fmtCost):'<p class="sub">No retained observations for this selection yet.</p>')+executionHistoryCoverage(selectedRows,series)+'<p class="sub">'+esc(fmt(h.retained_marks,0))+' archived source observations · '+esc(fmt(h.conflicting_marks,0))+' conflicting marks across all series. Missing or conflicting values are not plotted.</p>');
 }
 function executionDetail(r,group,other){
     const n=r.size, lev=Number(tierLeverage), comparable=comparableExecutionRows(r,group), best=Math.min(...comparable.map(x=>x.rate)), delta=r.rate-best;
@@ -178,14 +186,15 @@ function fundingMatrix(){
 }
 function executionComparisonPanel(){
     if(executionIsReference(executionBasis))return '';
-    const h=a().execution_history||{}, end=Date.parse(data.completed_at||data.observed_at), rows=arr(h.paired_daily).filter(r=>r.basis===executionBasis&&r.asset===tierAsset&&r.notional_usd===Number(tierNotional)&&typeof r.venue==='string'&&typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&Date.parse(r.as_of)<=end);
+    const h=a().execution_history||{}, end=Date.parse(data.completed_at||data.observed_at), rows=arr(h.paired_daily).filter(r=>r.basis===executionBasis&&r.asset===tierAsset&&r.notional_usd===Number(tierNotional)&&typeof r.venue==='string'&&typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&executionHistoryInPeriod(r));
     const names=new Map(arr(data.benchmarks).flatMap(b=>arr(b.rows)).map(r=>[r.slug,r.venue]));
     const venues=[...new Set(rows.map(r=>r.venue))].sort(), chosen=venues.includes(executionCompareVenue)?executionCompareVenue:venues.includes('hyperliquid')?'hyperliquid':venues[0];
     if(!chosen)return '';
-    const valid=rows.filter(r=>r.venue===chosen&&[r.gains_bps,r.peer_bps].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)).sort((a,b)=>a.day.localeCompare(b.day));
+    const selectedRows=rows.filter(r=>r.venue===chosen);
+    const valid=selectedRows.filter(r=>[r.gains_bps,r.peer_bps].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)).sort((a,b)=>a.day.localeCompare(b.day));
     const peer=names.get(chosen)||(chosen==='hyperliquid'?'Hyperliquid':chosen), same=valid.length>0&&valid.every(r=>r.same_direction_scope===true), fmtCost=v=>executionUnit==='bps'?fmt(v,3)+' bps':usd(v*Number(tierNotional)/10000);
     const latest=valid.at(-1), summary=latest?table(['Matched observation','gTrade','Peer','Difference (peer − gTrade)'],[latest],r=>[esc(r.day),esc(fmtCost(r.gains_bps)),esc(fmtCost(r.peer_bps)),esc(fmtCost(r.peer_bps-r.gains_bps))]):'<p class="sub">No valid matched observations.</p>';
-    return panel('Historical execution comparison','Same source timestamp, market, position size and cost metric. Different direction scopes are descriptive only.',selector('executionCompareVenue',venues.map(v=>[v,names.get(v)||(v==='hyperliquid'?'Hyperliquid':v)]),chosen)+`<p class="sub">${esc(tierAsset)} · ${esc(usd(Number(tierNotional)))} · ${same?'Same direction scope':'Different or unverified direction scopes — not a cost-advantage ranking'}</p>`+summary+(valid.length?chart('Cost difference: '+peer+' minus gTrade',valid,r=>r.peer_bps-r.gains_bps,fmtCost):''));
+    return panel('Historical execution comparison','Same source timestamp, market, position size and cost metric. Different direction scopes are descriptive only.',selector('executionCompareVenue',venues.map(v=>[v,names.get(v)||(v==='hyperliquid'?'Hyperliquid':v)]),chosen)+`<p class="sub">${esc(tierAsset)} · ${esc(usd(Number(tierNotional)))} · ${same?'Same direction scope':'Different or unverified direction scopes — not a cost-advantage ranking'}</p>`+executionHistoryCoverage(selectedRows,valid)+summary+(valid.length?chartGroup(chart('gTrade matched execution metric',valid,'gains_bps',fmtCost),chart(peer+' matched execution metric',valid,'peer_bps',fmtCost),chart('Cost difference: '+peer+' minus gTrade',valid,r=>r.peer_bps-r.gains_bps,fmtCost)):''));
 }
 const marketViews=[['summary','Overview'],['financials','Financials & valuation'],['relative','Relative valuation'],['activity','Volume & activity'],['execution','Trading & execution'],['history','Historical comparison'],['coverage','Data coverage']];
 const marketDirect=new Set(['gains-network','hyperliquid-perps','gmx-evm','gmx-solana','ostium','veranta','variational','jupiter-perpetual-exchange','synfutures']);

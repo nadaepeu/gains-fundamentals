@@ -111,3 +111,6 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.68: Validate asset versions, public manifest checksums and reconstructed metrics; run all JS tests before Pages upload and Chromium navigation/scale smoke tests in an independent CI job.
 - [ ] Verify first hosted CI run and add richer visual/accessibility and live RPC tests.
+
+- [x] v2.69: Historical execution window controls, valid-day coverage, paired gTrade/peer cost charts and signed differences.
+- [ ] Historical indicative fee estimates require separate versioned provenance; keep out of measured series.

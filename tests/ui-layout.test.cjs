@@ -163,6 +163,11 @@ run(`data.benchmarks=data.benchmarks.filter(b=>b.id!=='perp-execution-quality:BT
 run(`executionBasis='open';tierNotional='10000';a().execution_history={daily:[{basis:'open',asset:'BTC',venue:'gains',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,bps:0},{basis:'spread',asset:'BTC',venue:'gains',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,bps:99}],retained_marks:2,conflicting_marks:0}`);
 assert.match(run('executionHistoryPanel()'),/Execution cost history/);
 assert.match(run('executionHistoryPanel()'),/0 bps/);
+assert.match(run('executionHistoryPanel()'),/1 \/ 30 UTC dates/);
+assert.equal(run(`executionHistoryInPeriod({day:new Date(Date.parse(data.observed_at)-40*86400000).toISOString().slice(0,10),as_of:new Date(Date.parse(data.observed_at)-40*86400000).toISOString()})`),false);
+run(`executionHistoryPeriod='90'`);
+assert.match(run('executionHistoryPanel()'),/1 \/ 90 UTC dates/);
+run(`executionHistoryPeriod='30'`);
 assert.doesNotMatch(run('executionHistoryPanel()'),/99 bps/);
 
 run(`a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:1,as_of:data.observed_at}]};executionBasis='open';`);
@@ -352,7 +357,7 @@ run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not c
 // Release and payload diagnostics survive older snapshots.
 run(`delete a().legacy_nfts`);
 assert.match(run('supplyPage()'),/NFT payload missing: refresh Monitor/);
-assert.match(run('supplyPage()'),/Dashboard v2\.68/);
+assert.match(run('supplyPage()'),/Dashboard v2\.69/);
 assert.match(run('supplyPage()'),/Combined theoretical supply/);
 assert.doesNotMatch(run('supplyPage()'),/Effective supply including GFARM2 exposure/);
 run(`a().legacy_nfts={status:'incomplete',errors:[{chain:'ethereum',method:'snapshot pin',reason:'missing_or_stale_pin'}],rows:[{tier:'Bronze',backing_issues:['missing_count']}]}`);
