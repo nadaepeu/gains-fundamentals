@@ -365,7 +365,7 @@ run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not c
 // Release and payload diagnostics survive older snapshots.
 run(`delete a().legacy_nfts`);
 assert.match(run('supplyPage()'),/NFT payload missing: refresh Monitor/);
-assert.match(run('supplyPage()'),/Dashboard v2\.80/);
+assert.match(run('supplyPage()'),/Dashboard v2\.81/);
 assert.match(run('supplyPage()'),/Combined theoretical supply/);
 assert.doesNotMatch(run('supplyPage()'),/Effective supply including GFARM2 exposure/);
 run(`a().legacy_nfts={status:'incomplete',errors:[{chain:'ethereum',method:'snapshot pin',reason:'missing_or_stale_pin'}],rows:[{tier:'Bronze',backing_issues:['missing_count']}]}`);
@@ -397,6 +397,10 @@ assert.match(run('legacyNftPanel()'),/Resumable historical NFT identities/);
 assert.match(run('legacyNftPanel()'),/1,234 cached reads/);
 assert.match(run('legacyNftPanel()'),/654321/);
 assert.match(run('legacyNftPanel()'),/Historical ownership only, never current exposure/);
+run(`a().legacy_nfts.history_backfill={retained_recovered_days:3}`);
+assert.match(run('legacyNftPanel()'),/3 recovered archive days/);
+assert.match(run('legacyNftPanel()'),/Receipt-verified NFTs at observation/);
+assert.match(run('legacyNftPanel()'),/Missing days are not reconstructed/);
 
 
 

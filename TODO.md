@@ -152,3 +152,7 @@ Maintain with each release; distinguish implementation from live verification.
 ## v2.80
 - [x] Display distinct custody and receipt identities and burn/redemption links without automatic exposure deductions.
 - [ ] Verify live identity coverage and classify bridge delivery with independent route evidence.
+
+## v2.81
+- [x] Display daily retirement custody, distinct evidence, retained receipts and conditional supply scenarios; show recovered archive days.
+- [ ] Verify live archive coverage; preserve missing values and keep legacy exposure separate from effective supply.
