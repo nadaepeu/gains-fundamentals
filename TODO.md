@@ -74,3 +74,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v2.53: Show retained identified custody registry additions, removals and category changes; preserve comparable charts and distinguish missing discovery from pool closure. Live verification pending.
 
 - [x] v2.54: Chart dated governance calls and per-vault matched collateral sends; missing days are not zero, exact amounts remain in tables, and OC purpose is not verified. Live browser verification pending.
+
+- [x] v2.55: Display completed-day financial archive recovery diagnostics. Recovered provider holder revenue is not verified holder cash flow; valuation field-level backfill remains pending.
+- [x] Pages deployment hotfix reported working by operator; retain separate build/deploy jobs and live version verification.
