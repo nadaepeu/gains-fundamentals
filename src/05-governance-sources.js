@@ -293,9 +293,30 @@ function collateralSendHistoryContent(){
     const amount=(r,raw)=>{const v=compatible(r),d=v?.asset_decimals;return exactVaultAmount(raw,d)+(v&&Number.isInteger(d)&&d>=0&&d<=36?' '+vaultCollateralUnit(v):'');};
     const totals=[...groups.values()];
     const charts=totals.filter(r=>{const d=compatible(r)?.asset_decimals;return Number.isInteger(d)&&d>=0&&d<=36;}).map(r=>{const v=compatible(r),d=v.asset_decimals;return chart(chain(r.chain)+' · '+v.vault+' matched sends (chart values rounded)',r.days.map(x=>({...x,amount:Number(x.assets_raw)/10**d})),'amount',n=>fmt(n,6)+' '+vaultCollateralUnit(v));});
+    // Recipient totals must reconcile to each accepted daily vault/asset row.
+    const recipientGroups=new Map(), recipientKeys=new Set(), badDays=new Set();
+    const dailyKeys=new Map(rows.map(r=>[[r.chain,r.address,r.asset,r.day].join('/'),r]));
+    for(const r of arr(h.recipient_rows)){
+        const address=addressKey(r.address),asset=addressKey(r.asset),recipient=addressKey(r.recipient);
+        const k=[r.chain,address,asset,r.day].join('/');
+        if(!dailyKeys.has(k))continue;
+        const rk=k+'/'+recipient;
+        if(!recipient||recipientKeys.has(rk)||typeof r.assets_raw!=='string'||!/^[1-9][0-9]{0,89}$/.test(r.assets_raw)||!Number.isSafeInteger(r.count)||r.count<=0){badDays.add(k);continue;}
+        recipientKeys.add(rk);
+        if(!recipientGroups.has(k))recipientGroups.set(k,[]);
+        recipientGroups.get(k).push({...r,address,asset,recipient});
+    }
+    const receiverTotals=new Map();let reconciledDays=0;
+    for(const [k,r] of dailyKeys){
+        const rr=recipientGroups.get(k)||[];
+        if(badDays.has(k)||rr.reduce((n,x)=>n+BigInt(x.assets_raw),0n)!==BigInt(r.assets_raw)||rr.reduce((n,x)=>n+BigInt(x.count),0n)!==BigInt(r.count))continue;
+        reconciledDays++;
+        for(const x of rr){const key=[x.chain,x.address,x.asset,x.recipient].join('/'),g=receiverTotals.get(key)||{...x,total:0n,transactions:0};g.total+=BigInt(x.assets_raw);g.transactions+=x.count;receiverTotals.set(key,g);}
+    }
+    const receiverDetails=Array.isArray(h.recipient_rows)?`<details><summary>Matched send recipients (${reconciledDays}/${rows.length} daily vault/asset rows reconciled)</summary><p class="sub">Recipient ownership and OC purpose unverified. Only reconciled recipient totals are included.</p>${receiverTotals.size?table(['Vault','Recipient','Collateral asset','Transactions','Observed amount'],[...receiverTotals.values()],r=>[label(r),addressLink(r.chain,r.recipient),addressLink(r.chain,r.asset),fmt(r.transactions,0),esc(amount(r,r.total))]):'<p class="sub">No reconciled recipient observations in this selection.</p>'}</details>`:'<p class="sub">Recipient breakdown not collected in this publication.</p>';
     const coverage=`<p class="sub">All exported history: ${esc(fmt(h.matched_transactions,0))} matched transaction candidates · ${esc(fmt(h.excluded_transactions,0))} unmatched or incomplete · ${esc(fmt(h.ambiguous_transactions,0))} ambiguous · ${esc(fmt(h.invalid_send_rows,0))} invalid send rows. ${esc(fmt(h.controllers_with_history,0))} / ${esc(fmt(h.controllers,0))} controllers with history · ${esc(fmt(h.omitted_rows,0))} reported omitted rows${h.controllers_unknown_omission?' · '+esc(fmt(h.controllers_unknown_omission,0))+' controllers with unknown omissions':''}.</p>`;
     const excluded=invalid||duplicates.size?`<p class="sub">${invalid} invalid daily rows · ${duplicates.size} duplicate daily keys excluded by dashboard.</p>`:'';
-    return heading+'<p class="sub">Matched requested amount, recipient, vault event and underlying transfer; OC purpose unverified. Exported calls only, not lifetime totals. Period selection uses UTC calendar dates; absent days are not zero.</p>'+coverage+excluded+(charts.length?chartGroup(...charts):'')+
+    return heading+'<p class="sub">Matched requested amount, recipient, vault event and underlying transfer; OC purpose unverified. Exported calls only, not lifetime totals. Period selection uses UTC calendar dates; absent days are not zero.</p>'+coverage+excluded+receiverDetails+(charts.length?chartGroup(...charts):'')+
         (rows.length?table(['Vault','Collateral asset','Matched transactions','Observed amount'],totals,r=>[label(r),addressLink(r.chain,r.asset),fmt(r.transactions,0),esc(amount(r,r.total))])+`<details><summary>Daily matched send history (${rows.length} rows)</summary>${table(['Day','Vault','Asset','Transactions','Observed amount'],rows,r=>[esc(r.day),label(r),addressLink(r.chain,r.asset),fmt(r.count,0),esc(amount(r,BigInt(r.assets_raw)))])}</details>`:'<p class="sub">No matched send observations in this selection. This does not establish that no collateral was sent.</p>');
 }
 function ocAssetHistoryPanel(){

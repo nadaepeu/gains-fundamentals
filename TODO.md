@@ -99,3 +99,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Display exact-observation historical valuation recovery diagnostics (v2.63); verify recovered points and basis comparability on production data.
 
 - [x] Display comparable treasury USD mark changes (v2.64); [ ] verify live and backfill compatible inventory scopes; do not interpret changes as profit.
+
+- [x] v2.65: Show reconciled matched-send recipient totals in Timelocks; retain exact amounts and period selection.
+- [ ] Verify live recipient coverage; ownership and OC purpose remain unverified.
