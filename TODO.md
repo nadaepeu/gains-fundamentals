@@ -22,3 +22,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Add comparable stacked GNS holdings history (v2.32).
 
 - [x] Show incoming collateral evidence separately from outgoing execution receipts (v2.33); verify live evidence and OC attribution before claiming recovery totals.
+
+- [x] Plot theoretical legacy-adjusted effective supply and surface chain-local mint/burn residuals on Token supply (v2.34); global bridge-adjusted supply remains unverified.
