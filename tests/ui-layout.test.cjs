@@ -147,3 +147,16 @@ assert.match(run('sizeTiers()'),/missing cost component/);
 run(`data.completed_at=new Date(Date.parse(data.observed_at)+1200000).toISOString();a().opening_cost_tiers.rows[0].as_of=data.completed_at`);
 assert.equal(run('executionMatrixRows().length'),2);
 console.log('Execution component matching, diagnostic reasons, zero cost, timestamp-scoped rankings and collection-completion cutoff passed.');
+
+run(`executionBasis='fee';a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:0,as_of:data.completed_at}]}`);
+assert.equal(run('executionMatrixRows().length'),1);
+assert.equal(run('executionMatrixRows()[0].rate'),4);
+assert.match(run('sizeTiers()'),/Implied fee difference/);
+assert.match(run('sizeTiers()'),/4 bps/);
+run(`a().execution_spread.rows[0].mean_spread_impact_bps=4`);
+assert.equal(run('executionMatrixRows()[0].rate'),0);
+run(`a().execution_spread.rows[0].mean_spread_impact_bps=5`);
+assert.equal(run('executionMatrixRows().length'),0);
+run(`a().execution_spread.rows[0].mean_spread_impact_bps=0;a().execution_spread.rows[0].as_of=data.observed_at`);
+assert.equal(run('executionMatrixRows().length'),0);
+console.log('Implied fee matrix: matched components, zero, inconsistent and separate source windows passed.');
