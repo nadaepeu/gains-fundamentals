@@ -66,3 +66,7 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Verify actual benchmark fee/spread; Hyperliquid base-tier fallback is a scenario only (v2.50).
 
 - [x] v2.51: Display retained receipt-matched bridge totals separately from current evidence, with capacity and conflict diagnostics. Complete global issuance reconciliation remains pending.
+
+- [x] v2.52: Isolate synthetic execution-matrix tests from changing production benchmark rows; verify nine independent $100k fallback rows remain separate from matched fee measurements.
+
+- [x] v2.52: Display daily receipt-matched collateral send candidates and exact per-vault/asset totals in Timelocks; retain explicit omitted and ambiguous evidence counts. Historical completeness and OC purpose remain unverified.

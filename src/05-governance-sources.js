@@ -251,6 +251,36 @@ function recentVaultEventsPanel(){
 }
 
 function assetOperationEvidenceLabel(status){return ({lp_operation:'LP operation',depletion_operation:'Depletion operation',scheduled_send:'Scheduled collateral send',unverified_send:'Unverified send',receipt_unavailable:'Receipt unavailable',send_parameters_unavailable:'Parameters unavailable',matched_send_candidate:'Matched send · OC purpose unverified',ambiguous_send:'Ambiguous send evidence',send_not_matched:'Send not matched',unknown_operation:'Unknown operation'})[status]||'Not collected';}
+// These are receipt-matched send candidates, not an OC withdrawal ledger.
+function collateralSendHistoryContent(){
+    const h=a().collateral_send_history;
+    const heading='<h4>Historical matched collateral sends</h4>';
+    if(!h||h.status!=='observed')return heading+'<p class="sub">Not collected yet. Requires a fresh compatible Monitor publication.</p>';
+    const end=Date.parse(data.observed_at), last=Number.isFinite(end)?new Date(end).toISOString().slice(0,10):null;
+    const first=last&&ocHistoryPeriod!=='all'?new Date(Date.parse(last)-(Number(ocHistoryPeriod)-1)*86400000).toISOString().slice(0,10):null;
+    const unique=new Map(),duplicates=new Set();let invalid=0;
+    for(const r of arr(h.rows)){
+        const address=addressKey(r.address),asset=addressKey(r.asset),d=Date.parse(r.day);
+        if(!address||!asset||typeof r.chain!=='string'||!Number.isFinite(d)||new Date(d).toISOString().slice(0,10)!==r.day||!last||r.day>last||typeof r.assets_raw!=='string'||!/^[1-9][0-9]{0,89}$/.test(r.assets_raw)||!Number.isSafeInteger(r.count)||r.count<=0){invalid++;continue;}
+        if(first&&r.day<first)continue;
+        const key=[r.chain,address,asset,r.day].join('/');
+        if(unique.has(key))duplicates.add(key);else unique.set(key,{...r,address,asset});
+    }
+    const rows=[...unique.entries()].filter(([k])=>!duplicates.has(k)).map(([,r])=>r).sort((a,b)=>b.day.localeCompare(a.day));
+    const groups=new Map();
+    for(const r of rows){
+        const k=[r.chain,r.address,r.asset].join('/'),g=groups.get(k)||{...r,total:0n,transactions:0,days:[]};
+        g.total+=BigInt(r.assets_raw);g.transactions+=r.count;g.days.push(r);groups.set(k,g);
+    }
+    const vault=r=>timelockVault({...r,target:r.address}), compatible=r=>{const v=vault(r);return v&&addressKey(v.asset)===r.asset?v:null;};
+    const label=r=>{const v=vault(r);return v?vaultLink(v):addressLink(r.chain,r.address);};
+    const amount=(r,raw)=>{const v=compatible(r),d=v?.asset_decimals;return exactVaultAmount(raw,d)+(v&&Number.isInteger(d)&&d>=0&&d<=36?' '+vaultCollateralUnit(v):'');};
+    const totals=[...groups.values()];
+    const coverage=`<p class="sub">All exported history: ${esc(fmt(h.matched_transactions,0))} matched transaction candidates · ${esc(fmt(h.excluded_transactions,0))} unmatched or incomplete · ${esc(fmt(h.ambiguous_transactions,0))} ambiguous · ${esc(fmt(h.invalid_send_rows,0))} invalid send rows. ${esc(fmt(h.controllers_with_history,0))} / ${esc(fmt(h.controllers,0))} controllers with history · ${esc(fmt(h.omitted_rows,0))} reported omitted rows${h.controllers_unknown_omission?' · '+esc(fmt(h.controllers_unknown_omission,0))+' controllers with unknown omissions':''}.</p>`;
+    const excluded=invalid||duplicates.size?`<p class="sub">${invalid} invalid daily rows · ${duplicates.size} duplicate daily keys excluded by dashboard.</p>`:'';
+    return heading+'<p class="sub">Matched requested amount, recipient, vault event and underlying transfer; OC purpose unverified. Exported calls only, not lifetime totals. Period selection uses UTC calendar dates; absent days are not zero.</p>'+coverage+excluded+
+        (rows.length?table(['Vault','Collateral asset','Matched transactions','Observed amount'],totals,r=>[label(r),addressLink(r.chain,r.asset),fmt(r.transactions,0),esc(amount(r,r.total))])+`<details><summary>Daily matched send history (${rows.length} rows)</summary>${table(['Day','Vault','Asset','Transactions','Observed amount'],rows,r=>[esc(r.day),label(r),addressLink(r.chain,r.asset),fmt(r.count,0),esc(amount(r,BigInt(r.assets_raw)))])}</details>`:'<p class="sub">No matched send observations in this selection. This does not establish that no collateral was sent.</p>');
+}
 function ocAssetHistoryPanel(){
     const controllers=timelockGroups().flatMap(([c,g])=>arr(g.controllers).map(r=>({...r,chain:c})));
     const dedicated=controllers.filter(r=>r.vault_asset_history&&Array.isArray(r.vault_asset_history.rows));
@@ -273,7 +303,7 @@ function ocAssetHistoryPanel(){
     return panel('Vault asset operation history','Direct asset-related schedules and observed execution evidence. Matched sends require matching requested amount, recipient, vault event and token transfer. OC purpose remains unverified. Gross transfers may repeat across batch calls.',
         selector('ocHistoryPeriod',[['all','All retained'],['7','Last 7 days'],['30','Last 30 days'],['365','Last 365 days']],ocHistoryPeriod)+'<p class="sub">Period uses terminal event date, otherwise schedule date, relative to snapshot time. Undated rows appear only in All retained.</p>'+
         `<div class="news-summary"><strong>${ordered.length} of ${allRows.length} retained asset call rows</strong><span>${dedicated.length} / ${controllers.length} controllers with dedicated history${omitted?' · '+omitted+' omitted rows':''}</span></div>`+
-        receiptSummaryTable(ordered)+incomingReceiptTable(ordered)+
+        receiptSummaryTable(ordered)+incomingReceiptTable(ordered)+collateralSendHistoryContent()+
         (ordered.length?table(['Vault','Action','State','Requested amount','Scheduled UTC','Terminal UTC','Gross outgoing collateral in tx','OC evidence','Schedule','Execution / cancellation'],ordered.slice(0,250),o=>{const x=timelockAction(o);return [esc(chain(o.chain)+' / '+x.vault),esc(x.title),esc(state(o)),x.amount===null?'—':esc(fmt(x.amount,6)+' '+x.unit),esc(lockWhen(o.scheduled_at)),esc(lockWhen(o.terminal_at)),evidence(o),esc(assetOperationEvidenceLabel(o.asset_operation_evidence)),txLink(o.chain,o.transaction),txLink(o.chain,o.terminal_transaction)];}):'<p class="sub">No direct asset schedules in this selection. Incomplete controller discovery and indexing prevent a conclusion that no OC recovery has occurred.</p>')+
         (ordered.length>250?'<p class="sub">Latest 250 rows shown; additional rows remain in the metrics JSON.</p>':'')+
         '<p class="sub">Missing execution receipt evidence is unknown. Historical states are last observed, not necessarily current. <a href="#treasury">Compare observed wallet receipts and OC reconciliation</a>.</p>');

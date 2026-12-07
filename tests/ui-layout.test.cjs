@@ -6,7 +6,7 @@ const snapshot=await readMetricsFixture();
 const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#overview'},snapshot});
 // Page builders are pure HTML functions. Skip browser startup and RPC/network calls.
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
-vm.runInContext('data=validate(snapshot)',ctx);
+vm.runInContext('data=validate(JSON.parse(JSON.stringify(snapshot)))',ctx);
 const run=s=>vm.runInContext(s,ctx), count=(s,r)=>(s.match(r)||[]).length;
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS')`),/data-point="2026-12-07 · 12 GNS"/);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`),/data-point="2026-12-07 17:00 · 12 GNS"/);
@@ -113,7 +113,9 @@ assert.match(shell,/id="metricTooltip" role="tooltip" popover="manual"/);
 assert.ok(!run("protocolAssetsPanel()").includes("(conditional)"));
 assert.ok(!run("assetHistory()").includes("(conditional)"));
 assert.ok(run("operatingWalletPanel()").includes("confirmed operating wallet"));
-run(`data=validate(snapshot); tierAsset='BTC'; venueFilter='all'; executionUnit='usd'; marketView='execution'; benchmark='perp-fees'; a().opening_cost_tiers={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_open_bps:4,as_of:data.observed_at},{venue:'hyperliquid',asset:'BTC',notional_usd:10000,mean_open_bps:6,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:100000,mean_open_bps:9,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:100000,mean_open_bps:8,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:1000000,mean_open_bps:5,as_of:'2000-01-01'}]}`);
+// Matrix unit scenarios must not inherit rolling production benchmark rows.
+// Page-render smoke tests above still use the real published snapshot.
+run(`data=validate(JSON.parse(JSON.stringify(snapshot))); data.benchmarks=[{id:'perp-fees:BTC',unit:'bps',stale:false,as_of:data.observed_at,rows:[{slug:'gains',venue:'Gains',mean:4,value:4,success_pct:100},{slug:'hyperliquid',venue:'Hyperliquid',mean:5,value:5,success_pct:100}]}]; a().execution_spread={rows:[]}; a().execution_fees={rows:[]}; tierAsset='BTC'; venueFilter='all'; executionUnit='usd'; marketView='execution'; benchmark='perp-fees'; a().opening_cost_tiers={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_open_bps:4,as_of:data.observed_at},{venue:'hyperliquid',asset:'BTC',notional_usd:10000,mean_open_bps:6,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:100000,mean_open_bps:9,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:100000,mean_open_bps:8,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:1000000,mean_open_bps:5,as_of:'2000-01-01'}]}`);
 assert.equal(run('executionMatrixRows().filter(r=>r.size===10000).length'),2);
 assert.equal(run('executionMatrixRows().filter(r=>r.size>=100000).length'),0);
 assert.match(run('marketExecution()'),/Execution cost matrix/);
@@ -131,6 +133,14 @@ assert.equal(run('executionMatrixRows()[0].rate'),0);
 assert.match(run('marketExecution()'),/Spread \+ impact/);
 run(`a().execution_spread={rows:[]}`);
 assert.equal(run('executionMatrixRows().length'),0); // never use all-in fallback for spread
+// Reproduce a live publication containing nine independent $100k observations.
+run(`data.benchmarks.push({id:'perp-execution-quality:BTC',unit:'bps',stale:false,as_of:data.observed_at,rows:Array.from({length:9},(_,i)=>({slug:'rest-'+i,venue:'REST '+i,mean:0.2,value:0.2,success_pct:100}))});a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:0,as_of:data.observed_at}]}`);
+assert.equal(run('executionMatrixRows().length'),10);
+assert.equal(run('executionMatrixRows().filter(r=>r.source==="Size-specific gauge").length'),1);
+assert.equal(run('executionMatrixRows().filter(r=>r.source==="$100k execution-quality benchmark"&&r.size===100000).length'),9);
+assert.equal(run('executionMatrixRows("fee").length'),1); // only the matching tier pair, no REST fee derivation
+run(`data.benchmarks=data.benchmarks.filter(b=>b.id!=='perp-execution-quality:BTC');a().execution_spread={rows:[]}`);
+
 
 run(`executionBasis='open';tierNotional='10000';a().execution_history={daily:[{basis:'open',asset:'BTC',venue:'gains',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,bps:0},{basis:'spread',asset:'BTC',venue:'gains',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,bps:99}],retained_marks:2,conflicting_marks:0}`);
 assert.match(run('executionHistoryPanel()'),/Execution cost history/);
@@ -160,7 +170,7 @@ assert.equal(run('data.benchmarks.find(b=>b.id==="perp-funding").stale=true;fund
 console.log('Funding matrix signed costs, market mapping, missing values and staleness passed.');
 
 // Matching source windows are required for cost differences and rankings.
-run(`data=validate(snapshot); data.benchmarks=data.benchmarks.filter(b=>b.id!=='perp-fees:BTC'); tierAsset='BTC'; venueFilter='all'; executionBasis='open'; executionUnit='bps'; a().opening_cost_tiers={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_open_bps:4,as_of:data.observed_at},{venue:'gmx',asset:'BTC',notional_usd:10000,mean_open_bps:5,as_of:new Date(Date.parse(data.observed_at)-60000).toISOString()}]}; a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:0,as_of:data.observed_at}]}`);
+run(`data=validate(JSON.parse(JSON.stringify(snapshot))); data.benchmarks=[]; a().execution_fees={rows:[]}; tierAsset='BTC'; venueFilter='all'; executionBasis='open'; executionUnit='bps'; a().opening_cost_tiers={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_open_bps:4,as_of:data.observed_at},{venue:'gmx',asset:'BTC',notional_usd:10000,mean_open_bps:5,as_of:new Date(Date.parse(data.observed_at)-60000).toISOString()}]}; a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:0,as_of:data.observed_at}]}`);
 assert.match(run('sizeTiers()'),/Implied fee difference/);
 assert.match(run('executionDetail(executionMatrixRows()[0],executionMatrixRows(),executionMatrixRows("spread"))'),/0 bps/);
 assert.match(run('executionDetail(executionMatrixRows()[0],executionMatrixRows(),executionMatrixRows("spread"))'),/4 bps/);
@@ -193,7 +203,7 @@ assert.match(run('executionComparisonPanel()'),/Historical execution comparison/
 assert.match(run('executionComparisonPanel()'),/Same direction scope/);
 
 // Directional book simulations preserve quantity, direction and incomplete depth.
-run(`data=validate(snapshot);directionalClass='all';directionalPair='BTC/USD';directionalBasis='round';directionalSide='long';directionalLeverage='10';a().directional_execution={rows:[{pair:'BTC/USD',coin:'BTC',venue:'Hyperliquid',status:'observed',as_of:data.observed_at,funding_retrieved_at:data.observed_at,max_leverage:40,funding_hourly_long_bps:-1,sizes:[{notional_usd:1000,buy_quote:1010,sell_quote:990},{notional_usd:10000,buy_quote:10100,sell_quote:null}]}]};a().gains_execution_scenarios={rows:[{chain:'arbitrum',pair:'BTC/USD',collateral:'USDC',side:'long',as_of:data.observed_at,opening_bps:4,closing_bps:4,funding_daily_bps:0,borrowing_v1_apr_pct:0,borrowing_v2_apr_pct:36.5}]}`);
+run(`data=validate(JSON.parse(JSON.stringify(snapshot)));directionalClass='all';directionalPair='BTC/USD';directionalBasis='round';directionalSide='long';directionalLeverage='10';a().directional_execution={rows:[{pair:'BTC/USD',coin:'BTC',venue:'Hyperliquid',status:'observed',as_of:data.observed_at,funding_retrieved_at:data.observed_at,max_leverage:40,funding_hourly_long_bps:-1,sizes:[{notional_usd:1000,buy_quote:1010,sell_quote:990},{notional_usd:10000,buy_quote:10100,sell_quote:null}]}]};a().gains_execution_scenarios={rows:[{chain:'arbitrum',pair:'BTC/USD',collateral:'USDC',side:'long',as_of:data.observed_at,opening_bps:4,closing_bps:4,funding_daily_bps:0,borrowing_v1_apr_pct:0,borrowing_v2_apr_pct:36.5}]}`);
 assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"long",24,10).round'),20);
 assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"short",24,10).funding'),2.4);
 assert.equal(run('directionalCosts(a().directional_execution.rows[0],10000,"long",24,10).round'),null);
@@ -215,7 +225,7 @@ assert.equal(run('gainsApiCosts({...a().gains_execution_api.rows[0],borrowing_ho
 assert.equal(run('gainsApiCosts(a().gains_execution_api.rows[0],1000,"long",24,1).round'),undefined);
 console.log('Native Gains market scenarios: fee floor, signed funding, missing rates and leverage checks passed.');
 // Supply charts must all be rendered, not hidden behind a series selector.
-run('data=validate(snapshot);supplyPeriod="all";distributionView="all";distributionHistoryUnit="gns"');
+run('data=validate(JSON.parse(JSON.stringify(snapshot)));supplyPeriod="all";distributionView="all";distributionHistoryUnit="gns"');
 const supplyAll=run('supplyPage()');
 for(const title of ['Effective GNS supply history','Contract supply (4 chains)','Legacy GNS equivalent','Reconstructed gross supply','GNS at burn addresses','Calculated GNS market cap','GNS price'])assert.ok(supplyAll.includes('<h2>'+title+'</h2>'),title);
 const distributionAll=run('distribution()');
@@ -231,7 +241,7 @@ assert.match(run(`protocolGnsTradeHistoryPanel([{chain:'arbitrum',transaction:'a
 console.log('Protocol GNS trade totals, signed net, date gaps, exact token arithmetic and ambiguous transaction exclusion passed.');
 
 
-run(`data=validate(snapshot); tierAsset='BTC'; venueFilter='all'; executionBasis='open'; data.benchmarks=[]; a().opening_cost_tiers={rows:[{venue:'lighter',asset:'BTC',notional_usd:1000,mean_open_bps:.315,as_of:data.observed_at}]}; a().execution_spread={rows:[],status:'Tier tool query rejected'}; a().execution_fees={rows:[{venue:'lighter',asset:'BTC',mean_fee_bps:0,as_of:data.observed_at}]}`);
+run(`data=validate(JSON.parse(JSON.stringify(snapshot))); tierAsset='BTC'; venueFilter='all'; executionBasis='open'; data.benchmarks=[]; a().opening_cost_tiers={rows:[{venue:'lighter',asset:'BTC',notional_usd:1000,mean_open_bps:.315,as_of:data.observed_at}]}; a().execution_spread={rows:[],status:'Tier tool query rejected'}; a().execution_fees={rows:[{venue:'lighter',asset:'BTC',mean_fee_bps:0,as_of:data.observed_at}]}`);
 assert.match(run('sizeTiers()'),/indicative; separate fee window/);
 assert.match(run('sizeTiers()'),/Source taker fee/);
 assert.equal(run('executionMatrixRows("fee").length'),0);
@@ -248,6 +258,17 @@ assert.equal(run(`executionScheduleEstimate({slug:'hyperliquid',rate:4.7244}).sp
 assert.equal(run(`executionScheduleEstimate({slug:'hyperliquid',rate:4.4})`),null);
 assert.equal(run(`executionScheduleEstimate({slug:'other',rate:5})`),null);
 console.log('Independent fee fallback, stale exclusion and $100k REST scope passed.');
+// Receipt-matched sends are displayed in token units, not classified as OC recovery.
+run(`data=validate(JSON.parse(JSON.stringify(snapshot)));ocHistoryPeriod='all';a().collateral_send_history={status:'observed',controllers:2,controllers_with_history:1,matched_transactions:2,excluded_transactions:1,ambiguous_transactions:1,invalid_send_rows:0,omitted_rows:3,controllers_unknown_omission:0,rows:[]};const testVault={chain:'base',vault:'Test vault',contract:'https://example.test/address/0x'+'a'.repeat(40),asset:'0x'+'b'.repeat(40),asset_decimals:6,asset_symbol:'USDC'};data.vaults.push(testVault);a().collateral_send_history.rows=[{chain:'base',address:'0x'+'a'.repeat(40),asset:'0x'+'b'.repeat(40),day:data.observed_at.slice(0,10),assets_raw:'123456789012345678901',count:2}]`);
+assert.match(run('collateralSendHistoryContent()'),/123,456,789,012,345\.678901 USDC/);
+assert.match(run('collateralSendHistoryContent()'),/OC purpose unverified/);
+assert.match(run('collateralSendHistoryContent()'),/3 reported omitted rows/);
+assert.match(run('timelocks()'),/Historical matched collateral sends/);
+run('a().collateral_send_history.rows.push({...a().collateral_send_history.rows[0]})');
+assert.match(run('collateralSendHistoryContent()'),/1 duplicate daily keys excluded/);
+assert.doesNotMatch(run('collateralSendHistoryContent()'),/123,456,789,012,345/);
+run('delete a().collateral_send_history');assert.match(run('collateralSendHistoryContent()'),/Not collected yet/);
+console.log('Historical matched collateral sends, exact amounts, ambiguous coverage and legacy publication passed.');
 run(`a().stock_backfill={retained_recovered_days:1,candidate_days:2,attempted_days:2,recovered_days:['2026-12-01'],failed_days:['2026-12-02']}`);
 assert.match(run('stockBackfillPanel()'),/2026-12-01/);
 assert.match(run('stockBackfillPanel()'),/2026-12-02/);
