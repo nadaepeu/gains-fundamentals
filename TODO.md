@@ -140,3 +140,6 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.76: show custody full-rate equivalent, separate incoming transfer discovery and exact custody/receipt identity differences.
 - [ ] Confirm full NFT retirement and eligibility with live evidence.
+
+- [x] v2.77: show pinned counterpart ownership and conventional NFT sink custody evidence without deducting it from conditional exposure.
+- [ ] Verify historical retirement contracts and distinguish permanent burns from bridge burns.
