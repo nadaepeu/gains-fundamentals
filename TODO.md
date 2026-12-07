@@ -35,3 +35,6 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.39: Display vault attribution reconciliation status and suppress misleading aggregate event totals via Monitor v0.6.23.
 - [ ] Investigate 49-to-47 registry change before comparing historical holdings; screenshot confirms current 47/47 reads.
+
+- [x] v2.40: Show bounded verified bridge delivery totals by route, separate from global supply.
+- [ ] Global issuance remains unverified until complete bridge history and escrow reconciliation are available.
