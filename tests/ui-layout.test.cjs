@@ -210,4 +210,16 @@ assert.match(run(`protocolGnsTradeHistoryPanel([{chain:'arbitrum',transaction:'a
 console.log('Protocol GNS trade totals, signed net, date gaps, exact token arithmetic and ambiguous transaction exclusion passed.');
 
 
+run(`data=validate(snapshot); tierAsset='BTC'; venueFilter='all'; executionBasis='open'; data.benchmarks=[]; a().opening_cost_tiers={rows:[{venue:'lighter',asset:'BTC',notional_usd:1000,mean_open_bps:.315,as_of:data.observed_at}]}; a().execution_spread={rows:[],status:'Tier tool query rejected'}; a().execution_fees={rows:[{venue:'lighter',asset:'BTC',mean_fee_bps:0,as_of:data.observed_at}]}`);
+assert.match(run('sizeTiers()'),/indicative; separate fee window/);
+assert.match(run('sizeTiers()'),/Source taker fee/);
+assert.equal(run('executionMatrixRows("fee").length'),0);
+run(`a().execution_fees.rows[0].as_of='2000-01-01'`);
+assert.doesNotMatch(run('sizeTiers()'),/indicative; separate fee window/);
+run(`data.benchmarks=[{id:'perp-execution-quality:BTC',unit:'bps',stale:false,as_of:data.observed_at,rows:[{slug:'lighter',venue:'Lighter',mean:.2,value:.2,success_pct:100}]}]`);
+assert.equal(run('executionMatrixRows("spread")[0].size'),100000);
+assert.equal(run('executionMatrixRows("spread")[0].rate'),.2);
+assert.equal(run('executionMatrixRows("fee").length'),0);
+console.log('Independent fee fallback, stale exclusion and $100k REST scope passed.');
+
 })().catch(e=>{console.error(e);process.exitCode=1});

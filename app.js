@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.37';
+const DASHBOARD_VERSION='2.38';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -991,6 +991,10 @@ function directionalMatrix(){
     const opts=(id,vs,v)=>selector(id,vs,v);
     return panel('Directional execution & holding costs','Book simulations and external rate scenarios · different cost coverage; not ranked against one another.',`<div class="execution-controls">${opts('directionalClass',[['all','All asset classes'],...[...new Set(Object.values(classes))].sort().map(x=>[x,x])],directionalClass)}${opts('directionalPair',pairs.map(x=>[x,x]),pair)}${opts('directionalSide',[['long','Long'],['short','Short']],side)}${opts('directionalHours',[['1','1 hour'],['8','8 hours'],['24','1 day'],['168','7 days']],directionalHours)}${opts('directionalLeverage',[1,2,5,10,20,50,100].map(x=>[String(x),x+'×']),directionalLeverage)}${opts('directionalBasis',Object.entries(labels).map(([k,l])=>[k,l]),basis)}${opts('directionalUnit',[['usd','USD'],['bps','Basis points']],directionalUnit)}${choices.length?opts('directionalGains',choices.map(x=>[x,x]),chosen):''}</div>`+`<div class="execution-actions"><button type="button" class="execution-expand" data-market-label="${esc(pair)}" aria-haspopup="dialog">⛶ Expand matrix</button></div><div class="execution-matrix">${table(['Position notional',...venues.map(v=>v.name)], [1000,10000,100000,1000000],n=>[esc(usd(n)),...venues.map(v=>cell(v,n))])}</div><p class="sub">Hyperliquid: fees excluded; combined is book round trip plus funding only. gTrade: automatic public Arbitrum market rates and virtual book estimates; combined includes modeled base trading fees and reported holding rates when matched. Configured spread shown separately, not added twice. Missing inputs remain unavailable. Market identities are source-specific; virtual books are not actual oracle fills. ${link('https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint','Book source')}</p>`);
 }
+function executionFeeObservation(row){
+    const stamp=Date.parse(row.stamp), matches=arr(a().execution_fees?.rows).filter(x=>x.venue===row.slug&&x.asset===tierAsset&&typeof x.mean_fee_bps==='number'&&Number.isFinite(x.mean_fee_bps)&&x.mean_fee_bps>=0&&Math.abs(Date.parse(x.as_of)-stamp)<=900000);
+    return matches.length===1?matches[0]:null;
+}
 function executionMatrixRows(basis=executionBasis){
     if(basis==='fee'){
         const spread=executionMatrixRows('spread');
@@ -1005,6 +1009,10 @@ function executionMatrixRows(basis=executionBasis){
     const tiers=arr((basis==='spread'?a().execution_spread:a().opening_cost_tiers)?.rows).filter(r=>{const age=end-Date.parse(r.as_of);return r.asset===tierAsset&&Number.isFinite(age)&&age>=-300000&&age<=7200000;});
     for(const r of tiers)add(r.venue,names.get(r.venue)||r.venue,r.notional_usd,basis==='spread'?r.mean_spread_impact_bps:r.mean_open_bps,r.as_of,'Size-specific gauge');
     if(basis==='open'&&b?.unit==='bps'&&freshBenchmark(b))for(const r of arr(b.rows))if(!cells.has((r.slug||r.venue)+'|1000')&&benchmarkValue(b,r)!==null)add(r.slug||r.venue,r.venue,1000,r.mean,b.as_of,'$1k benchmark',{samples:r.samples,success:r.success_pct,p90:r.p90});
+    if(basis==='spread'){
+        const q=arr(data.benchmarks).find(b=>b.id==='perp-execution-quality:'+tierAsset);
+        if(q?.unit==='bps'&&freshBenchmark(q))for(const r of arr(q.rows))if(r.slug&&!cells.has(r.slug+'|100000')&&benchmarkValue(q,r)!==null)add(r.slug,r.venue,100000,r.mean,q.as_of,'$100k execution-quality benchmark',{samples:r.samples,success:r.success_pct});
+    }
     return [...cells.entries()].filter(([k,r])=>!duplicates.has(k)&&(venueFilter==='all'||(venueFilter==='cex'?cex.has(r.name):primaryPeers.has(r.name)||r.name==='GMX V2'))).map(([,r])=>r);
 }
 function executionDirection(slug){return ['gains','gmx'].includes(slug)?'Long/short average':'Buy-side';}
@@ -1030,12 +1038,14 @@ function executionDetail(r,group,other){
         const source=basis==='spread'?a().execution_spread:a().opening_cost_tiers;
         return `Unavailable <small class="sub">(${esc(source?.status&&source.status!=='Source observations available'?source.status:'no matching fresh market / size measurement')})</small>`;
     };
+    const direct=executionFeeObservation(r);
+    const indicative=executionBasis==='open'&&!spread&&direct&&r.rate>=direct.mean_fee_bps;
     const fee=(executionBasis==='fee'||matched)&&opening.rate>=spread.rate?cost(opening.rate-spread.rate):`Unavailable <small class="sub">(${esc(!counterpart?'missing cost component':!matched?'source windows do not match':'component averages inconsistent')})</small>`;
     const row=(label,value)=>`<div class="detail-entry"><span>${esc(label)}</span><strong>${value}</strong></div>`;
     return `<p class="sub">${esc(executionDirection(r.slug))} · Rolling 24h source average</p><div class="execution-popup-cost"><span>${esc(executionBasis==='fee'?'Implied fee difference':executionBasis==='open'?'Opening cost':'Spread + impact')}</span><strong>${esc(usd(r.rate*n/10000))}</strong><span>${esc(fmt(r.rate,4))} bps</span></div>`+
         row('Position notional',esc(usd(n)))+row('Modeled leverage',esc(lev+'×'))+row('Modeled margin',esc(usd(n/lev)))+row('Selected cost / margin',esc(pct(r.rate*lev/100)))+
-        row('Total opening cost',component(opening,'open'))+row('Spread + impact (fee excluded)',component(spread,'spread'))+
-        row('Implied fee difference',fee)+row('Funding / borrowing / closing','Not included')+
+        row('Total opening cost',component(opening,'open'))+row('Spread + impact (fee excluded)',indicative?cost(r.rate-direct.mean_fee_bps)+' <small class="sub">(indicative; separate fee window)</small>':component(spread,'spread'))+
+        row('Implied fee difference',fee)+(direct?row('Source taker fee',cost(direct.mean_fee_bps)+' <small class="sub">(independent 24h gauge · '+esc(dt(direct.as_of))+')</small>'):'')+row('Funding / borrowing / closing','Not included')+
         row('Same-direction cost gap',comparable.length>1?esc(fmt(delta,3)+' bps above minimum'):'No comparable peer at the same timestamp')+
         (r.samples!=null?row('Samples / probe success',esc(fmt(r.samples,0)+' / '+pct(r.success)))+row('p90 opening cost',esc(fmt(r.p90,3)+' bps')):'')+
         `<p class="sub">${esc(r.source)} · ${esc(dt(r.stamp))}. Fee difference is the difference of matched 24h averages, not an independently measured trading fee; sample counts may differ. Modeled margin is not a leverage eligibility check.</p>`;
