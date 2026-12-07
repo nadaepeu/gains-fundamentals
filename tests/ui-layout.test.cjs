@@ -131,3 +131,19 @@ assert.match(run('fundingMatrix()'),/aria-haspopup="dialog"/);
 assert.equal(run('tierAsset="SOL";fundingMatrixRows()[0].rate'),0);
 assert.equal(run('data.benchmarks.find(b=>b.id==="perp-funding").stale=true;fundingMatrixRows().length'),0);
 console.log('Funding matrix signed costs, market mapping, missing values and staleness passed.');
+
+// Matching source windows are required for cost differences and rankings.
+run(`data=validate(snapshot); data.benchmarks=data.benchmarks.filter(b=>b.id!=='perp-fees:BTC'); tierAsset='BTC'; venueFilter='all'; executionBasis='open'; executionUnit='bps'; a().opening_cost_tiers={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_open_bps:4,as_of:data.observed_at},{venue:'gmx',asset:'BTC',notional_usd:10000,mean_open_bps:5,as_of:new Date(Date.parse(data.observed_at)-60000).toISOString()}]}; a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:0,as_of:data.observed_at}]}`);
+assert.match(run('sizeTiers()'),/Implied fee difference/);
+assert.match(run('executionDetail(executionMatrixRows()[0],executionMatrixRows(),executionMatrixRows("spread"))'),/0 bps/);
+assert.match(run('executionDetail(executionMatrixRows()[0],executionMatrixRows(),executionMatrixRows("spread"))'),/4 bps/);
+assert.doesNotMatch(run('sizeTiers()'),/execution-best/);
+run(`a().execution_spread.rows[0].as_of=new Date(Date.parse(data.observed_at)-60000).toISOString()`);
+assert.match(run('sizeTiers()'),/separate observation/);
+assert.match(run('sizeTiers()'),/source windows do not match/);
+run(`a().execution_spread={rows:[],status:'Tier tool query rejected'}`);
+assert.match(run('sizeTiers()'),/Tier tool query rejected/);
+assert.match(run('sizeTiers()'),/missing cost component/);
+run(`data.completed_at=new Date(Date.parse(data.observed_at)+1200000).toISOString();a().opening_cost_tiers.rows[0].as_of=data.completed_at`);
+assert.equal(run('executionMatrixRows().length'),2);
+console.log('Execution component matching, diagnostic reasons, zero cost, timestamp-scoped rankings and collection-completion cutoff passed.');
