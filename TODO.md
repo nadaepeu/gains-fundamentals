@@ -108,3 +108,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Verify legacy NFT backing, current eligibility, redemption deadline and historical completeness in production.
 
 - v2.67: Unify GFARM2 and NFT exposure, show payload/version diagnostics, and collapse technical supply reconciliation. Live deployment pending.
+
+- [x] v2.68: Validate asset versions, public manifest checksums and reconstructed metrics; run all JS tests before Pages upload and Chromium navigation/scale smoke tests in an independent CI job.
+- [ ] Verify first hosted CI run and add richer visual/accessibility and live RPC tests.
