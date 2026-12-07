@@ -88,3 +88,6 @@ body.synthwave{color-scheme:dark;--bg:#100e20;--paper:#1a172d;--ink:#f2effc;--mu
 
 /* v1.92: compact selectors and disclosures; keep wide financial tables scrollable. */
 .dashboard-filter-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin:8px 0}.dashboard-filter-row .filters{margin:0;min-width:0;max-width:100%}.dashboard-filter-row select{max-width:100%}.dashboard-tabs{margin-bottom:14px;display:flex;flex-wrap:wrap;gap:6px}.dashboard-tabs button{min-height:36px}.panel .chart-card{margin-top:12px;margin-bottom:0}.tablewrap{max-width:100%;overflow-x:auto}.panel,.grid>*{min-width:0}.chart-empty{min-height:0;padding:12px 0}.panel:has(>.chart-empty){min-height:0}.panel .holdings-detail{overflow-wrap:anywhere}button:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}@media(max-width:600px){.dashboard-filter-row .filters{flex:1 1 100%}.dashboard-filter-row select{width:100%}.dashboard-tabs button{flex:1 1 auto}.panel .chart-card{padding:10px}}
+
+/* Research notice lives below navigation on desktop and mobile. */
+.rail .wip{margin:16px 0 8px;padding:10px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;font-size:11px;line-height:1.5}.rail .wip strong{display:block;color:var(--muted);margin-bottom:4px}

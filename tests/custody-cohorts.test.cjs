@@ -20,3 +20,11 @@ assert.equal(vm.runInContext('custodyShareCell("25")',ctx),'25%');
 assert.equal(vm.runInContext('custodyShareCell(null)',ctx),'—');
 assert.ok(src.includes('custodyUnit'));
 console.log('Custody share and balance change formatting passed.');
+
+const hr=(hour,stamp,key,gns)=>({hour,observed_at:stamp,totals:{staking:{coverage_key:key,gns}}});
+ctx.hourly=[hr('2026-12-06T12:00:00Z','2026-12-06T12:05:00Z','abc','99'),hr('2026-12-07T10:00:00Z','2026-12-07T10:05:00Z','abc','0'),hr('2026-12-07T10:00:00Z','2026-12-07T10:10:00Z','abc','12'),hr('2026-12-07T11:00:00Z','2026-12-07T11:05:00Z','other','15'),hr('2026-12-07T12:00:00Z','2026-12-07T12:40:00Z','abc','20')];
+let hourly=vm.runInContext('custodyHourlySeries(hourly,"totals","staking","abc","2026-12-07T12:30:00Z","1d")',ctx);
+assert.equal(hourly.length,1);assert.equal(hourly[0].totals.staking.gns,'12');assert.equal(hourly[0].day,'2026-12-07T10:00:00.000Z');
+assert.equal(vm.runInContext('custodyHourlySeries(hourly,"totals","staking","abc","2026-12-07T12:30:00Z","7d").length',ctx),2);
+assert.equal(vm.runInContext('custodyHourlySeries(hourly,"totals","staking",null,"2026-12-07T12:30:00Z","7d").length',ctx),0);
+console.log('Hourly custody observation coverage, exact window boundaries and deduplication passed.');
