@@ -145,3 +145,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Verify historical retirement contracts and distinguish permanent burns from bridge burns.
 - [x] v2.78: display historical NFT zero-address transfer candidates and per-chain scan coverage, without exposure deductions.
 - [ ] Verify permanent retirement classification and additional historical retirement contracts.
+
+- [x] v2.79: display historical fixed-block NFT identity checkpoint progress independently from current exposure.
+- [ ] Verify live archive RPC compatibility and classify historical bridge burns.
