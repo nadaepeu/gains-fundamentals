@@ -58,3 +58,6 @@ assert.ok(!src.includes("'Loaded '+dt(lastRefresh)"));
 const rankEmpty=run(`valuationPeriod='7d';marketMetric='volume';data.financials=[{protocol:'gains-network',name:'gTrade',market_data_coverage:{volume:{status:'api_plan_required'}},fees_7d:10,fees_coverage_7d:7}];marketRank()`);
 assert.ok(rankEmpty.includes('Historical trading volume requires'));assert.ok(rankEmpty.includes('Fees (1)'));assert.ok(!rankEmpty.includes('No observations available'));
 assert.ok(run(`marketMetric='fees';marketRank()`).includes('1 / 1'));
+
+assert.ok(!rankEmpty.includes('gTrade rank'));
+assert.ok(rankEmpty.includes('0 of 1 tracked protocols'));

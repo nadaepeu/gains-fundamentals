@@ -7,14 +7,14 @@ const ctx=vm.createContext({console,URL,document:{addEventListener(){},getElemen
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
 (async()=>{
-assert.equal(run('newerVersion("2.10","2.9")'),true);assert.equal(run('newerVersion("2.04","2.04")'),false);assert.equal(run('newerVersion("invalid")'),false);
-run(`pendingCode=true;advertisedVersion='2.05';freshText=async f=>f==='index.html'?'<script defer src="app.js?v=2.04"></script>':"const DASHBOARD_VERSION='2.05'"`);
+assert.equal(run('newerVersion("2.10","2.9")'),true);assert.equal(run('newerVersion("2.05","2.05")'),false);assert.equal(run('newerVersion("invalid")'),false);
+run(`pendingCode=true;advertisedVersion='2.06';freshText=async f=>f==='index.html'?'<script defer src="app.js?v=2.05"></script>':"const DASHBOARD_VERSION='2.06'"`);
 await run('installDashboardUpdate()');assert.equal(location.destination,undefined);assert.match(get('refreshWarning').textContent,/deployment not ready/);assert.equal(get('refresh').disabled,false);
-run(`freshText=async f=>f==='index.html'?'<script defer src="app.js?v=2.05"></script>':"const DASHBOARD_VERSION='2.04'"`);
+run(`freshText=async f=>f==='index.html'?'<script defer src="app.js?v=2.06"></script>':"const DASHBOARD_VERSION='2.05'"`);
 await run('installDashboardUpdate()');assert.equal(location.destination,undefined);
-run(`freshText=async f=>f==='index.html'?'<script defer src="app.js?v=2.05"></script>':"const DASHBOARD_VERSION='2.05'"`);
-await run('installDashboardUpdate()');assert.match(location.destination,/\/gains-fundamentals\/index\.html\?update=2\.05-\d+#vaults$/);
-run(`data=validate(snapshot);loadedMetricsText=JSON.stringify(snapshot);autoRefresh=true;local=false;pendingCode=true;let nextSnapshot={...snapshot,collector_version:'0.5.93',observed_at:new Date(Date.parse(snapshot.observed_at)+3600000).toISOString()};freshText=async f=>f==='version.json'?'{"dashboard_version":"2.05"}':JSON.stringify(nextSnapshot);readPublicationManifest=async()=>{};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;renderPreservingView=()=>{}`);
+run(`freshText=async f=>f==='index.html'?'<script defer src="app.js?v=2.06"></script>':"const DASHBOARD_VERSION='2.06'"`);
+await run('installDashboardUpdate()');assert.match(location.destination,/\/gains-fundamentals\/index\.html\?update=2\.06-\d+#vaults$/);
+run(`data=validate(snapshot);loadedMetricsText=JSON.stringify(snapshot);autoRefresh=true;local=false;pendingCode=true;let nextSnapshot={...snapshot,collector_version:'0.5.93',observed_at:new Date(Date.parse(snapshot.observed_at)+3600000).toISOString()};freshText=async f=>f==='version.json'?'{"dashboard_version":"2.06"}':JSON.stringify(nextSnapshot);readPublicationManifest=async()=>{};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;renderPreservingView=()=>{}`);
 await run('checkUpdates()');assert.equal(run('data.collector_version'),'0.5.93');assert.equal(run('pendingCode'),true);assert.equal(run('pendingData'),false);
 run(`pendingCode=false;render=()=>{};checkUpdates=async()=>{};notice=()=>{};freshText=async()=>loadedMetricsText`);
 await run('load(true)');assert.equal(get('updateStatus').textContent,'Latest published data already loaded.');assert.equal(get('refresh').disabled,false);
