@@ -69,3 +69,6 @@ assert.equal(count(shell,/class="wip"/g),1);
 assert.ok(!shell.includes('>INDEPENDENT DATA<'));
 
 assert.match(run(`exchangeFlowsPanel({exchange_flow_history:[{chain:"base"}],exchange_flow_archive:{first_observed_epoch:1796600000,last_observed_epoch:1796603600}})`),/Gaps may exist within this range/);
+
+const chainArchive=run(`exchangeFlowsPanel({exchange_flow_archive:{chain_coverage:[{chain:'base',first_observed_epoch:1796600000,last_observed_epoch:1796603600,distinct_windows:5,conflicting_windows:1},{chain:'polygon',distinct_windows:9,conflicting_windows:0}]}},'base')`);
+assert.match(chainArchive,/Distinct windows/);assert.match(chainArchive,/Conflicting windows/);assert.match(chainArchive,/Base/);assert.doesNotMatch(chainArchive,/Polygon/);
