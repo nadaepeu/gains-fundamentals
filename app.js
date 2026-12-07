@@ -654,6 +654,28 @@ function timelockLifecyclePanel(){
     const headers=['State observed UTC','Chain','Targets','Action','State','Terminal event UTC','Schedule','Terminal transaction'];
     return panel('Governance operation history','State transitions retained in the controller database. Event times appear only when matched on-chain logs are available.',`<p class="sub">${groups.length} grouped observations shown · ${controllers.reduce((n,r)=>n+Number(r.lifecycle_count||0),0)} retained call-state records across controllers. Up to 250 recent call transitions per controller are exported.</p>`+(terminal.length?table(headers,terminal.slice(0,100),show):'<p class="sub">No terminal state observations retained yet.</p>')+`<details class="holdings-detail" data-pref="news/timelock-history"><summary>All observed states (${groups.length})</summary>${table(headers,groups.slice(0,250),show)}</details>`);
 }
+function ocExecutionEvidencePanel(){
+    const rows=arr(data.vaults), ops=timelockCalls().filter(activeTimelock);
+    const history=timelockGroups().flatMap(([c,g])=>arr(g.controllers).flatMap(r=>arr(r.vault_asset_history?.rows).map(o=>({...o,chain:c}))));
+    const events=new Map(), conflicts=new Set();
+    for(const o of history){
+        if(!o.terminal_transaction||!o.vault_execution_events||!timelockVault(o))continue;
+        for(const e of arr(o.vault_execution_events.events)){
+            if(!Number.isSafeInteger(e.log_index)||e.log_index<0)continue;
+            const key=[o.chain,o.terminal_transaction,e.log_index].join('/'), value={o,e};
+            if(events.has(key)&&JSON.stringify(events.get(key).e)!==JSON.stringify(e))conflicts.add(key);
+            else events.set(key,value);
+        }
+    }
+    const units=(raw,d)=>num(raw)!==null&&Number.isInteger(d)&&d>=0&&d<=36?fmt(Number(raw)/10**d,6):'—';
+    const queued=ops.filter(o=>timelockAction(o).flow);
+    const observed=[...events.entries()].filter(([k])=>!conflicts.has(k)).map(([,v])=>v);
+    return panel('Vault asset movements · OC evidence','Scheduled calls and vault-emitted execution events are distinct from confirmed treasury OC recovery.',
+        '<h4>Currently displayed asset schedules</h4>'+(queued.length?table(['Vault','Action','Requested amount','Recipient','Ready UTC','Schedule'],queued,o=>{const x=timelockAction(o);return [vaultLink(timelockVault(o)),esc(x.title),x.amount===null?'—':esc(fmt(x.amount,6)+' '+x.unit),x.receiver?addressLink(o.chain,x.receiver):'—',esc(lockWhen(o.ready_at)),txLink(o.chain,o.transaction)];}):'<p class="sub">No direct asset schedules displayed; queue coverage is incomplete.</p>')+
+        '<h4>Vault-emitted events in indexed execution receipts</h4>'+(observed.length?table(['Vault','Event','Collateral units','GNS units / LP shares','Recipient / sender','Execution'],observed,({o,e})=>{const v=timelockVault(o);return [vaultLink(v),esc(({depletion:'Depletion',asset_send:'Asset send',lp_withdrawal:'LP withdrawal'})[e.kind]||e.kind),esc(units(e.assets_raw,v.asset_decimals)),esc(e.kind==='depletion'?units(e.gns_raw,18):e.kind==='lp_withdrawal'?units(e.shares_raw,v.share_decimals):'—'),addressLink(o.chain,e.receiver||e.sender),txLink(o.chain,o.terminal_transaction)];}):'<p class="sub">No decoded event evidence available in retained execution receipts.</p>')+
+        (conflicts.size?'<p class="sub">Conflicting event records excluded: '+conflicts.size+'</p>':'')+
+        '<p class="sub">Unique chain / transaction / log entries. Depletion, trading payouts and LP withdrawals are not automatically OC recovery. '+link('https://gov.gains.trade/t/make-gains-great-again/226','OC funding proposal')+' · <a href="#treasury">Wallet receipts and reconciliation</a></p>');
+}
 function ocQueueCoveragePanel(){
     const groups=timelockGroups(),ops=timelockCalls(groups),active=ops.filter(activeTimelock);
     const rows=arr(data.vaults).map(v=>{
@@ -775,7 +797,7 @@ function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n),items=[...releases.map(r=>({date:r.published_date,kind:'Product release',title:r.title,source:r.source||url})),...pairEvents.map(r=>({date:r.observed_at,kind:r.kind,title:r.title,detail:r.detail,source:r.source}))];
     const tabs=`<div class="market-tabs" role="group" aria-label="News section">${[['news','News'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
     const coverage=`<details class="holdings-detail" data-pref="news/coverage"><summary>Sources &amp; coverage</summary><p class="sub">Changelog: ${n.docs_refresh_ok===true?'refreshed':'not confirmed current'} · Pair registry: ${n.pairs_refresh_ok===true?'refreshed':'not confirmed current'} · Listed statuses: ${n.pair_status?.refresh_ok===true?'refreshed':'not confirmed current'}. Pair changes are first observations, not necessarily effective dates.</p><p>${link(n.changelog_source||url,'Official changelog')} · ${link(n.pair_status?.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Pair registry API')}</p></details>`;
-    return head('News & releases','Product updates, market changes and governance operations.')+tabs+(newsView==='pairs'?pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(items.filter(r=>r.kind!=='Product release'))+coverage):ocQueueCoveragePanel()+vaultAuthorityPanel()+controllerEvidencePanel()+ocAssetHistoryPanel()+timelockNewsPanel()+timelockLifecyclePanel()+panel('Product & market updates','Completed UTC days by default. Choose Today to include current-day updates. Releases and pair changes are listed once.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.length} releases · ${pairEvents.length} observed pair changes</strong><span>As of ${esc(newsDate(data.observed_at))}</span></div>`+newsTimeline(items)+coverage));
+    return head('News & releases','Product updates, market changes and governance operations.')+tabs+(newsView==='pairs'?pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(items.filter(r=>r.kind!=='Product release'))+coverage):ocExecutionEvidencePanel()+ocQueueCoveragePanel()+vaultAuthorityPanel()+controllerEvidencePanel()+ocAssetHistoryPanel()+timelockNewsPanel()+timelockLifecyclePanel()+panel('Product & market updates','Completed UTC days by default. Choose Today to include current-day updates. Releases and pair changes are listed once.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.length} releases · ${pairEvents.length} observed pair changes</strong><span>As of ${esc(newsDate(data.observed_at))}</span></div>`+newsTimeline(items)+coverage));
 }
 
 function dataFreshnessPanel(){
