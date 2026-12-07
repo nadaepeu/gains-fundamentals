@@ -92,3 +92,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] P0: Verify Base/Polygon event reconciliation after fresh collection; never infer zero activity from missing events.
 
 - [x] v2.61: Display final snapshot integrity checks separately from source freshness; keep incomplete and inconsistent observations visible without replacing missing values. Production verification pending.
+
+- [x] v2.62: Show per-vault daily assets/share and observed share returns with matching units and gaps.
+- [ ] Verify production share history and backfill older evidence; USD vault profitability and fee attribution remain separate tasks.

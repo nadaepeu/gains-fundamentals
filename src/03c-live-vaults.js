@@ -208,4 +208,21 @@ function liveVaultPanel(){
 }
 document.addEventListener('click',e=>{if(e.target.closest?.('#refreshLiveVaults'))refreshLiveVaults();});
 document.addEventListener('change',e=>{if(e.target.id==='exchangeMovementMonth'){dailyMovementMonth=e.target.value;loadDailyGovernance();}});
-function vaults(){return head('Vault health','Switch between current and epoch coverage. Historical statistics below.')+chooseChain()+liveVaultPanel()+openPositionCoverage()+panel('Historical & epoch data','Published snapshots, historical share returns, governance and backend observations are not live contract reads.',`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`)+observedEpochHistoryPanel()+vaultYieldPanel()+vaultOCMonitoringPanel()+rewardPanel()+vaultTimelockPanel();}
+function vaultShareSeries(vault,period='30d',daily=a().vault_coverage_history?.daily,end=data.completed_at||data.observed_at){
+    const contract=addressKey(vault.contract),asset=addressKey(vault.asset),last=Date.parse(end),days=({'7d':7,'30d':30,'365d':365})[period]||30;
+    if(!contract||!asset||!Number.isFinite(last)||!Number.isInteger(vault.share_decimals)||!Number.isInteger(vault.asset_decimals))return [];
+    const key=vault.chain+'/'+contract+'/'+asset,bucket=Math.floor(last/86400000)*86400000,first=bucket-(days-1)*86400000,rows=new Map();
+    for(const entry of arr(daily)){
+        const stamp=Date.parse(entry.day),mark=entry.vaults?.[key],value=num(mark?.assets_per_share);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(entry.day)||!Number.isFinite(stamp)||stamp<first||stamp>bucket||mark?.share_decimals!==vault.share_decimals||mark?.asset_decimals!==vault.asset_decimals||value===null||value<=0)continue;
+        rows.set(entry.day,{day:entry.day,share:value,return_pct:num(mark.daily_share_return_pct)});
+    }
+    return [...rows.values()].sort((x,y)=>x.day.localeCompare(y.day));
+}
+function vaultShareHistoryPanel(){
+    const rows=filtered(data.vaults).filter(v=>addressKey(v.contract)&&addressKey(v.asset)),key=v=>v.chain+'/'+addressKey(v.contract)+'/'+addressKey(v.asset),selected=rows.find(v=>key(v)===vaultShareChoice)||rows[0];
+    const controls=selector('vaultSharePeriod',[['7d','7 days'],['30d','30 days'],['365d','1 year']],vaultSharePeriod)+selector('vaultShareChoice',rows.map(v=>[key(v),chain(v.chain)+' · '+v.vault]),selected?key(selected):'');
+    const series=selected?vaultShareSeries(selected,vaultSharePeriod):[],label=selected?chain(selected.chain)+' / '+selected.vault:'';
+    return panel('Historical vault share performance','Underlying tokens per share, not USD profitability or fee-only income. Daily returns compare consecutive dates with matching token units and 18–30 hours between pinned observations.',controls+(series.length?chartGroup(chart(label+' assets per share',series,'share',v=>fmt(v,9)),chart(label+' daily share return',series,'return_pct',v=>fmt(v,6)+'%')):'<p class="empty">No comparable share-price history yet. Requires retained Monitor observations.</p>'));
+}
+function vaults(){return head('Vault health','Switch between current and epoch coverage. Historical statistics below.')+chooseChain()+liveVaultPanel()+openPositionCoverage()+panel('Historical & epoch data','Published snapshots, historical share returns, governance and backend observations are not live contract reads.',`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`)+observedEpochHistoryPanel()+vaultYieldPanel()+vaultShareHistoryPanel()+vaultOCMonitoringPanel()+rewardPanel()+vaultTimelockPanel();}
