@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
 const ctx=vm.createContext({});
-vm.runInContext(src.slice(src.indexOf('const $='),src.indexOf('const fmt='))+src.slice(src.indexOf('function custodyCohortSeries('),src.indexOf('function custodyCohortPanel(')),ctx);
+vm.runInContext(src.slice(src.indexOf('const $='),src.indexOf('const fmt='))+src.slice(src.indexOf('function custodyCohortSeries('),src.indexOf('function supplyCharts(')),ctx);
 ctx.cohort={id:'venue:cex:binance',coverage_key:'abc'};
 const row=(day,key,gns,observed_at=day+'T10:00:00Z')=>({day,observed_at,cohorts:{[ctx.cohort.id]:{coverage_key:key,gns}}});
 ctx.history=[row('2026-09-10','abc','0'),row('2026-12-01','abc','10'),row('2026-12-02','def','20'),row('2026-12-03','abc',null),row('2026-12-04','abc','-1'),row('2026-12-05','abc','15'),row('2026-12-07','abc','99','2026-12-07T18:00:00Z'),row('2026-12-08','abc','99')];
@@ -9,7 +9,7 @@ const series=p=>Array.from(vm.runInContext(`custodyCohortSeries(history,cohort,'
 assert.deepEqual(series('7d'),['2026-12-01','2026-12-05']);
 assert.deepEqual(series('90d'),['2026-09-10','2026-12-01','2026-12-05']);
 ctx.cohort.coverage_key=null;assert.deepEqual(series('all'),[]);
-assert.ok(src.includes('stakingExchangeSupplyCharts()+custodyCohortPanel()'));
+assert.ok(src.includes('stakingExchangeSupplyCharts()'));assert.ok(!src.includes('function custodyCohortPanel('));
 console.log('Custody history: period boundaries, zero, missing, negative, changed coverage and future observations passed.');
 vm.runInContext(src.slice(src.indexOf('const fmt='),src.indexOf('const link='))+src.slice(src.indexOf('function custodyDeltaCell('),src.indexOf('function stakingExchangeSupplyCharts(')),ctx);
 assert.equal(vm.runInContext('custodyDeltaCell(null)',ctx),'—');
@@ -18,5 +18,5 @@ assert.ok(vm.runInContext('custodyDeltaCell("-5.25")',ctx).includes('-5.25 GNS')
 assert.ok(vm.runInContext('custodyDeltaCell("0")',ctx).includes('0 GNS'));
 assert.equal(vm.runInContext('custodyShareCell("25")',ctx),'25%');
 assert.equal(vm.runInContext('custodyShareCell(null)',ctx),'—');
-assert.ok(src.includes('Historical share of four-chain effective GNS supply'));
+assert.ok(src.includes('custodyUnit'));
 console.log('Custody share and balance change formatting passed.');
