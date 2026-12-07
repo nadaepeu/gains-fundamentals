@@ -102,3 +102,7 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.65: Show reconciled matched-send recipient totals in Timelocks; retain exact amounts and period selection.
 - [ ] Verify live recipient coverage; ownership and OC purpose remain unverified.
+
+- [x] Add separate legacy NFT conversion exposure, conditional budget, retained receipt evidence and historical charts (v2.66). Never add legacy instruments to effective supply.
+- [x] Default peer ranking, relative valuation and positive daily market history comparisons to logarithmic; retain linear controls (v2.66).
+- [ ] Verify legacy NFT backing, current eligibility, redemption deadline and historical completeness in production.

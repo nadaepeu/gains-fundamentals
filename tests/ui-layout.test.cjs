@@ -278,6 +278,24 @@ run(`data.benchmarks=[{id:'perp-execution-quality:BTC',unit:'bps',stale:false,as
 assert.equal(run('executionMatrixRows("spread")[0].size'),100000);
 assert.equal(run('executionMatrixRows("spread")[0].rate'),.2);
 assert.equal(run('executionMatrixRows("fee").length'),0);
+// Legacy NFT exposure is separate from effective supply; missing and zero are distinct.
+assert.match(run(`(()=>{delete a().legacy_nfts;return legacyNftPanel()})()`),/Not collected/);
+run(`a().legacy_nfts={status:'retirement_custody_only',remaining_budget_ceiling_gns:12345,retirement_custody_count:0,identified_unretired_gns:null,rows:[{tier:'Bronze',original_cap:500,gns_per_nft:800,retirement_custody:0}]}`);
+assert.match(run('legacyNftPanel()'),/Retirement custody observed/);
+assert.match(run('legacyNftPanel()'),/12,345/);
+assert.match(run('legacyNftPanel()'),/Not part of effective GNS supply/);
+assert.match(run('supplyPage()'),/Legacy token &amp; NFT conversion exposure/);
+assert.equal(run('relativeScale'), 'log');
+assert.equal(run('rankingScale'), 'log');
+assert.equal(run('marketHistoryScale'), 'log');
+assert.match(run(`comparisonBars([['A',1],['B',100],['Zero',0],['Missing',null]],fmt,'log')`),/Logarithmic value axis/);
+assert.match(run(`comparisonBars([['A',1],['B',100]],fmt,'linear')`),/width:1%/);
+assert.doesNotMatch(run(`comparisonBars([['A',null],['B',0]],fmt,'log')`),/width:NaN|width:Infinity/);
+assert.match(run(`comparisonChart('Daily',[['2026-12-01',10],['2026-12-02',0]],[], 'Gains','Peer')`),/Logarithmic y-axis/);
+assert.match(run(`comparisonChart('Daily',[['2026-12-01',10],['2026-12-02',0]],[], 'Gains','Peer','DefiLlama',usd,compact,'linear')`),/Linear y-axis/);
+assert.match(run('relativeValuation()'),/id="relativeScale"/);
+assert.match(run('marketHistory()'),/id="marketHistoryScale"/);
+run('delete a().legacy_nfts');
 assert.equal(run('scenarioScale'),'log');
 assert.match(run(`scenarioPriceBars([['A',1],['B',100]],'log')`),/Logarithmic price axis/);
 assert.match(run(`scenarioPriceBars([['A',1],['B',100]],'linear')`),/width:1%/);
