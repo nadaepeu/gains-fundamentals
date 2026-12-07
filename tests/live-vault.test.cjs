@@ -19,6 +19,11 @@ assert.equal(current.collateralization_pct,120);assert.equal(current.coverageNet
 assert.equal(epoch.collateralization_pct,110);assert.ok(Math.abs(epoch.coverageNet-100)<1e-9);
 assert.ok(src.includes("overviewCoverageMode='current'"));
 assert.ok(src.includes('data-overview-coverage'));
+assert.equal(vm.runInContext('epochRolloverStatus(10000, 6400000, 6400000)',ctx),'1h 0m');
+assert.equal(vm.runInContext('epochRolloverStatus(10000, 9000000, 10000000)',ctx),'Estimate passed; awaiting observation');
+assert.equal(vm.runInContext('epochRolloverStatus(10000, 10000000, 10000000)',ctx),'Estimate passed at observation');
+assert.equal(vm.runInContext('epochRolloverStatus(10000, 1000000, 10000000)',ctx),'Stale observation');
+assert.equal(vm.runInContext('epochRolloverStatus(null, 1000000, 1000000)',ctx),'Unknown');
 let t=vm.runInContext('liveVaultTotals(liveVaultRows())',ctx);assert.equal(t.cashRatio,120);assert.ok(Math.abs(t.contract-110)<1e-9);assert.ok(Math.abs(t.oc-200)<1e-9);
 vm.runInContext('liveVaultResults.arbitrum.rows[0].claims=null',ctx);assert.equal(vm.runInContext('liveVaultRows()[0].cashRatio',ctx),null);assert.equal(vm.runInContext('liveVaultTotals(liveVaultRows()).contract',ctx),null);
 vm.runInContext('data={...data}',ctx);assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),9999);

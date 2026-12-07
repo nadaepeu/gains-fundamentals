@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='1.90';
+const DASHBOARD_VERSION='1.91';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -707,11 +707,19 @@ function currentCoverageSeries(row,period=vaultCoveragePeriod){
     }
     return [...marks.values()].sort((a,b)=>a.day.localeCompare(b.day));
 }
+function epochRolloverStatus(end,observed,now=Date.now()){
+    if(!Number.isSafeInteger(end)||end<=0||end>=4102444800||!Number.isFinite(observed)||!Number.isFinite(now))return 'Unknown';
+    if(now-observed>PUBLISHED_VAULT_MAX_AGE_MS)return 'Stale observation';
+    if(end*1000<=observed)return 'Estimate passed at observation';
+    if(end*1000<=now)return 'Estimate passed; awaiting observation';
+    const minutes=Math.ceil((end*1000-now)/60000), days=Math.floor(minutes/1440), hours=Math.floor(minutes%1440/60);
+    return (days?days+'d ':'')+(hours?hours+'h ':'')+(minutes%60)+'m';
+}
 function vaultEpochPanel(rows){
     const stamp=x=>Number.isSafeInteger(x)&&x>0&&x<4102444800?dt(new Date(x*1000).toISOString()):'Unknown';
-    return panel('Epoch schedule','Actual epoch number and start are read on-chain. Nominal rollover = epoch start + request start delay + request interval × request count. Actual rollover requires a subsequent on-chain update and can differ.',table(['Vault','Current epoch','Started (UTC)','Estimated next epoch (UTC)','Feed requests observed','Observation'],rows,r=>{
-        const e=r.live?.epoch||{}, end=e.nominal_next_timestamp, when=Date.parse(r.group?.utc), past=Number.isSafeInteger(end)&&Number.isFinite(when)&&end*1000<=when;
-        return [vaultLink(r),fmt(e.epoch,0),esc(stamp(e.start_timestamp)),esc(stamp(end))+(past?'<br><small>Estimate passed; rollover not yet observed</small>':''),e.observed_requests==null||e.requests_count==null?'Unknown':fmt(e.observed_requests,0)+' / '+fmt(e.requests_count,0),esc(dt(r.group?.utc))];
+    return panel('Epoch schedule','Actual epoch number and start are read on-chain. Nominal rollover = epoch start + request start delay + request interval × request count. Actual rollover requires a subsequent on-chain update and can differ.',table(['Vault','Current epoch','Started (UTC)','Estimated next epoch (UTC)','Time to estimate','Feed requests observed','Observation'],rows,r=>{
+        const e=r.live?.epoch||{}, end=e.nominal_next_timestamp, when=Date.parse(r.group?.utc);
+        return [vaultLink(r),fmt(e.epoch,0),esc(stamp(e.start_timestamp)),esc(stamp(end)),esc(epochRolloverStatus(end,when)),e.observed_requests==null||e.requests_count==null?'Unknown':fmt(e.observed_requests,0)+' / '+fmt(e.requests_count,0),esc(dt(r.group?.utc))];
     }));
 }
 function liveVaultPanel(){
