@@ -70,3 +70,10 @@ body.synthwave{color-scheme:dark;--bg:#100e20;--paper:#1a172d;--ink:#f2effc;--mu
 /* v1.35: restrained, compact research dashboard. */
 :root{--shadow:none}body{font-size:13px;line-height:1.45}body.dark{--bg:#111820;--paper:#18212b;--ink:#e3e9ef;--muted:#a3afbd;--line:#303b47;--accent:#78c7b1;--accent2:#91b3da;--soft:#26333d;--rail:#141c25;--shadow:none}.kpi,.panel{border-radius:4px;box-shadow:none}.panel{padding:16px;margin-bottom:12px}.panelhead{margin-bottom:10px}.kpi{padding:13px;min-height:96px}.kpi .value{font-size:clamp(20px,2.1vw,28px);letter-spacing:-.6px;margin:6px 0 3px}.kpis{gap:9px;margin-bottom:12px}.pagehead{margin:20px 0 16px}h1{font-size:27px;letter-spacing:-.6px}h2{font-size:15px;letter-spacing:0}.top{min-height:72px}td,th{padding:7px 9px}table{font-size:12px}th{font-size:10px}.rail nav a{border-radius:3px;padding:8px 10px}.tools button,.tools .button,select{border-radius:4px}.account-summary{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:8px 0 12px}.account-summary strong{font-size:24px;font-weight:650}.account-summary span{font-size:11px;color:var(--muted)}.wallet-directory a,.daily-wallet-ledger+* a{font-variant-numeric:tabular-nums}.wallet-directory td:nth-child(3){font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}.wallet-directory{max-width:100%;overflow:auto}.wip{font-size:11px}.panel .callout{border-radius:0;box-shadow:none}
 @media(max-width:600px){.panel{padding:12px}.kpi{padding:10px}.pagehead h1{font-size:23px}td,th{padding:7px 8px}}
+
+/* Compact financial summary; detailed account holdings are disclosures. */
+.asset-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:6px 0 12px}
+.asset-totals>div{min-width:0;padding:0 12px 0 0;border-right:1px solid var(--border, #6b728044)}
+.asset-totals>div:last-child{border-right:0}
+.asset-totals .valuehero{font-size:clamp(20px,2.1vw,30px);overflow-wrap:anywhere;margin:3px 0}
+@media(max-width:700px){.asset-totals{grid-template-columns:1fr;gap:8px}.asset-totals>div{border-right:0;padding:0}}
