@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.26';
+const DASHBOARD_VERSION='2.27';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -1760,7 +1760,16 @@ versionLabel();
 const metricTooltip=$('metricTooltip');
 let metricAnchor=null, metricTimer=null, metricInput='keyboard', metricPinned=false;
 const infoButton=e=>e.target instanceof Element?e.target.closest('button[data-info],button.execution-quote'):null;
-function metricText(btn){if(btn.dataset.info)return cleanText(btn.dataset.info);const template=document.createElement('template');template.innerHTML=btn.dataset.executionDetails||'';return [btn.dataset.executionTitle,...Array.from(template.content.children,el=>Array.from(el.children).map(c=>c.textContent.trim()).join(' · ')||el.textContent.trim())].filter(Boolean).join('\n');}
+function renderMetricPreview(btn){
+    metricTooltip.classList.toggle('execution-preview',!btn.dataset.info);
+    metricTooltip.replaceChildren();
+    if(btn.dataset.info){metricTooltip.textContent=cleanText(btn.dataset.info);return;}
+    const title=document.createElement('strong');title.className='execution-preview-title';title.textContent=btn.dataset.executionTitle||'Cost details';
+    const template=document.createElement('template');template.innerHTML=btn.dataset.executionDetails||'';
+    // Preview only text and layout from the same internally generated details as the click dialog.
+    for(const node of template.content.querySelectorAll('a,button,input,select,textarea'))node.replaceWith(document.createTextNode(node.textContent));
+    metricTooltip.append(title,template.content);
+}
 function cancelMetricHide(){clearTimeout(metricTimer);metricTimer=null;}
 function hideMetric(){cancelMetricHide();if(metricAnchor)metricAnchor.removeAttribute('aria-describedby');metricAnchor=null;metricPinned=false;if((typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.hidePopover();metricTooltip.hidden=true;document.body.append(metricTooltip);}
 function positionMetric(){
@@ -1773,7 +1782,7 @@ function positionMetric(){
     if(clip){const c=clip.getBoundingClientRect();if(r.right<=c.left||r.left>=c.right||r.bottom<=c.top||r.top>=c.bottom){hideMetric();return;}}
     const below=h-r.bottom-gap-pad, above=r.top-gap-pad;
     const maxW=Math.max(1,w-2*pad);
-    metricTooltip.style.maxWidth=Math.min(360,maxW)+'px';
+    metricTooltip.style.maxWidth=Math.min(metricAnchor.matches('.execution-quote')?480:360,maxW)+'px';
     metricTooltip.style.maxHeight=Math.max(32,Math.max(below,above))+'px';
     const t=metricTooltip.getBoundingClientRect();
     const top=below>=t.height||below>=above?r.bottom+gap:r.top-gap-t.height;
@@ -1782,7 +1791,7 @@ function positionMetric(){
 }
 function showMetric(btn,pinned=false){
     cancelMetricHide();if(metricAnchor&&metricAnchor!==btn)metricAnchor.removeAttribute('aria-describedby');
-    metricAnchor=btn;metricPinned=pinned;metricTooltip.textContent=metricText(btn);const host=btn.closest('dialog[open]')||document.body;if(metricTooltip.parentElement!==host){if((typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.hidePopover();host.append(metricTooltip);}metricTooltip.hidden=false;if(typeof metricTooltip.showPopover==='function'&&!(typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.showPopover();
+    metricAnchor=btn;metricPinned=pinned;renderMetricPreview(btn);const host=btn.closest('dialog[open]')||document.body;if(metricTooltip.parentElement!==host){if((typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.hidePopover();host.append(metricTooltip);}metricTooltip.hidden=false;if(typeof metricTooltip.showPopover==='function'&&!(typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.showPopover();
     btn.setAttribute('aria-describedby',metricTooltip.id);positionMetric();
 }
 function scheduleMetricHide(){cancelMetricHide();metricTimer=setTimeout(()=>{if(!metricPinned)hideMetric();},180);}
@@ -1819,5 +1828,5 @@ document.addEventListener('click',e=>{
     const quote=e.target.closest?.('button.execution-quote');
     if(quote){$('executionDialogTitle').textContent=quote.dataset.executionTitle;$('executionDialogContent').innerHTML=quote.dataset.executionDetails;hideMetric();$('executionDialog').showModal();return;}
     const expand=e.target.closest?.('button.execution-expand');
-    if(expand){const matrix=expand.closest('.panel')?.querySelector('.execution-matrix');if(!matrix)return;$('executionMatrixBody').replaceChildren(matrix.cloneNode(true));$('executionMatrixTitle').textContent=(expand.closest('.panel')?.querySelector('h2')?.textContent||'Execution matrix')+' · '+(expand.dataset.marketLabel||tierAsset+'/USD');hideMetric();$('executionMatrixDialog').showModal();}
+    if(expand){const matrix=expand.closest('.panel')?.querySelector('.execution-matrix');if(!matrix)return;const context=document.createElement('p');context.className='sub execution-expanded-context';context.textContent=[...expand.closest('.panel').querySelectorAll('select')].map(select=>{const label=select.closest('.filters')?.querySelector('label')?.textContent;return [label,select.selectedOptions[0]?.textContent].filter(Boolean).join(': ');}).join(' · ');$('executionMatrixBody').replaceChildren(context,matrix.cloneNode(true));$('executionMatrixTitle').textContent=(expand.closest('.panel')?.querySelector('h2')?.textContent||'Execution matrix')+' · '+(expand.dataset.marketLabel||tierAsset+'/USD');hideMetric();$('executionMatrixDialog').showModal();}
 });
