@@ -42,3 +42,7 @@ assert.ok(periodFlow.includes('Recent contiguous flows'));assert.ok(periodFlow.i
 
 const staleFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain:'base',target_hours:24,to_utc:'2026-12-07T10:00:00Z',covered_seconds:86400,status:'complete',stale:true,net_gns:'5'}]}})`);
 assert.ok(staleFlow.includes('Stale endpoint'));assert.ok(staleFlow.includes('As of (UTC)'));
+
+const ambiguousFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain:'base',target_hours:24,status:'unavailable',stop_reason:'ambiguous_endpoint',net_gns:'123456789'}]}})`);
+assert.ok(ambiguousFlow.includes('Overlapping endpoint windows'));
+assert.ok(!ambiguousFlow.includes('123,456,789'));
