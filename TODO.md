@@ -169,3 +169,33 @@ Maintain with each release; distinguish implementation from live verification.
 ## v2.84 — Historical vault share prices
 - [x] Display selected vault observation and comparable-return counts, archive recovery diagnostics.
 - [ ] Verify live archive recovery and historical archive RPC coverage.
+
+### Dashboard UI cleanup — v2.85
+- [x] Group existing routes, collapse navigation on narrow screens, retain the independent-research warning. Improve typography and focus/reduced-motion defaults.
+- [ ] Verify on the deployed site and real mobile devices.
+
+### Dashboard UI cleanup — v2.86
+- [x] Token supply overview, legacy exposure, mint/burn and bridge views. One selectable supply chart and legacy history series; full tier, custody and coverage evidence retained. Conditional NFT scenarios remain outside effective supply.
+- [ ] Verify deployed views and current NFT diagnostics.
+
+### Dashboard UI cleanup — v2.87
+- [x] Summary-first Overview with core trading, fee, valuation, asset and vault figures. Preserve detailed financial/chain calculations behind a disclosure and highlight ownership assumptions.
+
+### Dashboard UI cleanup — v2.88
+- [x] Vault health views: Overview, Performance, Rewards & fees, Mint/burn & locks, History. Reuse the selected history vault for OC/depletion series, preserve published/current and epoch distinctions.
+
+### Dashboard UI cleanup — v2.89
+- [x] Treasury balances first; grouped swap and OC receipts, operating wallet detail, and single total history. Staking/exchange overview plus category views, one selectable history series, discovery evidence retained.
+
+### Dashboard UI cleanup — v2.90
+- [x] Select a single peer comparison and Gains history chart while preserving provider and scale distinctions.
+
+### Dashboard UI cleanup — v2.91
+- [x] Prioritize product updates and actionable operations; separate governance history, collateral movements and coverage.
+
+### Dashboard UI cleanup — v2.92
+- [x] Separate historical recovery coverage from live collection status; keep detailed integrity and provider checks expandable.
+
+### Dashboard UI cleanup — v2.93
+- [x] Compact eligible quantity cells with expandable original displayed precision, retain sort values, group unavailable charts, improve keyboard focus and mobile overflow. Extend Chromium CI checks.
+- [ ] Verify desktop and mobile rendering on deployed Pages; local Chromium navigation blocked by environment.

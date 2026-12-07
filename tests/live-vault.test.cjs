@@ -47,6 +47,6 @@ assert.equal(vm.runInContext('liveVaultBlockFresh(new Date(0).toISOString(),6000
 assert.equal(vm.runInContext('liveVaultBlockFresh(new Date(0).toISOString(),600000)',ctx),true);
 ctx.jobs=[1,2,3,4,5];let active=0,peak=0;ctx.work=async x=>{active++;peak=Math.max(peak,active);await new Promise(r=>setImmediate(r));active--;return x*2;};
 assert.deepEqual(Array.from(await vm.runInContext('liveVaultMapLimited(jobs,3,work)',ctx)),[2,4,6,8,10]);assert.equal(peak,3);
-assert.ok(!src.includes("setInterval(requestAutomaticLiveVaults"));assert.ok(src.indexOf("+liveVaultPanel()+openPositionCoverage()+panel('Historical & epoch data'")>0);
+assert.ok(!src.includes("setInterval(requestAutomaticLiveVaults"));assert.ok(src.includes("+liveVaultPanel('overview')+openPositionCoverage()"));assert.ok(src.includes("+liveVaultPanel('history')+observedEpochHistoryPanel()"));
 console.log('Live vault mock RPC, pinned block, ratios, controls, missing inputs and snapshot invalidation passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -34,8 +34,25 @@ def main():
                     expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#' + section)
                     assert page.locator('#content').inner_text().strip(), section
                     if section == 'supply':
+                        page.locator('[data-supply-view="legacy"]').click()
                         expect(page.locator('#content')).to_contain_text('Legacy token & NFT conversion exposure')
                         expect(page.locator('#content')).to_contain_text('GNS + GFARM2 + NFTs')
+                        page.locator('[data-supply-view="mint"]').click()
+                        expect(page.locator('#content')).to_contain_text('Mint & burn reconciliation')
+                        page.locator('[data-supply-view="overview"]').click()
+                        page.locator('#supplySeries').select_option('gns_price_usd')
+                        expect(page.locator('#content')).to_contain_text('GNS price')
+                    if section == 'distribution':
+                        page.locator('[data-distribution-view="cex"]').click()
+                        expect(page.locator('#content')).to_contain_text('Centralized exchanges')
+                        page.locator('[data-distribution-view="all"]').click()
+                        page.locator('#distributionHistoryChoice').select_option('staking')
+                    if section == 'vaults':
+                        page.locator('[data-vault-view="performance"]').click()
+                        expect(page.locator('#content')).to_contain_text('Historical vault share performance')
+                        page.locator('[data-vault-view="history"]').click()
+                        expect(page.locator('#content')).to_contain_text('coverage history')
+                        page.locator('[data-vault-view="overview"]').click()
                     if section == 'markets':
                         scale = page.locator('#rankingScale')
                         if not scale.count():
@@ -45,9 +62,21 @@ def main():
                         expect(scale).to_have_value('linear')
                         scale.select_option('log')
                         expect(scale).to_have_value('log')
+                        page.locator('[data-market-view="history"]').click()
+                        page.locator('#marketHistoryMetric').select_option('capture')
+                        expect(page.locator('#content')).to_contain_text('Daily revenue as % of reported fees')
+                    if section == 'timelocks':
+                        page.locator('[data-timelock-view="history"]').click()
+                        expect(page.locator('#content')).to_contain_text('Governance operation history')
+                    if section == 'sources':
+                        page.locator('[data-source-view="history"]').click()
+                        expect(page.locator('#content')).to_contain_text('Historical flow coverage')
                 page.locator('#theme').click()
                 page.set_viewport_size({'width': 390, 'height': 844})
+                page.locator('#navToggle').click()
+                expect(page.locator('#navToggle')).to_have_attribute('aria-expanded', 'true')
                 page.locator('#nav a[href="#supply"]').click()
+                expect(page.locator('#navToggle')).to_have_attribute('aria-expanded', 'false')
                 expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#supply')
                 assert not errors, '\n'.join(errors)
                 print('Chromium: all ten routes, legacy scenarios, ranking scale toggle, theme and mobile navigation passed.')
