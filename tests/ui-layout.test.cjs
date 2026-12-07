@@ -23,6 +23,10 @@ assert.match(run(`(()=>{const old=audit().inventory_reconciliation;audit().inven
 assert.doesNotMatch(run(`(()=>{const old=audit().inventory_reconciliation;audit().inventory_reconciliation={four_chain_status:'aggregate_mismatch',four_chain_effective_gns:'999999999',canonical_status:'backing_not_matched',canonical_adjusted_gns:'999999999',chains:[]};const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/999,999,999/);
 assert.match(run(`(()=>{const old=audit().inventory_reconciliation;audit().inventory_reconciliation={four_chain_status:'reconciled',four_chain_effective_gns:'3960',canonical_status:'reconciled',canonical_adjusted_gns:'3959',chains:[]};const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/3,959/);
 assert.match(run('supplyPage()'),/Supply inventory reconciliation/);
+assert.match(run('supplyPage()'),/Event indexing coverage/);
+const partialReconciliation=run(`reconciliationCoverageDetails([{chain:'base',from_block:100,to_block:110,event_coverage:{indexed_from_block:103,indexed_to_block:107,coverage_pct:50,missing_ranges:[[101,102],[108,110]],reason:'range_incomplete',scan_status:'budget_exhausted'}}])`);
+assert.match(partialReconciliation,/101 – 102; 108 – 110/);assert.match(partialReconciliation,/Missing indexed blocks/);assert.match(partialReconciliation,/Scan budget exhausted/);
+assert.match(run(`reconciliationCoverageDetails([{chain:'polygon'}])`),/Not collected/);
 
 assert.match(run(`chart('Test gaps',[{day:'2026-12-01',v:0},{day:'2026-12-04',v:3}],'v')`),/2 missing days/);
 assert.doesNotMatch(run(`chart('Test complete',[{day:'2026-12-01',v:0},{day:'2026-12-02',v:3}],'v')`),/missing days<\/span>/);

@@ -87,3 +87,6 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.59: Add dated reference fee scenarios for documented DEX/CEX tiers and separate indicative matrix modes; preserve measured-only history and rankings.
 - [ ] P0: Verify live per-venue fee/spread coverage, including variable market fees and oracle-priced venues. Refresh dated reference assumptions before expiry.
+
+- [x] v2.60: Display requested and indexed mint/burn block ranges, missing ranges, coverage and scan status.
+- [ ] P0: Verify Base/Polygon event reconciliation after fresh collection; never infer zero activity from missing events.
