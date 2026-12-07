@@ -91,6 +91,16 @@ run(`data=validate(snapshot); tierAsset='BTC'; venueFilter='all'; executionUnit=
 assert.equal(run('executionMatrixRows().filter(r=>r.size===10000).length'),2);
 assert.equal(run('executionMatrixRows().filter(r=>r.size>=100000).length'),0);
 assert.match(run('marketExecution()'),/Execution cost matrix/);
+run(`a().opening_cost_tiers.rows.push({venue:'gains',asset:'BTC',notional_usd:1000,mean_open_bps:4,as_of:data.observed_at})`);
+assert.doesNotMatch(run('marketExecution()'),/execution-best/); // mixed scopes cannot win
+run(`a().opening_cost_tiers.rows.push({venue:'gmx',asset:'BTC',notional_usd:10000,mean_open_bps:5,as_of:data.observed_at})`);
 assert.match(run('marketExecution()'),/execution-best/);
 assert.match(run('executionUnit="bps";marketExecution()'),/4 bps/);
 assert.ok(!run('marketExecution()').includes('Opening cost by order size'));
+
+run(`a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:0,as_of:data.observed_at}]}; executionBasis='spread'`);
+assert.equal(run('executionMatrixRows().length'),1);
+assert.equal(run('executionMatrixRows()[0].rate'),0);
+assert.match(run('marketExecution()'),/Spread \+ impact/);
+run(`a().execution_spread={rows:[]}`);
+assert.equal(run('executionMatrixRows().length'),0); // never use all-in fallback for spread
