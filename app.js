@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='1.58';
+const DASHBOARD_VERSION='1.59';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -820,6 +820,14 @@ function ocAssetHistoryPanel(){
         (ordered.length>250?'<p class="sub">Latest 250 rows shown; additional rows remain in the metrics JSON.</p>':'')+
         '<p class="sub">Missing execution receipt evidence is unknown. Historical states are last observed, not necessarily current. <a href="#treasury">Compare observed wallet receipts and OC reconciliation</a>.</p>');
 }
+// An absent call is not a zero value or a missing current reading.
+function scheduledParameterCell(row,field){
+    const changes=row.fields[field];
+    if(changes?.length)return changes.join(' / ');
+    const raw=timelockVault(row.x.o)?.[field];
+    const current=(typeof raw==='number'||(typeof raw==='string'&&raw.trim()!==''))?num(raw):null;
+    return `<span class="sub" title="No change scheduled in this operation">${current===null?'Unknown':esc(fmt(current,8)+'% · Unchanged')}</span>`;
+}
 function timelockNewsPanel(){
     const groups=timelockGroups(),controllers=groups.flatMap(([c,v])=>arr(v.controllers)),active=timelockCalls(groups).filter(activeTimelock);
     const complete=controllers.length>0&&groups.length===4&&controllers.every(r=>r.full_history&&!r.unavailable_operation_count&&!r.omitted_active_call_rows);
@@ -833,7 +841,7 @@ function timelockNewsPanel(){
         const parameterOnly=items.every(x=>x.field),flows=items.filter(x=>x.flow),singleFlow=flows.length===1;
         const vaultRows=new Map();
         if(parameterOnly)for(const x of items){const key=String(x.o.target).toLowerCase();if(!vaultRows.has(key))vaultRows.set(key,{x,fields:{}});const fields=vaultRows.get(key).fields;(fields[x.field]??=[]).push(change(x));}
-        const parameterTable=()=>table(['Vault','Mint limit','Loss-burn'],[...vaultRows.values()],r=>[addressLink(r.x.o.chain,r.x.o.target,r.x.vault||'Contract'),r.fields.mint_limit_pct?.join(' / ')||'—',r.fields.losses_burn_pct?.join(' / ')||'—']);
+        const parameterTable=()=>table(['Vault','Mint limit','Loss-burn'],[...vaultRows.values()],r=>[addressLink(r.x.o.chain,r.x.o.target,r.x.vault||'Contract'),scheduledParameterCell(r,'mint_limit_pct'),scheduledParameterCell(r,'losses_burn_pct')]);
         const heading=grouped?'':`<h3>${esc(singleFlow&&flows[0].title==='Send vault collateral'?'Scheduled vault collateral transfer':kinds.join(' / '))}</h3>`;
         const scheduled=[...new Set(rows.map(o=>lockWhen(o.scheduled_at)))].join(' / '),states=[...new Set(rows.map(status))].join(' / '),ready=[...new Set(rows.map(o=>lockWhen(o.ready_at??o.previous_ready_at)))].join(' / ');
         const header=`<div class="gov-operation-header"><div><strong>${esc(chain(first.chain))}${singleFlow?' · '+esc(flows[0].vault):''}</strong><div class="sub">Scheduled ${esc(scheduled)}</div><div class="sub">Executable from ${esc(ready)}</div></div><span class="gov-status">${esc(states)}</span></div>`;
@@ -843,7 +851,7 @@ function timelockNewsPanel(){
     };
     const count=controllers.reduce((n,r)=>n+Number(r.active_operation_count||0),0),batches=timelockBatches(active).sort((a,b)=>(num(a[0].ready_at)??Infinity)-(num(b[0].ready_at)??Infinity));
     const related=batches.filter(isOc),other=batches.filter(r=>!isOc(r));
-    const oc=related.length?`<section class="gov-plan"><h3>Reported OC recovery plan</h3>${related.map(r=>batch(r,true)).join('')}<p class="sub">These parameter changes do not withdraw collateral. A dash indicates no scheduled change.</p></section>`:'';
+    const oc=related.length?`<section class="gov-plan"><h3>Reported OC recovery plan</h3>${related.map(r=>batch(r,true)).join('')}<p class="sub">These parameter changes do not withdraw collateral. Unchanged values are from the latest vault snapshot; Unknown means the current value is unavailable.</p></section>`:'';
     const networks=new Set(active.map(o=>o.chain)).size;
     return panel('Active governance operations','',`<div class="news-summary"><strong>${controllers.length?count+' known active operations · '+networks+' displayed network'+(networks===1?'':'s'):'Awaiting timelock collection'}</strong><span>${complete?'Indexed history complete for discovered controllers':'Partial coverage'}</span></div>`+(batches.length?oc+other.map(r=>batch(r)).join(''):'<p class="news-empty">No active calls found in the retained index. Incomplete coverage cannot establish an empty queue.</p>')+`<p class="sub"><a href="#history">Governance history</a> · <a href="#sources">Monitoring coverage</a> · <a href="#treasury">OC reconciliation</a></p>`);
 }
