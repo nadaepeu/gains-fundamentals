@@ -67,3 +67,5 @@ const footer=shell.match(/<footer class="railfoot">([\s\S]*?)<\/footer>/);
 assert.ok(footer);assert.match(footer[1],/class="wip"[\s\S]*Not affiliated with Gains Network\.[\s\S]*id="version"/);
 assert.equal(count(shell,/class="wip"/g),1);
 assert.ok(!shell.includes('>INDEPENDENT DATA<'));
+
+assert.match(run(`exchangeFlowsPanel({exchange_flow_history:[{chain:"base"}],exchange_flow_archive:{first_observed_epoch:1796600000,last_observed_epoch:1796603600}})`),/Gaps may exist within this range/);
