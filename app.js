@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='1.79';
+const DASHBOARD_VERSION='1.80';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -247,6 +247,10 @@ function completedVolume(p){
     const v=num(w?.value);
     return days&&w?.observed_days===days&&w?.expected_days===days&&v!==null&&v>=0?v:null;
 }
+function reconciledVolumeCell(r){
+    const value=compact(r.volume_usd), exact=r.volume_usd_exact;
+    return typeof exact==='string'&&/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(exact)?`<span title="${esc('Reconciled USD: '+exact)}">${esc(value)}</span>`:esc(value);
+}
 function nativeGranularVolume(){
     const data=a().granular_volume||{}, rows=arr(data.chains), native=arr(a().native_volume), ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326,apechain:33139}, windows=['24h','48h','72h'];
     const api=(c,w,stats)=>'https://backend-global.gains.trade/api/trading-history/'+w+(stats?'/stats':'')+'?chainId='+ids[c];
@@ -258,8 +262,8 @@ function nativeGranularVolume(){
     const classes=rows.flatMap(r=>arr(r.classes).map(p=>({...p,chain:r.chain}))).sort((a,b)=>b.volume_usd-a.volume_usd);
     return panel('Native Gains trading volume by market','Official rolling windows overlap; never add them. Pair and asset-class breakdowns are shown only when explicit USD trade records reconcile with stable 72h aggregate statistics. Asset class is current documented classification, not a historical classification.',
       table(['Chain','24h volume','48h volume','72h volume','72h source update UTC'],Object.keys(ids),c=>[esc(chain(c)),...windows.map(w=>value(c,w)),esc(stamp(find(c,'72h')))])+
-      (pairs.length?table(['Chain','Pair','Asset class','72h volume','Reported records'],pairs,r=>[esc(chain(r.chain)),esc(r.pair||'Index '+r.pair_index),esc(r.asset_class),compact(r.volume_usd),fmt(r.trades,0)]):'<p class="sub">Pair and asset-class breakdown unavailable: raw trade records have not been reconciled. See <a href="#sources">Sources &amp; coverage</a>.</p>')+
-      (classes.length?table(['Chain','Asset class','72h volume'],classes,r=>[esc(chain(r.chain)),esc(r.asset_class),compact(r.volume_usd)]):'')+
+      (pairs.length?table(['Chain','Pair','Asset class','72h volume','Reported records'],pairs,r=>[esc(chain(r.chain)),esc(r.pair||'Index '+r.pair_index),esc(r.asset_class),reconciledVolumeCell(r),fmt(r.trades,0)]):'<p class="sub">Pair and asset-class breakdown unavailable: raw trade records have not been reconciled. See <a href="#sources">Sources &amp; coverage</a>.</p>')+
+      (classes.length?table(['Chain','Asset class','72h volume'],classes,r=>[esc(chain(r.chain)),esc(r.asset_class),reconciledVolumeCell(r)]):'')+
       '<p class="sub"><a href="#sources">Volume sources &amp; reconciliation</a></p>');
 }
 function volumeEvidence(){
