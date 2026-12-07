@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='1.51';
+const DASHBOARD_VERSION='1.54';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -738,6 +738,36 @@ function receiptSummaryTable(operations){
         return [vaultLink(g.v),fmt(g.executed.size,0),fmt(g.receipts.size,0)+' / '+fmt(g.executed.size,0),esc(amount)+(g.conflict?' · conflicting evidence':'')];
     })+'<p class="sub">Unique transaction log entries within each vault; no cross-collateral total. Observed gross outgoing collateral is not confirmed OC recovery. Missing receipts and omitted history may understate the observed amount.</p>';
 }
+function vaultEventAmounts(rows){
+    const groups=new Map(), seen=new Map(), conflicts=new Set();
+    for(const r of rows){
+        if(!r.address||!r.transaction||!Number.isSafeInteger(r.log_index)||r.log_index<0||!['asset_send','depletion','lp_withdrawal'].includes(r.kind))continue;
+        const key=[r.chain,r.address.toLowerCase(),r.transaction.toLowerCase(),r.log_index].join('/');
+        const signature=JSON.stringify([r.kind,r.assets_raw,r.recipient_classification]);
+        if(seen.has(key)&&seen.get(key).signature!==signature)conflicts.add(key);
+        else seen.set(key,{r,signature});
+    }
+    for(const [key,{r}] of seen){
+        const v=timelockVault({...r,target:r.address}), groupKey=[r.chain,r.address.toLowerCase(),r.kind].join('/');
+        if(!groups.has(groupKey))groups.set(groupKey,{r,v,total:0n,matched:0n,count:0,invalid:0,matchUnknown:0});
+        const g=groups.get(groupKey);
+        if(conflicts.has(key)||!/^\d+$/.test(String(r.assets_raw))||(typeof r.assets_raw==='number'&&!Number.isSafeInteger(r.assets_raw))){g.invalid++;continue;}
+        const raw=BigInt(r.assets_raw);g.total+=raw;g.count++;
+        if(['snapshot treasury match','reported operating wallet match'].includes(r.recipient_classification))g.matched+=raw;
+        else if(!['other recipient','not applicable'].includes(r.recipient_classification))g.matchUnknown++;
+    }
+    return [...groups.values()];
+}
+function exactVaultAmount(raw,decimals){
+    const d=num(decimals);if(d===null||!Number.isInteger(d)||d<0||d>36)return raw.toString()+' raw units';
+    const base=10n**BigInt(d), whole=(raw/base).toLocaleString('en-US'), fraction=(raw%base).toString().padStart(d,'0').replace(/0+$/,'');
+    return whole+(d&&fraction?'.'+fraction:'');
+}
+function vaultEventAmountSummary(rows){
+    const groups=vaultEventAmounts(rows);
+    if(!groups.length)return '';
+    return '<h4>Collateral movements by vault and event type</h4>'+table(['Vault','Event type','Valid events','Observed collateral','Wallet-matched collateral'],groups,g=>[g.v?vaultLink(g.v):esc(chain(g.r.chain)+' / '+g.r.vault),esc(g.r.kind.replaceAll('_',' ')),fmt(g.count,0)+(g.invalid?' · '+g.invalid+' excluded':''),g.count?esc(exactVaultAmount(g.total,g.v?.asset_decimals)):'—',g.count&&g.r.kind!=='depletion'?esc(exactVaultAmount(g.matched,g.v?.asset_decimals))+(g.matchUnknown?' · partial':''):'—'])+'<p class="sub">Selected exported events only. Amounts are collateral units, not USD; different vaults and event types are not summed together. Wallet matches use snapshot addresses and are not confirmed OC recovery.</p>';
+}
 function recentVaultEventsPanel(){
     const scans=timelockGroups().filter(([c,g])=>g.persistent_vault_events||g.recent_vault_events).map(([c,g])=>({chain:c,persistent:!!g.persistent_vault_events,...(g.persistent_vault_events||g.recent_vault_events)}));
     if(!scans.length)return '';
@@ -745,7 +775,7 @@ function recentVaultEventsPanel(){
     const coverage=scans.flatMap(g=>arr(g.coverage).map(r=>({...r,chain:g.chain,persistent:g.persistent})));
     const kinds=[['asset_send','Asset sends'],['depletion','Depletion'],['lp_withdrawal','LP withdrawals']];
     return panel('Independent vault event history','Exported events only; recipient matches use snapshot addresses, not historical ownership or confirmed OC recovery.',
-      table(['Vault','First indexed block','Last indexed block','Forward index','Backfill'],coverage,r=>[esc(chain(r.chain)+' / '+r.vault),fmt(r.from_block,0),fmt(r.to_block,0),esc(r.status||(r.complete?'Rolling scan complete':'Rolling scan gap')),esc(r.backfill_status||'Not reported')])+ '<p class="sub">'+esc(scans.map(g=>chain(g.chain)+': '+arr(g.rows).length+' exported, '+(g.omitted??0)+' omitted').join(' · '))+'</p>'+bars(kinds.map(([k,l])=>[l,all.filter(r=>r.kind===k).length]),n=>fmt(n,0))+selector('vaultEventKind',[['all','All events'],...kinds],vaultEventKind)+table(['Vault','Block','Event','Collateral','Recipient','Recipient match','Known timelock match','Transaction'],rows,r=>{const v=timelockVault({...r,target:r.address}),d=num(v?.asset_decimals),n=num(r.assets_raw);return [v?vaultLink(v):esc(chain(r.chain)+' / '+r.vault),fmt(r.block,0),esc(r.event||r.kind||'Unknown'),d!==null&&n!==null&&Number.isInteger(d)&&d>=0&&d<=36?fmt(n/10**d,6):esc((r.assets_raw??'—')+' raw units'),esc(r.receiver||'—'),esc(r.recipient_classification||'Not collected'),r.known_timelock_execution?'Matched':'Not matched',txLink(r.chain,r.transaction)];}));
+      table(['Vault','Deployment block (configured)','First indexed block','Last indexed block','Forward index','Backfill'],coverage,r=>[esc(chain(r.chain)+' / '+r.vault),fmt(r.deployment_block,0),fmt(r.from_block,0),fmt(r.to_block,0),esc(r.status||(r.complete?'Rolling scan complete':'Rolling scan gap')),esc(r.backfill_status||'Not reported')])+ '<p class="sub">'+esc(scans.map(g=>chain(g.chain)+': '+arr(g.rows).length+' exported, '+(g.omitted??0)+' omitted').join(' · '))+'</p>'+bars(kinds.map(([k,l])=>[l,all.filter(r=>r.kind===k).length]),n=>fmt(n,0))+selector('vaultEventKind',[['all','All events'],...kinds],vaultEventKind)+vaultEventAmountSummary(rows)+table(['Vault','Block','Event','Collateral','Recipient','Recipient match','Known timelock match','Transaction'],rows,r=>{const v=timelockVault({...r,target:r.address}),d=num(v?.asset_decimals),n=num(r.assets_raw);return [v?vaultLink(v):esc(chain(r.chain)+' / '+r.vault),fmt(r.block,0),esc(r.event||r.kind||'Unknown'),/^\d+$/.test(String(r.assets_raw))&&(typeof r.assets_raw!=='number'||Number.isSafeInteger(r.assets_raw))?esc(exactVaultAmount(BigInt(r.assets_raw),d)):'—',esc(r.receiver||'—'),esc(r.recipient_classification||'Not collected'),r.known_timelock_execution?'Matched':'Not matched',txLink(r.chain,r.transaction)];}));
 }
 
 function ocAssetHistoryPanel(){
