@@ -365,7 +365,7 @@ run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not c
 // Release and payload diagnostics survive older snapshots.
 run(`delete a().legacy_nfts`);
 assert.match(run('supplyPage()'),/NFT payload missing: refresh Monitor/);
-assert.match(run('supplyPage()'),/Dashboard v2\.75/);
+assert.match(run('supplyPage()'),/Dashboard v2\.76/);
 assert.match(run('supplyPage()'),/Combined theoretical supply/);
 assert.doesNotMatch(run('supplyPage()'),/Effective supply including GFARM2 exposure/);
 run(`a().legacy_nfts={status:'incomplete',errors:[{chain:'ethereum',method:'snapshot pin',reason:'missing_or_stale_pin'}],rows:[{tier:'Bronze',backing_issues:['missing_count']}]}`);
@@ -382,6 +382,13 @@ assert.match(run('legacyNftPanel()'),/Anchor-to-snapshot coverage/);
 assert.match(run('legacyNftPanel()'),/25%/);
 assert.match(run('legacyNftPanel()'),/Redemption coverage by tier/);
 assert.match(run('legacyNftPanel()'),/136,826,855/);
+run(`a().legacy_nfts.remaining_budget_ceiling_gns=1884100;a().legacy_nfts.theoretical_ceiling_supply_gns=25620587.77;a().legacy_nfts.retirement_custody_full_rate_gns=1475900;a().legacy_nfts.redemption_events.retirement_identity_reconciliation=[{tier:'Bronze',custody_count:152,receipt_count:2,custody_receipt_overlap:1,custody_without_receipt_ids:['861'],receipt_outside_custody_ids:['862']}]`);
+assert.match(run('supplyPage()'),/Conditional budget · full reconciliation pending/);
+assert.match(run('supplyPage()'),/25,620,587.77/);
+assert.match(run('legacyNftPanel()'),/1,475,900/);
+assert.match(run('legacyNftPanel()'),/Custody IDs without verified receipt/);
+assert.match(run('legacyNftPanel()'),/861/);
+
 
 
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -137,3 +137,6 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.75: Label loaded published snapshot freshness independently of collector/publication success.
 - [ ] Verify isolated Monitor publication and hosted deployment under concurrent source pushes.
+
+- [x] v2.76: show custody full-rate equivalent, separate incoming transfer discovery and exact custody/receipt identity differences.
+- [ ] Confirm full NFT retirement and eligibility with live evidence.
