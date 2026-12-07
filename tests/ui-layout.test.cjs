@@ -14,6 +14,8 @@ assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),
 for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
  const html=run(`renderers.${page}()`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
 }
+assert.match(run(`(()=>{const old=a().collection_integrity;delete a().collection_integrity;const html=collectionIntegrityPanel();a().collection_integrity=old;return html;})()`),/Not collected/);
+assert.match(run(`(()=>{const old=a().collection_integrity;a().collection_integrity={checks:[{check:'Base evidence',status:'partial',detail:'Range incomplete'},{check:'Custody',status:'fail',detail:'Counts disagree'}]};const html=collectionIntegrityPanel();a().collection_integrity=old;return html;})()`),/1 incomplete · 0 unknown · 1 inconsistent/);
 assert.ok(run('allPeriodValuation()').includes('gTrade valuation across all periods'));
 assert.ok(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2,valuation_period_status:{"1d":{revenue:"incomplete_window"}}},"revenue","1d")').includes('Incomplete window'));
 assert.equal(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2},"revenue","1d")'),'2×');

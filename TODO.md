@@ -90,3 +90,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.60: Display requested and indexed mint/burn block ranges, missing ranges, coverage and scan status.
 - [ ] P0: Verify Base/Polygon event reconciliation after fresh collection; never infer zero activity from missing events.
+
+- [x] v2.61: Display final snapshot integrity checks separately from source freshness; keep incomplete and inconsistent observations visible without replacing missing values. Production verification pending.
