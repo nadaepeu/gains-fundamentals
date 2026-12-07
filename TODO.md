@@ -26,3 +26,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Plot theoretical legacy-adjusted effective supply and surface chain-local mint/burn residuals on Token supply (v2.34); global bridge-adjusted supply remains unverified.
 
 - [x] Display custody snapshot time, provenance and legacy diagnostic status (v2.35); verify live Polygon coverage.
+
+- [x] Surface source-level pinned-block and custody freshness separately from coverage on Overview and Sources (v2.36); expand to financial and benchmark sources and verify live publication.
