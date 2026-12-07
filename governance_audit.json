@@ -1,8 +1,8 @@
 {
-  "before": "data/20261207T084542Z.json",
-  "after": "data/20261207T090001Z.json",
-  "before_utc": "2026-12-07T08:45:42.777145+00:00",
-  "after_utc": "2026-12-07T09:00:01.806065+00:00",
+  "before": "data/20261207T090001Z.json",
+  "after": "data/20261207T093626Z.json",
+  "before_utc": "2026-12-07T09:00:01.806065+00:00",
+  "after_utc": "2026-12-07T09:36:26.621104+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
@@ -16,16 +16,16 @@
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "2893.719575",
-          "after": "3527.990287",
-          "net_change": "634.270712"
+          "before": "3527.990287",
+          "after": "6002.220108",
+          "net_change": "2474.229821"
         },
         {
           "vault": "gETH",
           "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
           "before": "0.049007661569992498",
-          "after": "0.049007661569992498",
-          "net_change": "0E-18"
+          "after": "0.049120710239992498",
+          "net_change": "0.000113048670000000"
         },
         {
           "vault": "gDAI",
@@ -39,15 +39,37 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        531052373,
-        531055629
+        531055630,
+        531064023
       ],
       "block_times": [
-        1796633140,
-        1796634001
+        1796634001,
+        1796636184
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+      "vault_assets": [
+        {
+          "vault": "gGNS",
+          "address": "0x4beef1113f968326905224d2ca272f3032a9a9f4",
+          "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122"
+        },
+        {
+          "vault": "gUSDC",
+          "address": "0xd3443ee1e91af28e5fb858fbd0d72a63ba8046e0",
+          "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+        },
+        {
+          "vault": "gETH",
+          "address": "0x5977a9682d7af81d347cfc338c61692163a2784c",
+          "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"
+        },
+        {
+          "vault": "gDAI",
+          "address": "0xd85e038593d7a098614721eae955ec2022b9b91b",
+          "token": "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1"
+        }
+      ],
       "claim_scan_complete": true,
       "wallet_scans": [
         {
@@ -68,16 +90,18 @@
         }
       ],
       "wallet_transfers": [],
-      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+      "vault_depletions": [],
+      "vault_depletion_scan_complete": true
     },
     "base": {
       "pending_changes": [
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "190.692402",
-          "after": "191.878137",
-          "net_change": "1.185735"
+          "before": "191.878137",
+          "after": "196.487",
+          "net_change": "4.608863"
         },
         {
           "vault": "gBTCUSD",
@@ -91,15 +115,27 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        67213819,
-        67218112
+        67218113,
+        67229037
       ],
       "block_times": [
-        1796633139,
-        1796633998
+        1796633998,
+        1796636183
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+      "vault_assets": [
+        {
+          "vault": "gUSDC",
+          "address": "0xad20523a7dc37babc1cc74897e4977232b3d02e5",
+          "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        },
+        {
+          "vault": "gBTCUSD",
+          "address": "0xb7cb7cb7c3cd96e251c9bf8800b9631134bbadc6",
+          "token": "0xe4b20925d9e9a62f1e492e15a81dc0de62804dd4"
+        }
+      ],
       "claim_scan_complete": true,
       "wallet_scans": [
         {
@@ -126,7 +162,9 @@
         }
       ],
       "wallet_transfers": [],
-      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+      "vault_depletions": [],
+      "vault_depletion_scan_complete": true
     },
     "megaeth": {
       "pending_changes": [
@@ -142,15 +180,22 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        33836128,
-        33836990
+        33836991,
+        33839170
       ],
       "block_times": [
-        1796633138,
-        1796634001
+        1796634001,
+        1796636181
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+      "vault_assets": [
+        {
+          "vault": "gUSDm",
+          "address": "0x46344456f130e9dcdea7f98cdb0e02fb9f4ab72d",
+          "token": "0xfafddbb3fc7688494971a79cc65dca3ef82079e7"
+        }
+      ],
       "claim_scan_complete": true,
       "wallet_scans": [
         {
@@ -171,7 +216,9 @@
         }
       ],
       "wallet_transfers": [],
-      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+      "vault_depletions": [],
+      "vault_depletion_scan_complete": true
     },
     "polygon": {
       "pending_changes": [
@@ -201,15 +248,32 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98618412,
-        98618983
+        98618984,
+        98620440
       ],
       "block_times": [
-        1796633113,
-        1796633971
+        1796633971,
+        1796636156
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+      "vault_assets": [
+        {
+          "vault": "gUSDC",
+          "address": "0x29019fe2e72e8d4d2118e8d0318bef389ffe2c81",
+          "token": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"
+        },
+        {
+          "vault": "gETH",
+          "address": "0x1544e1ff1a6f6bdbfb901622c12bb352a43464fb",
+          "token": "0x7ceb23fd6bc0add59e62ac25578270cff1b9f619"
+        },
+        {
+          "vault": "gDAI",
+          "address": "0x91993f2101cc758d0deb7279d41e880f7defe827",
+          "token": "0x8f3cf7ad23cd3cadbd9735aff958023239c6a063"
+        }
+      ],
       "claim_scan_complete": true,
       "wallet_scans": [
         {
@@ -230,7 +294,9 @@
         }
       ],
       "wallet_transfers": [],
-      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+      "vault_depletions": [],
+      "vault_depletion_scan_complete": true
     }
   },
   "qualification": "Net pending changes are not claim amounts. Exact transfer matching is evidence of immediate recipient, not ultimate ownership. Treasury outflows are candidate follow-on movements, not proven attribution to specific claimed funds. No transactions signed or sent."
