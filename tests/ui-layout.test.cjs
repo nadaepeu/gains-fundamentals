@@ -104,3 +104,8 @@ assert.equal(run('executionMatrixRows()[0].rate'),0);
 assert.match(run('marketExecution()'),/Spread \+ impact/);
 run(`a().execution_spread={rows:[]}`);
 assert.equal(run('executionMatrixRows().length'),0); // never use all-in fallback for spread
+
+run(`executionBasis='open';tierNotional='10000';a().execution_history={daily:[{basis:'open',asset:'BTC',venue:'gains',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,bps:0},{basis:'spread',asset:'BTC',venue:'gains',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,bps:99}],retained_marks:2,conflicting_marks:0}`);
+assert.match(run('executionHistoryPanel()'),/Execution cost history/);
+assert.match(run('executionHistoryPanel()'),/0 bps/);
+assert.doesNotMatch(run('executionHistoryPanel()'),/99 bps/);
