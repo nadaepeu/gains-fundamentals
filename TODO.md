@@ -20,3 +20,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Simplify navigation and explanatory copy; expand browser interaction tests.
 - [ ] Refactor large dashboard modules and maintain shared data contracts with Monitor.
 - [x] Add comparable stacked GNS holdings history (v2.32).
+
+- [x] Show incoming collateral evidence separately from outgoing execution receipts (v2.33); verify live evidence and OC attribution before claiming recovery totals.

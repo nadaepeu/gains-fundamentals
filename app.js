@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.32';
+const DASHBOARD_VERSION='2.33';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -1309,6 +1309,38 @@ function vaultReceiptSummary(operations){
     }
     return [...groups.values()];
 }
+// Incoming evidence is a separate coverage cohort: older snapshots only contain outflows.
+function vaultIncomingSummary(operations){
+    const groups=new Map();
+    for(const o of operations){
+        const v=timelockVault(o),e=o.receipt_asset_movements,tx=o.terminal_transaction;
+        if(!v||o.status!=='executed'||!tx)continue;
+        const key=o.chain+'/'+o.target.toLowerCase();
+        if(!groups.has(key))groups.set(key,{v,executed:new Set(),receipts:new Set(),logs:new Map(),conflict:false});
+        const g=groups.get(key);g.executed.add(tx);
+        if(!Array.isArray(e?.incoming_transfers)||!e.asset||!v.asset||addressKey(e.asset)!==addressKey(v.asset))continue;
+        const entries=new Map();let valid=true;
+        for(const t of e.incoming_transfers){
+            if(!Number.isSafeInteger(t.log_index)||t.log_index<0||typeof t.raw!=='string'||!/^\d+$/.test(t.raw)||!addressKey(t.sender)){valid=false;break;}
+            const k=tx+'/'+t.log_index,signature=t.raw+'/'+addressKey(t.sender);
+            if(entries.has(k)||(g.logs.has(k)&&g.logs.get(k)!==signature)){g.conflict=true;valid=false;break;}
+            entries.set(k,signature);
+        }
+        if(!valid)continue;
+        if([...entries.values()].reduce((n,t)=>n+BigInt(t.split('/')[0]),0n).toString()!==e.gross_in_raw){g.conflict=true;continue;}
+        if(g.receipts.has(tx)&&[...g.logs.keys()].filter(k=>k.startsWith(tx+'/')).length!==entries.size){g.conflict=true;continue;}
+        for(const [k,t] of entries)g.logs.set(k,t);g.receipts.add(tx);
+    }
+    return [...groups.values()];
+}
+function incomingReceiptTable(operations){
+    const rows=vaultIncomingSummary(operations);
+    if(!rows.length)return '';
+    return '<h4>Incoming collateral evidence by vault</h4>'+table(['Vault','Receipts with incoming evidence','Gross incoming collateral'],rows,g=>{
+        const raw=[...g.logs.values()].reduce((n,t)=>n+BigInt(t.split('/')[0]),0n);
+        return [vaultLink(g.v),fmt(g.receipts.size,0)+' / '+fmt(g.executed.size,0),g.conflict?'Conflicting evidence':g.receipts.size?esc(exactVaultAmount(raw,g.v.asset_decimals))+' '+esc(vaultCollateralUnit(g.v)):'Unavailable'];
+    })+'<p class="sub">Only indexed governance execution receipts; incoming transfers are not necessarily OC injections. Older receipts without incoming evidence are unavailable, not zero.</p>';
+}
 function receiptSummaryTable(operations){
     const rows=vaultReceiptSummary(operations);
     if(!rows.length)return '';
@@ -1429,7 +1461,7 @@ function ocAssetHistoryPanel(){
     return panel('Vault asset operation history','Direct asset-related schedules and observed execution evidence. Gross transfers cover the whole transaction and may repeat across batch calls; do not sum them or treat them as confirmed OC recovery.',
         selector('ocHistoryPeriod',[['all','All retained'],['7','Last 7 days'],['30','Last 30 days'],['365','Last 365 days']],ocHistoryPeriod)+'<p class="sub">Period uses terminal event date, otherwise schedule date, relative to snapshot time. Undated rows appear only in All retained.</p>'+
         `<div class="news-summary"><strong>${ordered.length} of ${allRows.length} retained asset call rows</strong><span>${dedicated.length} / ${controllers.length} controllers with dedicated history${omitted?' · '+omitted+' omitted rows':''}</span></div>`+
-        receiptSummaryTable(ordered)+
+        receiptSummaryTable(ordered)+incomingReceiptTable(ordered)+
         (ordered.length?table(['Vault','Action','State','Requested amount','Scheduled UTC','Terminal UTC','Gross outgoing collateral in tx','Schedule','Execution / cancellation'],ordered.slice(0,250),o=>{const x=timelockAction(o);return [esc(chain(o.chain)+' / '+x.vault),esc(x.title),esc(state(o)),x.amount===null?'—':esc(fmt(x.amount,6)+' '+x.unit),esc(lockWhen(o.scheduled_at)),esc(lockWhen(o.terminal_at)),evidence(o),txLink(o.chain,o.transaction),txLink(o.chain,o.terminal_transaction)];}):'<p class="sub">No direct asset schedules in this selection. Incomplete controller discovery and indexing prevent a conclusion that no OC recovery has occurred.</p>')+
         (ordered.length>250?'<p class="sub">Latest 250 rows shown; additional rows remain in the metrics JSON.</p>':'')+
         '<p class="sub">Missing execution receipt evidence is unknown. Historical states are last observed, not necessarily current. <a href="#treasury">Compare observed wallet receipts and OC reconciliation</a>.</p>');

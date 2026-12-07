@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+const asset='0x'+'a'.repeat(40),sender='0x'+'b'.repeat(40),target='0x'+'c'.repeat(40);
+const ctx=vm.createContext({vault:{asset},ops:[]});
+vm.runInContext('const timelockVault=()=>vault;'+src.slice(src.indexOf('function addressKey('),src.indexOf('function aliasRows('))+src.slice(src.indexOf('function vaultIncomingSummary('),src.indexOf('function incomingReceiptTable(')),ctx);
+const op=(tx,e)=>({chain:'base',target,status:'executed',terminal_transaction:tx,receipt_asset_movements:e});
+const e={asset,gross_in_raw:'123',incoming_transfers:[{sender,raw:'123',log_index:1}]};
+ctx.ops=[op('a',e),op('a',e),op('b',{asset,transfers:[]}),op('c',{asset,gross_in_raw:'0',incoming_transfers:[]})];
+let g=vm.runInContext('vaultIncomingSummary(ops)[0]',ctx);assert.equal(g.executed.size,3);assert.equal(g.receipts.size,2);assert.equal(g.logs.size,1);assert.equal(g.conflict,false);
+ctx.ops.push(op('a',{...e,gross_in_raw:'124',incoming_transfers:[{sender,raw:'124',log_index:1}]}));g=vm.runInContext('vaultIncomingSummary(ops)[0]',ctx);assert.equal(g.conflict,true);
+console.log('Vault incoming receipt coverage, zero, duplicate batch and conflict tests passed.');
