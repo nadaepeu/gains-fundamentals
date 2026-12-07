@@ -95,3 +95,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.62: Show per-vault daily assets/share and observed share returns with matching units and gaps.
 - [ ] Verify production share history and backfill older evidence; USD vault profitability and fee attribution remain separate tasks.
+
+- [x] Display exact-observation historical valuation recovery diagnostics (v2.63); verify recovered points and basis comparability on production data.
