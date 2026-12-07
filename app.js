@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.27';
+const DASHBOARD_VERSION='2.28';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -975,7 +975,7 @@ function executionMatrixRows(basis=executionBasis){
     const add=(slug,name,size,rate,stamp,source,detail={})=>{if(typeof slug!=='string'||!slug||!sizes.includes(size)||typeof rate!=='number'||!Number.isFinite(rate)||rate<0)return;const key=slug+'|'+size;if(cells.has(key))duplicates.add(key);cells.set(key,{slug,name,size,rate,stamp,source,...detail});};
     const tiers=arr((basis==='spread'?a().execution_spread:a().opening_cost_tiers)?.rows).filter(r=>{const age=end-Date.parse(r.as_of);return r.asset===tierAsset&&Number.isFinite(age)&&age>=-300000&&age<=7200000;});
     for(const r of tiers)add(r.venue,names.get(r.venue)||r.venue,r.notional_usd,basis==='spread'?r.mean_spread_impact_bps:r.mean_open_bps,r.as_of,'Size-specific gauge');
-    if(basis==='open'&&!tiers.some(r=>r.notional_usd===1000)&&b?.unit==='bps'&&freshBenchmark(b))for(const r of arr(b.rows))if(benchmarkValue(b,r)!==null)add(r.slug||r.venue,r.venue,1000,r.mean,b.as_of,'$1k benchmark',{samples:r.samples,success:r.success_pct,p90:r.p90});
+    if(basis==='open'&&b?.unit==='bps'&&freshBenchmark(b))for(const r of arr(b.rows))if(!cells.has((r.slug||r.venue)+'|1000')&&benchmarkValue(b,r)!==null)add(r.slug||r.venue,r.venue,1000,r.mean,b.as_of,'$1k benchmark',{samples:r.samples,success:r.success_pct,p90:r.p90});
     return [...cells.entries()].filter(([k,r])=>!duplicates.has(k)&&(venueFilter==='all'||(venueFilter==='cex'?cex.has(r.name):primaryPeers.has(r.name)||r.name==='GMX V2'))).map(([,r])=>r);
 }
 function executionDirection(slug){return ['gains','gmx'].includes(slug)?'Long/short average':'Buy-side';}
@@ -997,7 +997,7 @@ function executionDetail(r,group,other){
     const opening=executionBasis==='fee'?{...r,rate:r.openingRate}:executionBasis==='open'?r:counterpart, spread=executionBasis==='fee'?{...r,rate:r.spreadRate}:executionBasis==='spread'?r:counterpart;
     const cost=v=>typeof v==='number'&&Number.isFinite(v)?esc(fmt(v,4)+' bps · '+usd(v*n/10000)):'Unavailable';
     const component=(x,basis)=>{
-        if(x)return cost(x.rate)+(x!==r&&!matched&&executionBasis!=='fee'?` <small class="sub">(separate observation · ${esc(dt(x.stamp))} UTC)</small>`:'');
+        if(x)return cost(x.rate)+(x!==r&&!matched&&executionBasis!=='fee'?` <small class="sub">(separate observation · ${esc(dt(x.stamp))})</small>`:'');
         const source=basis==='spread'?a().execution_spread:a().opening_cost_tiers;
         return `Unavailable <small class="sub">(${esc(source?.status&&source.status!=='Source observations available'?source.status:'no matching fresh market / size measurement')})</small>`;
     };
@@ -1009,11 +1009,11 @@ function executionDetail(r,group,other){
         row('Implied fee difference',fee)+row('Funding / borrowing / closing','Not included')+
         row('Same-direction cost gap',comparable.length>1?esc(fmt(delta,3)+' bps above minimum'):'No comparable peer at the same timestamp')+
         (r.samples!=null?row('Samples / probe success',esc(fmt(r.samples,0)+' / '+pct(r.success)))+row('p90 opening cost',esc(fmt(r.p90,3)+' bps')):'')+
-        `<p class="sub">${esc(r.source)} · ${esc(dt(r.stamp))} UTC. Fee difference is the difference of matched 24h averages, not an independently measured trading fee; sample counts may differ. Modeled margin is not a leverage eligibility check.</p>`;
+        `<p class="sub">${esc(r.source)} · ${esc(dt(r.stamp))}. Fee difference is the difference of matched 24h averages, not an independently measured trading fee; sample counts may differ. Modeled margin is not a leverage eligibility check.</p>`;
 }
 function sizeTiers(){
     const sizes=[1000,10000,100000,1000000],rows=executionMatrixRows(),other=executionMatrixRows(executionBasis==='open'?'spread':'open'),venues=[...new Map(rows.map(r=>[r.slug,r.name]))].sort((a,b)=>(a[0]==='gains'?-1:b[0]==='gains'?1:a[1].localeCompare(b[1]))),bySize=new Map(sizes.map(n=>[n,rows.filter(r=>r.size===n)]));
-    const cell=(slug,n)=>{const group=bySize.get(n),r=group.find(r=>r.slug===slug);if(!r)return '<span class="sub">—</span>';const comparable=comparableExecutionRows(r,group),best=Math.min(...comparable.map(r=>r.rate)),delta=r.rate-best,cls=comparable.length<2?'':delta===0?' execution-best':delta>10?' execution-expensive':'',title=(r.slug==='gains'?'gTrade':r.name)+' · '+tierAsset+'/USD';return `<button type="button" class="execution-cell execution-quote${cls}" aria-haspopup="dialog" aria-label="${esc('Execution details: '+title+' '+usd(n))}" data-execution-title="${esc(title)}" data-execution-details="${esc(executionDetail(r,group,other))}">${esc(executionUnit==='bps'?fmt(r.rate,3)+' bps':usd(r.rate*n/10000))}</button>`;};
+    const cell=(slug,n)=>{const group=bySize.get(n),r=group.find(r=>r.slug===slug);if(!r)return '<span class="sub" title="No fresh validated measurement for this venue and size">—</span>';const comparable=comparableExecutionRows(r,group),best=Math.min(...comparable.map(r=>r.rate)),delta=r.rate-best,cls=comparable.length<2?'':delta===0?' execution-best':delta>10?' execution-expensive':'',title=(r.slug==='gains'?'gTrade':r.name)+' · '+tierAsset+'/USD';return `<button type="button" class="execution-cell execution-quote${cls}" aria-haspopup="dialog" aria-label="${esc('Execution details: '+title+' '+usd(n))}" data-execution-title="${esc(title)}" data-execution-details="${esc(executionDetail(r,group,other))}">${esc(executionUnit==='bps'?fmt(r.rate,3)+' bps':usd(r.rate*n/10000))}</button>`;};
     return panel('Execution cost matrix','24h source averages · not live fill quotes. Gains and GMX average both sides; other venues use buy-side measurements.',`<div class="execution-controls">${selector('tierAsset',[['BTC','BTC / USD'],['ETH','ETH / USD'],['SOL','SOL / USD']],tierAsset)}${selector('tierLeverage',[1,2,5,10,20,50,100].map(v=>[String(v),v+'×']),tierLeverage)}${selector('executionUnit',[['usd','USD'],['bps','Basis points']],executionUnit)}${selector('executionBasis',[['open','Total opening cost'],['spread','Spread + impact (fee excluded)'],['fee','Implied fee difference']],executionBasis)}</div>`+(!rows.length?callout(executionBasis==='fee'?'No matched opening and spread/impact observations for this selection.':'No fresh measured costs for this selection.'): `<div class="execution-actions"><button type="button" class="execution-expand" aria-haspopup="dialog">⛶ Expand matrix</button></div><div class="execution-matrix">${table(['Position notional',...venues.map(([slug,name])=>slug==='gains'?'gTrade':name)],sizes.map(n=>({n})),({n})=>[`<strong>${esc(usd(n))}</strong><br><span class="sub">${esc(usd(n/Number(tierLeverage)))} margin · ${bySize.get(n).length} venues</span>`,...venues.map(([slug])=>cell(slug,n))])}</div>`)+`<p class="sub">Green = lowest measured within the same direction scope and source timestamp (at least two venues). — = unavailable. Hover over a measured cost for a preview; select it for full details. Leverage changes modeled margin only; funding, borrowing and closing costs are excluded. ${link('https://openchainbench.com/benchmarks/perp-fees','Source & methodology')}</p>`);
 }
 // The funding source uses legacy latency column names: ETH=value, BTC=p90, SOL=p99.

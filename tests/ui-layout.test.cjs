@@ -97,7 +97,8 @@ assert.equal(run('executionMatrixRows().filter(r=>r.size===10000).length'),2);
 assert.equal(run('executionMatrixRows().filter(r=>r.size>=100000).length'),0);
 assert.match(run('marketExecution()'),/Execution cost matrix/);
 run(`a().opening_cost_tiers.rows.push({venue:'gains',asset:'BTC',notional_usd:1000,mean_open_bps:4,as_of:data.observed_at})`);
-assert.doesNotMatch(run('marketExecution()'),/execution-best/); // mixed scopes cannot win
+assert.ok(run('executionMatrixRows().some(r=>r.size===1000&&r.source==="$1k benchmark")')); // missing venues retain headline fallback
+assert.equal(run('comparableExecutionRows(executionMatrixRows().find(r=>r.slug==="gains"&&r.size===1000),executionMatrixRows()).length'),1); // fallback cannot compete with gauge
 run(`a().opening_cost_tiers.rows.push({venue:'gmx',asset:'BTC',notional_usd:10000,mean_open_bps:5,as_of:data.observed_at})`);
 assert.match(run('marketExecution()'),/execution-best/);
 assert.match(run('executionUnit="bps";marketExecution()'),/4 bps/);
