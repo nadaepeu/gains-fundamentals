@@ -87,3 +87,10 @@ assert.ok(run("protocolAssetsPanel()").includes("Total including operating walle
 assert.ok(!run("protocolAssetsPanel()").includes("(conditional)"));
 assert.ok(!run("assetHistory()").includes("(conditional)"));
 assert.ok(run("operatingWalletPanel()").includes("confirmed operating wallet"));
+run(`data=validate(snapshot); tierAsset='BTC'; venueFilter='all'; executionUnit='usd'; marketView='execution'; benchmark='perp-fees'; a().opening_cost_tiers={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_open_bps:4,as_of:data.observed_at},{venue:'hyperliquid',asset:'BTC',notional_usd:10000,mean_open_bps:6,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:100000,mean_open_bps:9,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:100000,mean_open_bps:8,as_of:data.observed_at},{venue:'gains',asset:'BTC',notional_usd:1000000,mean_open_bps:5,as_of:'2000-01-01'}]}`);
+assert.equal(run('executionMatrixRows().filter(r=>r.size===10000).length'),2);
+assert.equal(run('executionMatrixRows().filter(r=>r.size>=100000).length'),0);
+assert.match(run('marketExecution()'),/Execution cost matrix/);
+assert.match(run('marketExecution()'),/execution-best/);
+assert.match(run('executionUnit="bps";marketExecution()'),/4 bps/);
+assert.ok(!run('marketExecution()').includes('Opening cost by order size'));
