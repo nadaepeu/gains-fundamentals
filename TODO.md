@@ -134,3 +134,6 @@ Maintain with each release; distinguish implementation from live verification.
 ### v2.74 — NFT redemption history
 - [x] Display anchor-to-snapshot block coverage, next gap and per-tier receipt counts alongside custody.
 - [ ] Validate live historical backfill and resumable identity indexing.
+
+- [x] v2.75: Label loaded published snapshot freshness independently of collector/publication success.
+- [ ] Verify isolated Monitor publication and hosted deployment under concurrent source pushes.
