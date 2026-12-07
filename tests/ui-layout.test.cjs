@@ -240,6 +240,12 @@ run(`data.benchmarks=[{id:'perp-execution-quality:BTC',unit:'bps',stale:false,as
 assert.equal(run('executionMatrixRows("spread")[0].size'),100000);
 assert.equal(run('executionMatrixRows("spread")[0].rate'),.2);
 assert.equal(run('executionMatrixRows("fee").length'),0);
+assert.equal(run('scenarioScale'),'log');
+assert.match(run(`scenarioPriceBars([['A',1],['B',100]],'log')`),/Logarithmic price axis/);
+assert.match(run(`scenarioPriceBars([['A',1],['B',100]],'linear')`),/width:1%/);
+assert.equal(run(`executionScheduleEstimate({slug:'hyperliquid',rate:4.7244}).spread.toFixed(4)`),'0.2244');
+assert.equal(run(`executionScheduleEstimate({slug:'hyperliquid',rate:4.4})`),null);
+assert.equal(run(`executionScheduleEstimate({slug:'other',rate:5})`),null);
 console.log('Independent fee fallback, stale exclusion and $100k REST scope passed.');
 run(`a().stock_backfill={retained_recovered_days:1,candidate_days:2,attempted_days:2,recovered_days:['2026-12-01'],failed_days:['2026-12-02']}`);
 assert.match(run('stockBackfillPanel()'),/2026-12-01/);

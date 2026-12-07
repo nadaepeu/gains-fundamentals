@@ -50,6 +50,11 @@ function directionalMatrix(){
     const opts=(id,vs,v)=>selector(id,vs,v);
     return panel('Directional execution & holding costs','Book simulations and external rate scenarios · different cost coverage; not ranked against one another.',`<div class="execution-controls">${opts('directionalClass',[['all','All asset classes'],...[...new Set(Object.values(classes))].sort().map(x=>[x,x])],directionalClass)}${opts('directionalPair',pairs.map(x=>[x,x]),pair)}${opts('directionalSide',[['long','Long'],['short','Short']],side)}${opts('directionalHours',[['1','1 hour'],['8','8 hours'],['24','1 day'],['168','7 days']],directionalHours)}${opts('directionalLeverage',[1,2,5,10,20,50,100].map(x=>[String(x),x+'×']),directionalLeverage)}${opts('directionalBasis',Object.entries(labels).map(([k,l])=>[k,l]),basis)}${opts('directionalUnit',[['usd','USD'],['bps','Basis points']],directionalUnit)}${choices.length?opts('directionalGains',choices.map(x=>[x,x]),chosen):''}</div>`+`<div class="execution-actions"><button type="button" class="execution-expand" data-market-label="${esc(pair)}" aria-haspopup="dialog">⛶ Expand matrix</button></div><div class="execution-matrix">${table(['Position notional',...venues.map(v=>v.name)], [1000,10000,100000,1000000],n=>[esc(usd(n)),...venues.map(v=>cell(v,n))])}</div><p class="sub">Hyperliquid: fees excluded; combined is book round trip plus funding only. gTrade: automatic public Arbitrum market rates and virtual book estimates; combined includes modeled base trading fees and reported holding rates when matched. Configured spread shown separately, not added twice. Missing inputs remain unavailable. Market identities are source-specific; virtual books are not actual oracle fills. ${link('https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint','Book source')}</p>`);
 }
+// Published base-tier scenario, not the benchmark account's observed fee.
+function executionScheduleEstimate(row){
+    if(row.slug!=='hyperliquid'||!['BTC','ETH','SOL'].includes(tierAsset)||!Number.isFinite(row.rate)||row.rate<4.5)return null;
+    return {fee:4.5,spread:row.rate-4.5,source:'https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees'};
+}
 function executionFeeObservation(row){
     const stamp=Date.parse(row.stamp), matches=arr(a().execution_fees?.rows).filter(x=>x.venue===row.slug&&x.asset===tierAsset&&typeof x.mean_fee_bps==='number'&&Number.isFinite(x.mean_fee_bps)&&x.mean_fee_bps>=0&&Math.abs(Date.parse(x.as_of)-stamp)<=900000);
     return matches.length===1?matches[0]:null;
@@ -98,13 +103,14 @@ function executionDetail(r,group,other){
         return `Unavailable <small class="sub">(${esc(source?.status&&source.status!=='Source observations available'?source.status:'no matching fresh market / size measurement')})</small>`;
     };
     const direct=executionFeeObservation(r);
+    const schedule=executionBasis==='open'&&!spread&&!direct?executionScheduleEstimate(r):null;
     const indicative=executionBasis==='open'&&!spread&&direct&&r.rate>=direct.mean_fee_bps;
     const fee=(executionBasis==='fee'||matched)&&opening.rate>=spread.rate?cost(opening.rate-spread.rate):`Unavailable <small class="sub">(${esc(!counterpart?'missing cost component':!matched?'source windows do not match':'component averages inconsistent')})</small>`;
     const row=(label,value)=>`<div class="detail-entry"><span>${esc(label)}</span><strong>${value}</strong></div>`;
     return `<p class="sub">${esc(executionDirection(r.slug))} · Rolling 24h source average</p><div class="execution-popup-cost"><span>${esc(executionBasis==='fee'?'Implied fee difference':executionBasis==='open'?'Opening cost':'Spread + impact')}</span><strong>${esc(usd(r.rate*n/10000))}</strong><span>${esc(fmt(r.rate,4))} bps</span></div>`+
         row('Position notional',esc(usd(n)))+row('Modeled leverage',esc(lev+'×'))+row('Modeled margin',esc(usd(n/lev)))+row('Selected cost / margin',esc(pct(r.rate*lev/100)))+
-        row('Total opening cost',component(opening,'open'))+row('Spread + impact (fee excluded)',indicative?cost(r.rate-direct.mean_fee_bps)+' <small class="sub">(indicative; separate fee window)</small>':component(spread,'spread'))+
-        row('Implied fee difference',fee)+(direct?row('Source taker fee',cost(direct.mean_fee_bps)+' <small class="sub">(independent 24h gauge · '+esc(dt(direct.as_of))+')</small>'):'')+row('Funding / borrowing / closing','Not included')+
+        row('Total opening cost',component(opening,'open'))+row('Spread + impact (fee excluded)',indicative?cost(r.rate-direct.mean_fee_bps)+' <small class="sub">(indicative; separate fee window)</small>':schedule?cost(schedule.spread)+' <small class="sub">(base-tier estimate)</small>':component(spread,'spread'))+
+        row('Implied fee difference',fee)+(schedule?row('Published base taker fee',cost(schedule.fee)+' <small class="sub">(scenario · '+link(schedule.source,'fee schedule')+')</small>'):'')+(direct?row('Source taker fee',cost(direct.mean_fee_bps)+' <small class="sub">('+ (direct.source_kind==='asset_page'?'public asset leaderboard · rounded fee':'independent 24h gauge')+' · '+esc(dt(direct.as_of))+')</small>'):'')+row('Funding / borrowing / closing','Not included')+
         row('Same-direction cost gap',comparable.length>1?esc(fmt(delta,3)+' bps above minimum'):'No comparable peer at the same timestamp')+
         (r.samples!=null?row('Samples / probe success',esc(fmt(r.samples,0)+' / '+pct(r.success)))+row('p90 opening cost',esc(fmt(r.p90,3)+' bps')):'')+
         `<p class="sub">${esc(r.source)} · ${esc(dt(r.stamp))}. Fee difference is the difference of matched 24h averages, not an independently measured trading fee; sample counts may differ. Modeled margin is not a leverage eligibility check.</p>`;
@@ -212,6 +218,14 @@ const valuationParents=Object.freeze({'hyperliquid-perps':'hyperliquid','jupiter
 function valuationParent(r,rows){const slug=valuationParents[r?.protocol];return slug?rows.find(p=>p.protocol===slug&&num(p.market_cap)>0):null;}
 function scenarioRows(rows){return rows.filter(r=>!valuationParent(r,rows));}
 function capScopeNote(r,rows){const parent=valuationParent(r,rows);return parent?'<small class="scenario-scope">Broader valuation: '+marketLabel(parent)+' · '+compact(parent.market_cap)+' (not product-only)</small>':'';}
+let scenarioScale='log';
+function scenarioPriceBars(rows,scale){
+    if(scale==='linear')return bars(rows,scenarioPrice);
+    const values=rows.map(r=>r[1]).filter(v=>Number.isFinite(v)&&v>0);
+    if(!values.length)return '';
+    const lo=Math.floor(Math.log10(Math.min(...values)))-1,hi=Math.ceil(Math.log10(Math.max(...values)));
+    return `<p class="sub">Logarithmic price axis · ${esc(scenarioPrice(10**lo))} to ${esc(scenarioPrice(10**hi))} · equal distances represent equal price ratios.</p>`+rows.map(([name,v,cl])=>`<div class="barrow"><span>${esc(name)}</span><div class="track" role="img" aria-label="${esc(name+' '+scenarioPrice(v))}"><div class="fill ${cl||''}" style="width:${100*(Math.log10(v)-lo)/(hi-lo)}%"></div></div><b>${esc(scenarioPrice(v))}</b></div>`).join('');
+}
 function impliedGnsPanel(rows,selected){
     const m=audit().valuation||{},q=num(m.effective_supply_gns),mark=num(m.price_usd),ownCap=num(m.market_cap_usd),price=r=>impliedGnsPrice(r?.market_cap,q),ratio=r=>price(r)!==null&&mark!==null&&mark>0?safeRatio(price(r),mark):null;
     const parent=valuationParent(selected,rows),peer=parent||selected,unique=scenarioRows(rows),grouped=rows.filter(r=>valuationParent(r,rows));
@@ -223,7 +237,8 @@ function impliedGnsPanel(rows,selected){
         (parent?`<p class="sub">${esc(selected.name)} uses ${marketLabel(parent)} for this hypothetical market-cap scenario only. Product-level fee and revenue multiples are unchanged.</p>`:'')+
         kpis(kpi('Implied GNS price',scenarioPrice(price(peer)),peer?.name||'No peer selected'),kpi('Selected market cap',compact(peer?.market_cap),peer?.name||'No peer selected'),kpi('Implied / current price',mul(ratio(peer)),'Hypothetical price multiple'),kpi('Current GNS price',scenarioPrice(mark),'Pinned Arbitrum price mark'),kpi('Effective GNS used',fmt(q,2),basis))+
         `<p class="sub">${esc(dt(data.observed_at))} · Current calculated GNS market cap ${compact(ownCap)} · <a href="#supply">Verify effective supply</a> · <a href="#sources">Verify pinned observations</a>. ${peer?marketCapEvidence(peer):''}</p>`+
-        (priced.length?bars(priced.map(r=>[r.name,price(r),r.protocol==='gains-network'?'accent':'']),scenarioPrice):'<p class="empty">No positive market cap and effective supply available for a scenario.</p>')+
+        selector('scenarioScale',[['log','Logarithmic'],['linear','Linear']],scenarioScale)+
+        (priced.length?scenarioPriceBars(priced.map(r=>[r.name,price(r),r.protocol==='gains-network'?'accent':'']),scenarioScale):'<p class="empty">No positive market cap and effective supply available for a scenario.</p>')+
         table(['Protocol / token scope','Reported market cap','Implied GNS price','Price multiple','Market cap evidence'],[...priced,...unique.filter(r=>!priced.includes(r))],r=>[marketLabel(r)+'<small class="scenario-scope">'+esc(r.scope||'Scope not recorded')+'</small>',compact(r.market_cap),scenarioPrice(price(r)),mul(ratio(r)),marketCapEvidence(r)])+
         (grouped.length?`<details><summary>Product components grouped under broader valuations (${grouped.length})</summary><p>These are still tracked separately for trading activity and financials. No market caps are added together or assigned to product-level financial flows.</p>`+table(['Product','Broader valuation','Reported broader market cap','Evidence'],grouped,r=>{const p=valuationParent(r,rows);return [marketLabel(r),marketLabel(p),compact(p.market_cap),marketCapEvidence(p)];})+'</details>':'')+
         `<p class="sub">Market cap-only scenarios can be shown even if a fee/revenue multiple is unavailable or scope-ineligible. Unverified token scopes remain labeled. Missing or nonpositive market caps or supply yield no scenario. No FDV is substituted.</p>`);

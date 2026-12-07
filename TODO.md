@@ -61,3 +61,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v2.48: Split dashboard source into ordered sections and check the generated classic-script bundle during deployment; independent modules and measured performance improvements remain open.
 
 - [x] v2.49: Display custody archive recovery status and mark recovered dates; restrict the aggregate trend to the current complete address registry. Live archive recovery and cross-registry comparisons remain pending.
+
+- [x] Add default logarithmic and optional linear competitor price view (v2.50).
+- [ ] Verify actual benchmark fee/spread; Hyperliquid base-tier fallback is a scenario only (v2.50).
