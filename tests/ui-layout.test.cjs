@@ -39,3 +39,6 @@ assert.ok(run(`exchangeFlowsPanel({exchange_flows:[{chain:'base',from_block:1,to
 assert.ok(!run(`exchangeFlowsPanel({exchange_flows:[{chain:'base',from_block:1,to_block:2,status:'reconciled',net_gns:'12345'}],exchange_flow_history:[{chain:'base',from_block:1,to_block:2,status:'conflicting_observations'}]})`).includes('12,345'));
 const periodFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain:'base',target_hours:24,covered_seconds:43200,status:'partial',inflow_gns:'7',outflow_gns:'2',net_gns:'5'}]}})`);
 assert.ok(periodFlow.includes('Recent contiguous flows'));assert.ok(periodFlow.includes('Partial interval'));assert.ok(periodFlow.includes('12.00')||periodFlow.includes('>12<'));
+
+const staleFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain:'base',target_hours:24,to_utc:'2026-12-07T10:00:00Z',covered_seconds:86400,status:'complete',stale:true,net_gns:'5'}]}})`);
+assert.ok(staleFlow.includes('Stale endpoint'));assert.ok(staleFlow.includes('As of (UTC)'));
