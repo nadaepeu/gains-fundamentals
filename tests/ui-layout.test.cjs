@@ -8,7 +8,7 @@ const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addE
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 vm.runInContext('data=validate(snapshot)',ctx);
 const run=s=>vm.runInContext(s,ctx), count=(s,r)=>(s.match(r)||[]).length;
-for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','sources']){
+for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
  const html=run(`renderers.${page}()`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
 }
 const supply=run('supplyPage()');assert.equal(count(supply,/id="custodyMetric"/g),1);assert.equal(count(supply,/id="custodyUnit"/g),1);assert.ok(!supply.includes('<h2>Arbitrum · Official stake history (GNS)</h2>'));assert.equal(count(run('stakingExchangeSupplyCharts()'),/class="panel chart-card"/g),1);
@@ -34,7 +34,13 @@ assert.ok(run('overviewCoverageMode="current";overviewVaultCoverage()').includes
 assert.ok(run('overviewCoverageMode="epoch";overviewVaultCoverage()').includes('data-overview-coverage="epoch" aria-pressed="true"'));
 assert.equal(count(run('liveVaultPanel()'),/id="vaultHistoryChoice"/g),1);assert.equal(count(run('vaultCharts()'),/class="panel chart-card"/g),1);
 assert.ok(!run('newsView="news";news()').includes('<h2>Governance operation history</h2>'));
-console.log('All nine pages rendered; section tabs, chart selectors, coverage switching, and News history exclusion passed.');
+assert.ok(run('newsView="news";news()').includes('<h1>Changelog</h1>'));
+assert.ok(!run('news()').includes('<h2>Active governance operations</h2>'));
+assert.ok(run('newsView="pairs";news()').includes('Pair registry changes'));
+assert.ok(run('timelocks()').includes('<h2>Active governance operations</h2>'));
+assert.ok(run('timelocks()').includes('<h2>Governance operation history</h2>'));
+assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#timelocks">Timelocks</a>'));
+console.log('All ten pages rendered; Changelog and Timelocks separation passed.');
 const flow=run(`exchangeFlowsPanel({exchange_flows:[{chain:'arbitrum',status:'reconciled',inflow_gns:'7',outflow_gns:'2',net_gns:'5'},{chain:'base',status:'balance_mismatch',inflow_gns:'123456789'}]},'all')`);
 assert.ok(flow.includes('Reconciled'));assert.ok(flow.includes('Balance mismatch'));assert.ok(!flow.includes('123,456,789'));assert.ok(run('liveVaultPanel()').includes('USD price sources &amp; timestamps'));
 assert.ok(run(`exchangeFlowsPanel({exchange_flows:[{chain:'base',from_block:1,to_block:2,status:'reconciled',net_gns:'12345'}],exchange_flow_history:[{chain:'base',from_block:1,to_block:2,status:'conflicting_observations'}],exchange_flow_archive:{retained_observations:2,export_limit:672}})`).includes('Conflicting observations'));

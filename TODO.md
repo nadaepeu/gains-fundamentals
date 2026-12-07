@@ -38,3 +38,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.40: Show bounded verified bridge delivery totals by route, separate from global supply.
 - [ ] Global issuance remains unverified until complete bridge history and escrow reconciliation are available.
+
+- [x] Separate Changelog and Timelocks navigation (v2.41); retain governance history access and verify browser navigation.
