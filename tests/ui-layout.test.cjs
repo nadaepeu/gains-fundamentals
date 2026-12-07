@@ -37,6 +37,12 @@ assert.match(run('supplyPage()'),/Event indexing coverage/);
 const partialReconciliation=run(`reconciliationCoverageDetails([{chain:'base',from_block:100,to_block:110,event_coverage:{indexed_from_block:103,indexed_to_block:107,coverage_pct:50,missing_ranges:[[101,102],[108,110]],reason:'range_incomplete',scan_status:'budget_exhausted'}}])`);
 assert.match(partialReconciliation,/101 – 102; 108 – 110/);assert.match(partialReconciliation,/Missing indexed blocks/);assert.match(partialReconciliation,/Scan budget exhausted/);
 assert.match(run(`reconciliationCoverageDetails([{chain:'polygon'}])`),/Not collected/);
+const supplyOnly=run(`reconciliationCoverageDetails([{chain:'base',coverage_complete:true,evidence_source:'supply_only_index',from_block:100,to_block:110,event_coverage:{indexed_from_block:101,indexed_to_block:110,coverage_pct:100,missing_ranges:[],reason:'event_comparison_available',scan_status:'complete',shared_index:{scan_status:'single_block_failure'},independent_supply_scan:{scan_status:'complete',covered_blocks:10,requested_blocks:10,coverage_pct:100,missing_ranges:[]}}}])`);
+assert.match(supplyOnly,/Supply-only index/);assert.match(supplyOnly,/Independent GNS transfer scan/);assert.match(supplyOnly,/Single-block log query failed/);assert.match(supplyOnly,/10 \/ 10/);assert.match(supplyOnly,/does not establish vault attribution/);
+const incompleteSupplyOnly=run(`reconciliationCoverageDetails([{chain:'polygon',from_block:100,to_block:110,event_coverage:{reason:'range_incomplete',shared_index:{scan_status:'budget_exhausted'},independent_supply_scan:{scan_status:'time_budget_exhausted',covered_blocks:3,requested_blocks:10,coverage_pct:30,missing_ranges:[[104,110]]}}}])`);
+assert.match(incompleteSupplyOnly,/Time budget exhausted/);assert.match(incompleteSupplyOnly,/3 \/ 10/);assert.match(incompleteSupplyOnly,/104 – 110/);assert.doesNotMatch(incompleteSupplyOnly,/Supply-only index/);
+assert.equal(run(`reconciliationEvidence({coverage_complete:true})`),'Shared index');
+
 
 assert.match(run(`chart('Test gaps',[{day:'2026-12-01',v:0},{day:'2026-12-04',v:3}],'v')`),/2 missing days/);
 assert.doesNotMatch(run(`chart('Test complete',[{day:'2026-12-01',v:0},{day:'2026-12-02',v:3}],'v')`),/missing days<\/span>/);
@@ -359,7 +365,7 @@ run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not c
 // Release and payload diagnostics survive older snapshots.
 run(`delete a().legacy_nfts`);
 assert.match(run('supplyPage()'),/NFT payload missing: refresh Monitor/);
-assert.match(run('supplyPage()'),/Dashboard v2\.70/);
+assert.match(run('supplyPage()'),/Dashboard v2\.71/);
 assert.match(run('supplyPage()'),/Combined theoretical supply/);
 assert.doesNotMatch(run('supplyPage()'),/Effective supply including GFARM2 exposure/);
 run(`a().legacy_nfts={status:'incomplete',errors:[{chain:'ethereum',method:'snapshot pin',reason:'missing_or_stale_pin'}],rows:[{tier:'Bronze',backing_issues:['missing_count']}]}`);

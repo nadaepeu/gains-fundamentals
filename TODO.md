@@ -120,3 +120,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Show matched-tier NFT subtotal separately and signed bridge count discrepancies; preserve unknown full exposure.
 - [ ] Investigate Bronze (1) and Gold (2) PoS backing differences using token identities and bridge/burn events; verify eligibility.
 - [ ] Resolve Base/Polygon event coverage and missing ApeChain observations in production.
+
+- [x] v2.71: Identify shared vs independent supply-only snapshot reconciliation; display independent scan coverage and failures without implying vault or governance completeness.
+- [ ] Verify Base/Polygon live reconciliation and independent scan budgets; long-window history still needs shared-event coverage or separately indexed evidence.
