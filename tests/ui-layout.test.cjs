@@ -1,6 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
-const snapshot=JSON.parse(fs.readFileSync(path.join(__dirname,'../metrics.json'),'utf8'));
+const {readMetricsFixture}=require('./metrics-fixture.cjs');
+(async()=>{
+const snapshot=await readMetricsFixture();
 const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#overview'},snapshot});
 // Page builders are pure HTML functions. Skip browser startup and RPC/network calls.
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
@@ -197,3 +199,5 @@ assert.ok(distributionAll.includes('365D %'));
 assert.equal(run(`JSON.stringify(custodyPercentChanges([{day:'2026-12-06',observed_at:'2026-12-06T10:00:00Z',totals:{staking:{coverage_key:'a',gns:'100'}}},{day:'2026-11-30',observed_at:'2026-11-30T10:00:00Z',totals:{staking:{coverage_key:'b',gns:'50'}}},{day:'2026-11-07',observed_at:'2026-11-07T10:00:00Z',totals:{staking:{coverage_key:'a',gns:'0'}}}], 'totals','staking',{coverage_key:'a',gns:'120'},'2026-12-07T10:00:00Z'))`),'[20,null,null,null]');
 assert.equal(run(`(()=>{const token=addressKey(data.chains.find(c=>c.chain==='arbitrum').token),counter='0x'+'1'.repeat(40),row={chain:'arbitrum',wallet:'0x467fa8933ec756a52b84bdcdd538b581450ba91f',transaction:'0x'+'a'.repeat(64),incoming:[{token,units:'100'}],outgoing:[{token:counter,units:'20'}],swap_events:[{category:'swap',pool_verification:{status:'verified_pool',token0:token,token1:counter}}],pool_amount_comparison:{status:'amounts_match'}};const sale={...row,transaction:'0x'+'b'.repeat(64),incoming:row.outgoing,outgoing:row.incoming};return JSON.stringify(protocolGnsTrades([row,row,sale,{...row,transaction:'0x'+'c'.repeat(64),pool_amount_comparison:{status:'amounts_differ'}},{...row,transaction:'0x'+'d'.repeat(64),wallet:counter}]).map(x=>x.side));})()`),'["Buy","Sell"]');
 console.log('Visible supply and custody charts, exact-period percentage changes, and matched protocol GNS trades passed.');
+
+})().catch(e=>{console.error(e);process.exitCode=1});
