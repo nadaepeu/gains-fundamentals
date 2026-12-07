@@ -103,3 +103,10 @@ body.synthwave{color-scheme:dark;--bg:#100e20;--paper:#1a172d;--ink:#f2effc;--mu
 
 /* Sidebar version metadata, without refresh timestamps. */
 .rail #version.rail-version{display:block;color:var(--railtext);font-size:10px;line-height:1.5;margin:8px 0 0;overflow-wrap:anywhere;opacity:.85}
+
+/* Keep the research notice, affiliation and versions together at the rail bottom. */
+.rail .railfoot{display:block;flex-shrink:0;margin-top:auto;padding-top:12px;border-top:1px solid var(--line);letter-spacing:0;color:var(--railtext)}
+.rail .railfoot .wip{margin:0;padding:0;border:0}
+.rail .railfoot>span{color:var(--railtext);margin-top:8px}
+.rail nav{flex-shrink:0}
+@media(max-width:760px){.rail .railfoot{margin-top:12px;padding-top:8px}.rail .railfoot .wip{margin:0}}

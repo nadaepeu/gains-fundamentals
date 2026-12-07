@@ -61,3 +61,9 @@ assert.ok(run(`marketMetric='fees';marketRank()`).includes('1 / 1'));
 
 assert.ok(!rankEmpty.includes('gTrade rank'));
 assert.ok(rankEmpty.includes('0 of 1 tracked protocols'));
+
+// The notice and version metadata share one bottom-aligned sidebar footer.
+const footer=shell.match(/<footer class="railfoot">([\s\S]*?)<\/footer>/);
+assert.ok(footer);assert.match(footer[1],/class="wip"[\s\S]*Not affiliated with Gains Network\.[\s\S]*id="version"/);
+assert.equal(count(shell,/class="wip"/g),1);
+assert.ok(!shell.includes('>INDEPENDENT DATA<'));
