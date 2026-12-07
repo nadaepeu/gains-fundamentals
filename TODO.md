@@ -148,3 +148,7 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.79: display historical fixed-block NFT identity checkpoint progress independently from current exposure.
 - [ ] Verify live archive RPC compatibility and classify historical bridge burns.
+
+## v2.80
+- [x] Display distinct custody and receipt identities and burn/redemption links without automatic exposure deductions.
+- [ ] Verify live identity coverage and classify bridge delivery with independent route evidence.
