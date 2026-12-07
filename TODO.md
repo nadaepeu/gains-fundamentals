@@ -32,3 +32,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Surface financial, benchmark, execution matrix and news source diagnostics; label documented pair status transitions (v2.37). Live validation and historical pair backfill remain pending.
 
 - [ ] v2.38: Verify direct taker-fee and $100k execution-quality fallbacks after fresh Monitor publication; independent-window estimates are not matched fees or historical measurements.
+
+- [x] v2.39: Display vault attribution reconciliation status and suppress misleading aggregate event totals via Monitor v0.6.23.
+- [ ] Investigate 49-to-47 registry change before comparing historical holdings; screenshot confirms current 47/47 reads.
