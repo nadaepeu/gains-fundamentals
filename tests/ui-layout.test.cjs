@@ -160,3 +160,7 @@ assert.equal(run('executionMatrixRows().length'),0);
 run(`a().execution_spread.rows[0].mean_spread_impact_bps=0;a().execution_spread.rows[0].as_of=data.observed_at`);
 assert.equal(run('executionMatrixRows().length'),0);
 console.log('Implied fee matrix: matched components, zero, inconsistent and separate source windows passed.');
+
+run(`executionBasis='fee';tierAsset='BTC';tierNotional='10000';a().execution_history={paired_daily:[{basis:'fee',venue:'gmx',asset:'BTC',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,gains_bps:0,peer_bps:4,same_direction_scope:true}]}`);
+assert.match(run('executionComparisonPanel()'),/Historical execution comparison/);
+assert.match(run('executionComparisonPanel()'),/Same direction scope/);

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.19';
+const DASHBOARD_VERSION='2.20';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -923,7 +923,6 @@ function fundingMatrix(){
     return panel('Funding cost matrix','Funding only · modeled using the source 24h average; not a forecast or all-in holding cost.',`<div class="execution-controls">${selector('fundingSide',[['long','Long'],['short','Short']],side)}${selector('fundingHours',[['1','1 hour'],['8','8 hours'],['24','1 day'],['168','7 days']],fundingHours)}</div>`+(!rows.length?callout('No fresh funding observations for this selection.'): `<div class="execution-actions"><button type="button" class="execution-expand" aria-haspopup="dialog">⛶ Expand matrix</button></div><div class="execution-matrix">${table(['Position notional',...(venueFilter==='cex'?[]:['gTrade']),...rows.map(r=>r.name)],sizes.map(n=>({n})),({n})=>[esc(usd(n)),...(venueFilter==='cex'?[]:['—']),...rows.map(r=>cell(r,n))])}</div>`)+`<p class="sub">${esc(tierAsset)} · ${esc(executionUnit==='bps'?'Basis points':'USD')} · Positive = paid; negative = received. gTrade borrowing and funding are not covered by this comparable feed. ${link('https://openchainbench.com/benchmarks/perp-funding','Source & methodology')}</p>`);
 }
 function executionComparisonPanel(){
-    if(executionBasis==='fee')return ''; // No independently published matched peer fee series.
     const h=a().execution_history||{}, end=Date.parse(data.completed_at||data.observed_at), rows=arr(h.paired_daily).filter(r=>r.basis===executionBasis&&r.asset===tierAsset&&r.notional_usd===Number(tierNotional)&&typeof r.venue==='string'&&typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&Date.parse(r.as_of)<=end);
     const names=new Map(arr(data.benchmarks).flatMap(b=>arr(b.rows)).map(r=>[r.slug,r.venue]));
     const venues=[...new Set(rows.map(r=>r.venue))].sort(), chosen=venues.includes(executionCompareVenue)?executionCompareVenue:venues.includes('hyperliquid')?'hyperliquid':venues[0];
