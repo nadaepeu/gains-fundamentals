@@ -241,6 +241,11 @@ assert.equal(run('executionMatrixRows("spread")[0].size'),100000);
 assert.equal(run('executionMatrixRows("spread")[0].rate'),.2);
 assert.equal(run('executionMatrixRows("fee").length'),0);
 console.log('Independent fee fallback, stale exclusion and $100k REST scope passed.');
+run(`a().stock_backfill={retained_recovered_days:1,candidate_days:2,attempted_days:2,recovered_days:['2026-12-01'],failed_days:['2026-12-02']}`);
+assert.match(run('stockBackfillPanel()'),/2026-12-01/);
+assert.match(run('stockBackfillPanel()'),/2026-12-02/);
+run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not collected/);
+
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 
