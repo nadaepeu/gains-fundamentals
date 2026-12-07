@@ -46,3 +46,11 @@ assert.ok(staleFlow.includes('Stale endpoint'));assert.ok(staleFlow.includes('As
 const ambiguousFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain:'base',target_hours:24,status:'unavailable',stop_reason:'ambiguous_endpoint',net_gns:'123456789'}]}})`);
 assert.ok(ambiguousFlow.includes('Overlapping endpoint windows'));
 assert.ok(!ambiguousFlow.includes('123,456,789'));
+
+const shell=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+assert.match(shell,/<aside[^>]*>[\s\S]*id="version"[\s\S]*<\/aside>/);
+assert.equal(count(shell,/id="version"/g),1);
+assert.ok(!shell.includes('Data details'));
+assert.ok(!shell.includes('id="refreshState"'));
+assert.ok(!src.includes("'Checked '+dt(lastChecked)"));
+assert.ok(!src.includes("'Loaded '+dt(lastRefresh)"));
