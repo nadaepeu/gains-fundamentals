@@ -1,8 +1,8 @@
 {
-  "before": "data/20261206T220002Z.json",
-  "after": "data/20261206T220251Z.json",
-  "before_utc": "2026-12-06T22:00:02.115700+00:00",
-  "after_utc": "2026-12-06T22:02:51.966581+00:00",
+  "before": "data/20261207T060001Z.json",
+  "after": "data/20261207T065855Z.json",
+  "before_utc": "2026-12-07T06:00:01.666312+00:00",
+  "after_utc": "2026-12-07T06:58:55.598250+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
@@ -16,16 +16,16 @@
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "626.030439",
-          "after": "633.272371",
-          "net_change": "7.241932"
+          "before": "2366.822373",
+          "after": "2471.444495",
+          "net_change": "104.622122"
         },
         {
           "vault": "gETH",
           "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-          "before": "0.0028202445077625",
-          "after": "0.0028202445077625",
-          "net_change": "0E-16"
+          "before": "0.032062252430092498",
+          "after": "0.042393209387992498",
+          "net_change": "0.010330956957900000"
         },
         {
           "vault": "gDAI",
@@ -39,21 +39,45 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        530907716,
-        530908391
+        531014635,
+        531028078
+      ],
+      "block_times": [
+        1796623199,
+        1796626734
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-      "claim_scan_complete": true
+      "claim_scan_complete": true,
+      "wallet_scans": [
+        {
+          "role": "treasury",
+          "wallet": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+          "incoming_complete": true,
+          "outgoing_complete": true,
+          "errors": [],
+          "observed_transfers": 0
+        },
+        {
+          "role": "operating",
+          "wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "incoming_complete": true,
+          "outgoing_complete": true,
+          "errors": [],
+          "observed_transfers": 0
+        }
+      ],
+      "wallet_transfers": [],
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
     },
     "base": {
       "pending_changes": [
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "16.568052",
-          "after": "17.732538",
-          "net_change": "1.164486"
+          "before": "160.756049",
+          "after": "171.25739",
+          "net_change": "10.501341"
         },
         {
           "vault": "gBTCUSD",
@@ -65,18 +89,44 @@
       ],
       "claims": [],
       "treasury_outflows": [],
-      "errors": [
-        "Claim log scan failed; no zero-claim conclusion",
-        "Treasury outflow scan incomplete for 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-        "Treasury outflow scan incomplete for 0xe4b20925d9e9a62f1e492e15a81dc0de62804dd4"
-      ],
+      "errors": [],
       "blocks": [
-        67020115,
-        67020964
+        67164113,
+        67181782
+      ],
+      "block_times": [
+        1796623198,
+        1796626732
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-      "claim_scan_complete": false
+      "claim_scan_complete": true,
+      "wallet_scans": [
+        {
+          "role": "treasury",
+          "wallet": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+          "incoming_complete": false,
+          "outgoing_complete": false,
+          "errors": [
+            "incoming wallet-wide ERC20 scan unavailable or exceeded budget",
+            "outgoing wallet-wide ERC20 scan unavailable or exceeded budget"
+          ],
+          "observed_transfers": 0
+        },
+        {
+          "role": "operating",
+          "wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "incoming_complete": false,
+          "outgoing_complete": false,
+          "errors": [
+            "incoming wallet-wide ERC20 scan unavailable or exceeded budget",
+            "outgoing wallet-wide ERC20 scan unavailable or exceeded budget"
+          ],
+          "observed_transfers": 0
+        }
+      ],
+      "wallet_transfers": [],
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
     },
     "megaeth": {
       "pending_changes": [
@@ -92,21 +142,45 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        33797387,
-        33797556
+        33826187,
+        33829719
+      ],
+      "block_times": [
+        1796623197,
+        1796626730
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-      "claim_scan_complete": true
+      "claim_scan_complete": true,
+      "wallet_scans": [
+        {
+          "role": "treasury",
+          "wallet": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+          "incoming_complete": true,
+          "outgoing_complete": true,
+          "errors": [],
+          "observed_transfers": 0
+        },
+        {
+          "role": "operating",
+          "wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "incoming_complete": true,
+          "outgoing_complete": true,
+          "errors": [],
+          "observed_transfers": 0
+        }
+      ],
+      "wallet_transfers": [],
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
     },
     "polygon": {
       "pending_changes": [
         {
           "vault": "gUSDC",
           "token": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
-          "before": "4628.18573",
-          "after": "4628.18573",
-          "net_change": "0.00000"
+          "before": "4630.988238",
+          "after": "4631.396233",
+          "net_change": "0.407995"
         },
         {
           "vault": "gETH",
@@ -127,12 +201,36 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98592584,
-        98592697
+        98611784,
+        98614139
+      ],
+      "block_times": [
+        1796623171,
+        1796626705
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-      "claim_scan_complete": true
+      "claim_scan_complete": true,
+      "wallet_scans": [
+        {
+          "role": "treasury",
+          "wallet": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
+          "incoming_complete": true,
+          "outgoing_complete": true,
+          "errors": [],
+          "observed_transfers": 0
+        },
+        {
+          "role": "operating",
+          "wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "incoming_complete": true,
+          "outgoing_complete": true,
+          "errors": [],
+          "observed_transfers": 0
+        }
+      ],
+      "wallet_transfers": [],
+      "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f"
     }
   },
   "qualification": "Net pending changes are not claim amounts. Exact transfer matching is evidence of immediate recipient, not ultimate ownership. Treasury outflows are candidate follow-on movements, not proven attribution to specific claimed funds. No transactions signed or sent."
