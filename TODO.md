@@ -114,3 +114,9 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.69: Historical execution window controls, valid-day coverage, paired gTrade/peer cost charts and signed differences.
 - [ ] Historical indicative fee estimates require separate versioned provenance; keep out of measured series.
+
+- [x] v2.70: publication-time source quality summary, issue-first details and older-payload fallback; live verification pending.
+
+- [x] Show matched-tier NFT subtotal separately and signed bridge count discrepancies; preserve unknown full exposure.
+- [ ] Investigate Bronze (1) and Gold (2) PoS backing differences using token identities and bridge/burn events; verify eligibility.
+- [ ] Resolve Base/Polygon event coverage and missing ApeChain observations in production.

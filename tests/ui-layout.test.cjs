@@ -14,6 +14,8 @@ assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),
 for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
  const html=run(`renderers.${page}()`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
 }
+assert.match(run(`(()=>{const old=a().quality_report;delete a().quality_report;const html=publicationQualityPanel();a().quality_report=old;return html;})()`),/not collected/);
+assert.match(run(`(()=>{const old=a().quality_report;a().quality_report={schema:1,rows:[{group:'matrix',dataset:'BTC',coverage:'partial',freshness:'fresh',detail:'Missing venue'},{group:'collection',dataset:'Polygon',coverage:'available',freshness:'stale'}],integrity_available:false};const html=publicationQualityPanel();a().quality_report=old;return html;})()`),/1 available · 1 incomplete · 0 missing · 0 unknown/);
 assert.match(run(`(()=>{const old=a().collection_integrity;delete a().collection_integrity;const html=collectionIntegrityPanel();a().collection_integrity=old;return html;})()`),/Not collected/);
 assert.match(run(`(()=>{const old=a().collection_integrity;a().collection_integrity={checks:[{check:'Base evidence',status:'partial',detail:'Range incomplete'},{check:'Custody',status:'fail',detail:'Counts disagree'}]};const html=collectionIntegrityPanel();a().collection_integrity=old;return html;})()`),/1 incomplete · 0 unknown · 1 inconsistent/);
 assert.match(run(`(()=>{const old=a().valuation_backfill;delete a().valuation_backfill;const html=valuationBackfillPanel();a().valuation_backfill=old;return html;})()`),/not collected/);
@@ -357,13 +359,18 @@ run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not c
 // Release and payload diagnostics survive older snapshots.
 run(`delete a().legacy_nfts`);
 assert.match(run('supplyPage()'),/NFT payload missing: refresh Monitor/);
-assert.match(run('supplyPage()'),/Dashboard v2\.69/);
+assert.match(run('supplyPage()'),/Dashboard v2\.70/);
 assert.match(run('supplyPage()'),/Combined theoretical supply/);
 assert.doesNotMatch(run('supplyPage()'),/Effective supply including GFARM2 exposure/);
 run(`a().legacy_nfts={status:'incomplete',errors:[{chain:'ethereum',method:'snapshot pin',reason:'missing_or_stale_pin'}],rows:[{tier:'Bronze',backing_issues:['missing_count']}]}`);
 assert.match(run('legacyNftPanel()'),/NFT payload present/);
 assert.match(run('legacyNftPanel()'),/missing_or_stale_pin/);
 assert.match(run('legacyNftPanel()'),/missing_count/);
+run(`a().legacy_nfts={rows:[{tier:'Silver',count_backing_matched:true,identified_unretired_nfts:213,identified_unretired_gns:255600},{tier:'Bronze',ethereum_pos_escrow:479,polygon_supply:478}]}`);
+assert.match(run('legacyNftPanel()'),/Matched-tier NFT equivalent/);
+assert.match(run('legacyNftPanel()'),/255,600/);
+assert.match(run('legacyNftPanel()'),/1 \/ 5 tiers/);
+assert.match(run('legacyNftPanel()'),/PoS escrow minus Polygon/);
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 
