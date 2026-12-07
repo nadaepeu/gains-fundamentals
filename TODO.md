@@ -47,3 +47,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v2.42: Place Changelog and Timelocks immediately before Sources & coverage.
 
 - [x] v2.42: Rename History to On-chain history; preserve #history links.
+
+- [x] v2.43: Show vault operation evidence status in Timelocks; confirmed OC accounting and full controller discovery remain pending.
