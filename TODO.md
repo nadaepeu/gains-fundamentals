@@ -51,3 +51,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v2.43: Show vault operation evidence status in Timelocks; confirmed OC accounting and full controller discovery remain pending.
 
 - [x] v2.44: Simplify chart point tooltips; retain dates, values and only meaningful series labels.
+
+- [x] v2.45: Show stock-history coverage by period and internal chart gaps; retain missing dates without interpolation. Verified backfill remains pending.
