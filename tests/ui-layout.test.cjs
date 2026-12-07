@@ -109,3 +109,13 @@ run(`executionBasis='open';tierNotional='10000';a().execution_history={daily:[{b
 assert.match(run('executionHistoryPanel()'),/Execution cost history/);
 assert.match(run('executionHistoryPanel()'),/0 bps/);
 assert.doesNotMatch(run('executionHistoryPanel()'),/99 bps/);
+
+run(`a().execution_spread={rows:[{venue:'gains',asset:'BTC',notional_usd:10000,mean_spread_impact_bps:1,as_of:data.observed_at}]};executionBasis='open';`);
+assert.match(run('sizeTiers()'),/aria-haspopup="dialog"/);
+assert.match(run('sizeTiers()'),/Expand matrix/);
+assert.match(run('sizeTiers()'),/Implied fee difference/);
+assert.match(run('sizeTiers()'),/3 bps/);
+run(`a().execution_history.paired_daily=[{basis:'open',asset:'BTC',venue:'hyperliquid',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,gains_bps:4,peer_bps:6,same_direction_scope:false}]`);
+assert.match(run('executionComparisonPanel()'),/Hyperliquid/);
+assert.match(run('executionComparisonPanel()'),/not a cost-advantage ranking/);
+assert.match(run('executionComparisonPanel()'),/2 bps/);
