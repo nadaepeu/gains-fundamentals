@@ -22,6 +22,7 @@ assert.match(run(`chart('Test gaps',[{day:'2026-12-01',v:0},{day:'2026-12-04',v:
 assert.doesNotMatch(run(`chart('Test complete',[{day:'2026-12-01',v:0},{day:'2026-12-02',v:3}],'v')`),/missing days<\/span>/);
 assert.match(run(`(()=>{const old=a().data_quality;a().data_quality={stock_coverage:[{metric:'effective_supply',observed_days:2,windows:[{period:'7d',expected_days:7,observed_days:2,missing_days:['2026-12-02']}]}]};const html=historicalStockCoverage();a().data_quality=old;return html;})()`),/2 \/ 7/);
 
+assert.match(run(`(()=>{const old=audit().delivery_history;audit().delivery_history={capacity_reached:true,summary:{matched_deliveries:null}};const html=retainedBridgePanel();audit().delivery_history=old;return html;})()`),/Archive capacity reached/);
 const supply=run('supplyPage()');assert.equal(count(supply,/id="custodyMetric"/g),1);assert.equal(count(supply,/id="custodyUnit"/g),1);assert.ok(!supply.includes('<h2>Arbitrum · Official stake history (GNS)</h2>'));assert.equal(count(run('stakingExchangeSupplyCharts()'),/class="panel chart-card"/g),1);
 assert.ok(run('custodyUnit="pct";stakingExchangeSupplyCharts()').includes('history (% of supply)'));
 for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Governance operation history'],['vault','Vault collateral transfers'],['wallet','Treasury wallet activity']])assert.ok(run(`historyView='${mode}';history()`).includes(title),mode);

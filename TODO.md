@@ -64,3 +64,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] Add default logarithmic and optional linear competitor price view (v2.50).
 - [ ] Verify actual benchmark fee/spread; Hyperliquid base-tier fallback is a scenario only (v2.50).
+
+- [x] v2.51: Display retained receipt-matched bridge totals separately from current evidence, with capacity and conflict diagnostics. Complete global issuance reconciliation remains pending.
