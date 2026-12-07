@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.73';
+const DASHBOARD_VERSION='2.74';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -727,6 +727,8 @@ function legacyNftPanel(){
         chartGroup(draw('Outstanding NFT equivalent (GNS)','identified_unretired_gns'),draw('Matched-tier NFT equivalent (GNS)','matched_tier_gns'),draw('Conditional remaining NFT budget (GNS)','remaining_budget_ceiling_gns'),draw('Combined legacy equivalent (GNS)','combined_legacy_gns'),draw('Theoretical GNS including GFARM2 and NFTs','theoretical_supply_gns'))+
         `<details><summary>Daily unretired NFTs by tier</summary>${chartGroup(...tierCharts)}</details>`+
         kpis(kpi('Retained verified conversion receipts',fmt(e.verified_receipts,0)),kpi('Receipt-matched NFTs',fmt(e.verified_retired_nfts,0)),kpi('GNS minted in retained receipts',fmt(e.verified_minted_gns,2)))+
+        kpis(kpi('Indexed redemption blocks',fmt(e.coverage_blocks,0),`of ${fmt(e.requested_blocks,0)} since documented anchor`),kpi('Anchor-to-snapshot coverage',pct(e.coverage_pct),'Not lifetime coverage'))+
+        `<details><summary>Redemption coverage by tier</summary>${table(['Tier','Retirement custody','Receipt-matched NFTs'],rows,r=>[esc(r.tier),fmt(r.retirement_custody,0),fmt(e.verified_nfts_by_tier?.[r.tier],0)])}<p class="sub">Next uncovered interval: ${Array.isArray(e.next_gap)?e.next_gap.map(v=>fmt(v,0)).join('–'):'—'}. Backfill chunk budget: ${fmt(e.backfill_chunk_budget,0)}.</p></details>`+
         `<p class="sub">Bounded historical receipt evidence; not lifetime redemptions. Missing dates are not zero. Amounts already minted are never added to effective supply again.</p>`+
         chartGroup(chart('Retained NFT conversions (cumulative)',eventHistory,'count',fmt),chart('Retained redemption GNS minted (cumulative)',eventHistory,'mint',fmt))+
         `<details><summary>Receipt history &amp; indexed ranges</summary>${table(['Date','Transaction','NFTs','Claim GNS','Penalty GNS','Minted GNS'],events.slice(-100).reverse(),r=>[esc(String(r.observed_at).slice(0,10)),txLink('arbitrum',r.tx),fmt(arr(r.nfts).length,0),esc(r.claim_gns),esc(r.penalty_gns),esc(r.minted_gns)])}${table(['From block','To block'],arr(e.queried_ranges),r=>[fmt(r[0],0),fmt(r[1],0)])}${table(['From block','To block','Issue'],arr(e.failures),r=>[fmt(r.from,0),fmt(r.to,0),esc(r.reason)])}<p class="sub">Conflicting receipts excluded: ${fmt(arr(e.conflicting_transactions).length,0)}. Anchor: ${fmt(e.anchor_block,0)}. Historical completeness unverified.</p></details>`);

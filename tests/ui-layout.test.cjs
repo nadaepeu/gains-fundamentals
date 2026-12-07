@@ -365,7 +365,7 @@ run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not c
 // Release and payload diagnostics survive older snapshots.
 run(`delete a().legacy_nfts`);
 assert.match(run('supplyPage()'),/NFT payload missing: refresh Monitor/);
-assert.match(run('supplyPage()'),/Dashboard v2\.73/);
+assert.match(run('supplyPage()'),/Dashboard v2\.74/);
 assert.match(run('supplyPage()'),/Combined theoretical supply/);
 assert.doesNotMatch(run('supplyPage()'),/Effective supply including GFARM2 exposure/);
 run(`a().legacy_nfts={status:'incomplete',errors:[{chain:'ethereum',method:'snapshot pin',reason:'missing_or_stale_pin'}],rows:[{tier:'Bronze',backing_issues:['missing_count']}]}`);
@@ -377,6 +377,12 @@ assert.match(run('legacyNftPanel()'),/Matched-tier NFT equivalent/);
 assert.match(run('legacyNftPanel()'),/255,600/);
 assert.match(run('legacyNftPanel()'),/1 \/ 5 tiers/);
 assert.match(run('legacyNftPanel()'),/PoS escrow minus Polygon/);
+run(`a().legacy_nfts.redemption_events={coverage_blocks:250000,requested_blocks:1000000,coverage_pct:25,next_gap:[136826855,137576854],backfill_chunk_budget:4,verified_nfts_by_tier:{Silver:12}}`);
+assert.match(run('legacyNftPanel()'),/Anchor-to-snapshot coverage/);
+assert.match(run('legacyNftPanel()'),/25%/);
+assert.match(run('legacyNftPanel()'),/Redemption coverage by tier/);
+assert.match(run('legacyNftPanel()'),/136,826,855/);
+
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 

@@ -130,3 +130,7 @@ Maintain with each release; distinguish implementation from live verification.
 ### v2.73 — NFT bridge identity evidence
 - [x] Display token-ID discrepancies and retirement IDs, separate from count matches and eligibility; older snapshots remain readable.
 - [ ] Verify live enumerable coverage and add explorer links after token-ID mapping is confirmed.
+
+### v2.74 — NFT redemption history
+- [x] Display anchor-to-snapshot block coverage, next gap and per-tier receipt counts alongside custody.
+- [ ] Validate live historical backfill and resumable identity indexing.
