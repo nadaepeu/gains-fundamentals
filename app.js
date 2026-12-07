@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='1.89';
+const DASHBOARD_VERSION='1.90';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -692,11 +692,12 @@ function overviewVaultCoverage(){
 function currentCoverageSeries(row,period=vaultCoveragePeriod){
     const key=row.chain+'/'+addressKey(row.contract)+'/'+addressKey(row.asset), marks=new Map();
     const hourly=['24h','7d'].includes(period), cadence=hourly?3600000:86400000;
-    const source=hourly?arr(data.aggregates?.vault_hourly_coverage):arr(data.aggregates?.daily_history?.stocks);
+    const retained=data.aggregates?.vault_coverage_history;
+    const source=hourly?arr(retained?.hourly??data.aggregates?.vault_hourly_coverage):arr(retained?.daily??data.aggregates?.daily_history?.stocks);
     const t=Date.parse(row.group?.utc), end=Date.parse(data.completed_at||data.observed_at), latest=Math.max(Number.isFinite(t)?t:0,Number.isFinite(end)?end:0), bucket=Math.floor(latest/cadence)*cadence;
     const count=({'24h':24,'7d':168,'30d':30,'365d':365})[period]||168, cutoff=bucket-(count-1)*cadence;
     for(const entry of source){
-        const stamp=Date.parse(hourly?entry.hour:entry.day), point=hourly?entry.vaults?.[key]?.current_coverage_pct:entry.vault_current_coverage?.[key], v=num(point);
+        const stamp=Date.parse(hourly?entry.hour:entry.day), point=hourly?entry.vaults?.[key]?.current_coverage_pct:(retained?entry.vaults?.[key]?.current_coverage_pct:entry.vault_current_coverage?.[key]), v=num(point);
         if(Number.isFinite(stamp)&&stamp>=cutoff&&stamp<=bucket&&v!==null&&v>=0)marks.set(stamp,{day:new Date(stamp).toISOString(),value:v});
     }
     if(Number.isFinite(t)){
@@ -724,7 +725,7 @@ function liveVaultPanel(){
         table(['Vault','Current coverage','Epoch coverage','Collateral balance','LP claims','Assets to deplete','Source / block / UTC'],rows,r=>[vaultLink(r),ratio(r.cashRatio),ratio(r.collateralization_pct),amount(r,'cash'),amount(r,'claims'),amount(r,'deplete'),observed(r)]))+
         panel('Current aggregate coverage','Current balance and LP claims are converted using published USD marks. Missing inputs suppress totals. Epoch coverage is claim-weighted; current surplus/shortfall are summed separately.',table(['Chain','Vaults read','Balance · USD','LP claims · USD','Current coverage','Epoch coverage','Surplus · USD','Shortfall · USD'],groups,g=>{const t=liveVaultTotals(g.rows);return [esc(chain(g.chain)),g.rows.filter(r=>r.cashRatio!==null).length+' / '+g.rows.length,usd(t.cash),usd(t.claims),ratio(t.cashRatio),ratio(t.contract),usd(t.oc),usd(t.uc)];}))+
         panel('Current coverage by vault','Underlying token balance divided by LP claims at the latest observed block.',collateralBars(rows.map(r=>({...r,collateralization_pct:r.cashRatio}))))+
-        panel('Current coverage history','Hourly observations for 24h and 7d; daily observations for longer periods. The optional direct RPC reading is included for this session only.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+chartGroup(...rows.map(r=>chart(chain(r.chain)+' / '+r.vault,currentCoverageSeries(r),'value',pct,collateralScale,['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000))))+
+        panel('Current coverage history','Hourly observations for 24h and 7d; daily observations for longer periods. Retained history: '+fmt(data.aggregates?.vault_coverage_history?.retained_marks,0)+' vault observations. Optional direct RPC readings are session-only.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+chartGroup(...rows.map(r=>chart(chain(r.chain)+' / '+r.vault,currentCoverageSeries(r),'value',pct,collateralScale,['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000))))+
         panel('Current vault accounting & controls','Read at the same pinned block as the balances.',table(['Vault','Assets/share','Mint limit','Loss-burn','Withdrawal epochs','Contract'],rows,r=>[vaultLink(r),amount(r,'share'),pct(r.live?.mint),pct(r.live?.burn),fmt(r.live?.withdraw,0),link(r.contract)]))+
         panel('Current collateral surplus / shortfall','Actual collateral balance minus LP claims. This is a balance diagnostic, not confirmed economic OC or recoverable assets.',table(['Vault','Surplus','Shortfall','Surplus · USD','Shortfall · USD'],rows,r=>{const o=r.net===null?null:Math.max(0,r.net),u=r.net===null?null:Math.max(0,-r.net);return [vaultLink(r),o===null?'Unknown':fmt(o,6)+' '+esc(r.asset_symbol),u===null?'Unknown':fmt(u,6)+' '+esc(r.asset_symbol),usd(o===null||r.price===null?null:o*r.price),usd(u===null||r.price===null?null:u*r.price)];}))+vaultEpochPanel(rows);
 }

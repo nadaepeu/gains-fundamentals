@@ -28,6 +28,9 @@ assert.equal(vm.runInContext('liveVaultRows()[0].browserError',ctx),'RPC failed'
 const key='arbitrum/'+address+'/'+asset, hour=Math.floor((now-3560)/3600)*3600000;
 ctx.data.aggregates={vault_hourly_coverage:[{hour:new Date(hour-3600000).toISOString(),vaults:{[key]:{current_coverage_pct:125}}},{hour:new Date(hour).toISOString(),vaults:{[key]:{current_coverage_pct:126}}}]};
 let series=vm.runInContext('currentCoverageSeries(liveVaultRows()[0],"7d")',ctx);assert.equal(series.length,2);assert.equal(series[0].value,125);assert.equal(series[1].value,999900);
+ctx.data.aggregates.vault_coverage_history={hourly:[],daily:[{day:new Date(hour-86400000).toISOString().slice(0,10),vaults:{[key]:{current_coverage_pct:117}}}]};
+assert.equal(vm.runInContext('currentCoverageSeries(liveVaultRows()[0],"30d")[0].value',ctx),117);
+delete ctx.data.aggregates.vault_coverage_history;
 vm.runInContext('data.vaults[0].lp_claims=null',ctx);assert.equal(vm.runInContext('currentCoverageSeries(liveVaultRows()[0],"7d").length',ctx),1);
 vm.runInContext('data.chains=[]',ctx);assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),null);
 assert.equal(vm.runInContext('liveVaultBlockFresh(new Date(0).toISOString(),600001)',ctx),false);
