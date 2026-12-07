@@ -50,6 +50,9 @@ assert.ok(!run('news()').includes('<h2>Active governance operations</h2>'));
 assert.ok(run('newsView="pairs";news()').includes('Pair registry changes'));
 assert.ok(run('timelocks()').includes('<h2>Active governance operations</h2>'));
 assert.ok(run('timelocks()').includes('<h2>Governance operation history</h2>'));
+assert.ok(run('timelocks()').includes('<h2>Governance coverage</h2>'));
+assert.match(run(`(()=>{const old=a().governance_coverage;a().governance_coverage={chains:[{chain:'base',status:'partial',controllers:1,complete_indexes:0,active_operations:null,unindexed_candidates:['0x0000000000000000000000000000000000000001']}]};const html=governanceCoveragePanel();a().governance_coverage=old;return html;})()`),/1 unindexed candidates/);
+
 assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#timelocks">Timelocks</a>'));
 console.log('All ten pages rendered; Changelog and Timelocks separation passed.');
 const flow=run(`exchangeFlowsPanel({exchange_flows:[{chain:'arbitrum',status:'reconciled',inflow_gns:'7',outflow_gns:'2',net_gns:'5'},{chain:'base',status:'balance_mismatch',inflow_gns:'123456789'}]},'all')`);

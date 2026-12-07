@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.45';
+const DASHBOARD_VERSION='2.46';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -928,7 +928,7 @@ function mintBurnGuide(){
 function timelockPanel(){
     const groups=Object.entries(a().timelocks||{}),controllers=groups.flatMap(([c,v])=>arr(v.controllers).map(r=>({...r,chain:c}))),ops=controllers.flatMap(r=>arr(r.operations).map(o=>({...o,chain:r.chain,controller:r.address,label:r.label}))),active=ops.filter(o=>['waiting','ready','waiting for predecessor'].includes(o.status)),unknown=ops.filter(o=>o.status==='unavailable'),roles=groups.flatMap(([c,v])=>arr(v.token_roles).map(r=>({...r,chain:c}))),controls=groups.flatMap(([c,v])=>arr(v.ownership_probes).map(r=>({...r,chain:c}))),when=t=>num(t)===null?'—':dt(new Date(Number(t)*1000).toISOString()),delay=v=>num(v)===null?'—':Number(v)%86400===0?fmt(Number(v)/86400,0)+'d':fmt(Number(v)/3600,2)+'h';
     const opTable=rows=>table(['Chain / controller','Action (selector match)','Target','State at block','Earliest execution UTC','Scheduled transaction / ID'],rows,o=>[addressLink(o.chain,o.controller,chain(o.chain)+' / '+o.label),esc(timelockAction(o).title)+' <small>'+esc(timelockAction(o).signature||o.selector)+'</small>',addressLink(o.chain,o.target,timelockAction(o).vault||'Target contract'),esc(o.status),esc(when(o.ready_at)),txLink(o.chain,o.transaction)+' '+info(o.id+' · batch index '+o.index)]);
-    const complete=controllers.length>0&&controllers.every(r=>r.full_history&&!r.unavailable_operation_count)&&groups.length===4;
+    const complete=controllers.length>0&&controllers.every(r=>r.full_history&&!r.scan_error&&r.unavailable_operation_count===0&&r.omitted_active_call_rows===0&&r.scan_to!=null&&r.scan_to===r.head)&&groups.length===4;
     return panel('Contract timelocks & queued operations','On-chain status at each pinned block. Delay configuration is not an active operation.',
         (!controllers.length?'<p class="sub">Awaiting a new Monitor snapshot with timelock data.</p>':`<p><b>${controllers.reduce((n,r)=>n+Number(r.active_operation_count||0),0)}</b> known active operations · ${complete?'Full indexed history for discovered controllers':'Partial controller or schedule coverage'} · ${controllers.reduce((n,r)=>n+Number(r.unavailable_operation_count||0),0)} known operations with unavailable state</p>`)+
         (controllers.some(r=>r.omitted_active_call_rows)?'<p class="sub">Some active or unverified call rows omitted from the compact export; counts include them.</p>':'')+(active.length?opTable(active):'<p class="sub">No verified active operations in retained schedule history. Incomplete history cannot establish an empty queue.</p>')+
@@ -1529,7 +1529,7 @@ function scheduledParameterCell(row,field){
 }
 function timelockNewsPanel(){
     const groups=timelockGroups(),controllers=groups.flatMap(([c,v])=>arr(v.controllers)),active=timelockCalls(groups).filter(activeTimelock);
-    const complete=controllers.length>0&&groups.length===4&&controllers.every(r=>r.full_history&&!r.unavailable_operation_count&&!r.omitted_active_call_rows);
+    const complete=controllers.length>0&&groups.length===4&&controllers.every(r=>r.full_history&&!r.scan_error&&r.unavailable_operation_count===0&&r.omitted_active_call_rows===0&&r.scan_to!=null&&r.scan_to===r.head&&!r.omitted_active_call_rows);
     const status=o=>({'waiting':'Scheduled','ready':'Ready to execute','waiting for predecessor':'Awaiting prerequisite'}[o.status]||'Unknown');
     const knownOc=new Set(['0xdd87f898864a867be3e795d9f7665cd7194227e5cfebb51ef1e850ced74dd682','0x8f7ef87f60f9e1cd1416268711b6b8242782ba6a5e072fb37bbf0ace8f6cb519']);
     const isOc=rows=>knownOc.has(rows[0].transaction)&&rows.every(o=>timelockAction(o).field);
@@ -1554,7 +1554,13 @@ function timelockNewsPanel(){
     const networks=new Set(active.map(o=>o.chain)).size;
     return panel('Active governance operations','',`<div class="news-summary"><strong>${controllers.length?count+' known active operations · '+networks+' displayed network'+(networks===1?'':'s'):'Awaiting timelock collection'}</strong><span>${complete?'Indexed history complete for discovered controllers':'Partial coverage'}</span></div>`+(batches.length?oc+other.map(r=>batch(r)).join(''):'<p class="news-empty">No active calls found in the retained index. Incomplete coverage cannot establish an empty queue.</p>')+`<p class="sub"><a href="#history">Governance history</a> · <a href="#sources">Monitoring coverage</a> · <a href="#treasury">OC reconciliation</a></p>`);
 }
-function timelocks(){return head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+timelockNewsPanel()+timelockLifecyclePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();}
+function governanceCoveragePanel(){
+    const rows=arr(a().governance_coverage?.chains);
+    const labels={not_collected:'Not collected',no_controllers:'No indexed controllers',partial:'Partial index',indexed_known:'Known indexes complete'};
+    const count=x=>Number.isSafeInteger(x)&&x>=0?fmt(x,0):'—';
+    return panel('Governance coverage','Known controllers only; complete indexes do not establish complete authority discovery.',rows.length?table(['Chain','Index status','Complete / known','Active operations','Discovery gaps'],rows,r=>[esc(chain(r.chain)),esc(labels[r.status]||'Unknown'),r.status==='not_collected'?'—':count(r.complete_indexes)+' / '+count(r.controllers),count(r.active_operations),r.status==='not_collected'?'—':esc(count(r.unresolved_getters)+' unresolved getters · '+count(r.truncated_graphs)+' truncated graphs')+(arr(r.unindexed_candidates).length?'<details><summary>'+arr(r.unindexed_candidates).length+' unindexed candidates</summary>'+arr(r.unindexed_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')+(arr(r.custom_delay_candidates).length?'<details><summary>'+arr(r.custom_delay_candidates).length+' custom delay hints</summary>'+arr(r.custom_delay_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')]):'<p class="sub">Coverage summary not collected in this publication.</p>');
+}
+function timelocks(){return head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+timelockNewsPanel()+governanceCoveragePanel()+ocQueueCoveragePanel()+timelockLifecyclePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();}
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n),items=[...releases.map(r=>({date:r.published_date,kind:'Product release',title:r.title,source:r.source||url})),...pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source}))];
     const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Changelog'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
