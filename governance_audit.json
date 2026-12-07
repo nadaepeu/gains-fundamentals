@@ -1,8 +1,8 @@
 {
-  "before": "data/20261207T213926Z.json",
-  "after": "data/20261207T220002Z.json",
-  "before_utc": "2026-12-07T21:39:26.659935+00:00",
-  "after_utc": "2026-12-07T22:00:02.044974+00:00",
+  "before": "data/20261207T220002Z.json",
+  "after": "data/20261207T220642Z.json",
+  "before_utc": "2026-12-07T22:00:02.044974+00:00",
+  "after_utc": "2026-12-07T22:06:42.802377+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
@@ -16,9 +16,9 @@
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "11866.946502",
-          "after": "11964.205239",
-          "net_change": "97.258737"
+          "before": "11964.205239",
+          "after": "11978.750563",
+          "net_change": "14.545324"
         },
         {
           "vault": "gETH",
@@ -39,12 +39,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        531227864,
-        531231946
+        531231947,
+        531233396
       ],
       "block_times": [
-        1796679564,
-        1796680800
+        1796680800,
+        1796681200
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -106,9 +106,9 @@
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "737.680259",
-          "after": "743.692617",
-          "net_change": "6.012358"
+          "before": "743.692617",
+          "after": "745.829375",
+          "net_change": "2.136758"
         },
         {
           "vault": "gBTCUSD",
@@ -122,12 +122,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        67445938,
-        67452114
+        67452115,
+        67454118
       ],
       "block_times": [
-        1796679563,
-        1796680798
+        1796680798,
+        1796681199
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -170,26 +170,7 @@
       ],
       "wallet_transfers": [],
       "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
-      "vault_depletions": [
-        {
-          "vault": "gUSDC",
-          "vault_address": "0xad20523a7dc37babc1cc74897e4977232b3d02e5",
-          "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "transaction": "0x3fc5daa8c5993b6f2fc95cdbfb5380df7576f375dd2779991e17a4ea5e6b6009",
-          "block": 67446909,
-          "log_index": 45,
-          "timestamp": 1796679757,
-          "caller": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
-          "collateral_raw": "4764376",
-          "collateral_units": "4.764376",
-          "gns_raw": "18987764530809419007",
-          "gns_units": "18.987764530809419007",
-          "link": "https://basescan.org/tx/0x3fc5daa8c5993b6f2fc95cdbfb5380df7576f375dd2779991e17a4ea5e6b6009",
-          "recipient": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
-          "recipient_evidence": "Unique exact-amount underlying transfer from vault",
-          "transfer_log_index": 44
-        }
-      ],
+      "vault_depletions": [],
       "vault_depletion_scan_complete": true,
       "wallet_swap_evidence": {
         "receipts": {},
@@ -213,12 +194,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        33882551,
-        33883786
+        33883787,
+        33884186
       ],
       "block_times": [
-        1796679561,
-        1796680797
+        1796680797,
+        1796681197
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -288,12 +269,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98649357,
-        98650179
+        98650180,
+        98650447
       ],
       "block_times": [
-        1796679536,
-        1796680770
+        1796680770,
+        1796681172
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
