@@ -18,6 +18,12 @@ assert.ok(run('allPeriodValuation()').includes('gTrade valuation across all peri
 assert.ok(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2,valuation_period_status:{"1d":{revenue:"incomplete_window"}}},"revenue","1d")').includes('Incomplete window'));
 assert.equal(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2},"revenue","1d")'),'2×');
 assert.ok(run('history()').includes('On-chain history'));
+assert.match(run(`(()=>{const old=audit().inventory_reconciliation;delete audit().inventory_reconciliation;const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/Not collected/);
+assert.match(run(`(()=>{const old=audit().inventory_reconciliation;audit().inventory_reconciliation={four_chain_status:'aggregate_mismatch',four_chain_effective_gns:'999999999',canonical_status:'backing_not_matched',canonical_adjusted_gns:'999999999',four_chain_residual_gns:'-0.000000000000000001',chains:[]};const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/-0\.000000000000000001/);
+assert.doesNotMatch(run(`(()=>{const old=audit().inventory_reconciliation;audit().inventory_reconciliation={four_chain_status:'aggregate_mismatch',four_chain_effective_gns:'999999999',canonical_status:'backing_not_matched',canonical_adjusted_gns:'999999999',chains:[]};const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/999,999,999/);
+assert.match(run(`(()=>{const old=audit().inventory_reconciliation;audit().inventory_reconciliation={four_chain_status:'reconciled',four_chain_effective_gns:'3960',canonical_status:'reconciled',canonical_adjusted_gns:'3959',chains:[]};const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/3,959/);
+assert.match(run('supplyPage()'),/Supply inventory reconciliation/);
+
 assert.match(run(`chart('Test gaps',[{day:'2026-12-01',v:0},{day:'2026-12-04',v:3}],'v')`),/2 missing days/);
 assert.doesNotMatch(run(`chart('Test complete',[{day:'2026-12-01',v:0},{day:'2026-12-02',v:3}],'v')`),/missing days<\/span>/);
 assert.match(run(`(()=>{const old=a().data_quality;a().data_quality={stock_coverage:[{metric:'effective_supply',observed_days:2,windows:[{period:'7d',expected_days:7,observed_days:2,missing_days:['2026-12-02']}]}]};const html=historicalStockCoverage();a().data_quality=old;return html;})()`),/2 \/ 7/);
