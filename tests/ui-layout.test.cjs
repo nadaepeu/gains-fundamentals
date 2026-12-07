@@ -164,3 +164,17 @@ console.log('Implied fee matrix: matched components, zero, inconsistent and sepa
 run(`executionBasis='fee';tierAsset='BTC';tierNotional='10000';a().execution_history={paired_daily:[{basis:'fee',venue:'gmx',asset:'BTC',notional_usd:10000,day:data.observed_at.slice(0,10),as_of:data.observed_at,gains_bps:0,peer_bps:4,same_direction_scope:true}]}`);
 assert.match(run('executionComparisonPanel()'),/Historical execution comparison/);
 assert.match(run('executionComparisonPanel()'),/Same direction scope/);
+
+// Directional book simulations preserve quantity, direction and incomplete depth.
+run(`data=validate(snapshot);directionalClass='all';directionalPair='BTC/USD';directionalBasis='round';directionalSide='long';directionalLeverage='10';a().directional_execution={rows:[{pair:'BTC/USD',coin:'BTC',venue:'Hyperliquid',status:'observed',as_of:data.observed_at,funding_retrieved_at:data.observed_at,max_leverage:40,funding_hourly_long_bps:-1,sizes:[{notional_usd:1000,buy_quote:1010,sell_quote:990},{notional_usd:10000,buy_quote:10100,sell_quote:null}]}]};a().gains_execution_scenarios={rows:[{chain:'arbitrum',pair:'BTC/USD',collateral:'USDC',side:'long',as_of:data.observed_at,opening_bps:4,closing_bps:4,funding_daily_bps:0,borrowing_v1_apr_pct:0,borrowing_v2_apr_pct:36.5}]}`);
+assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"long",24,10).round'),20);
+assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"short",24,10).funding'),2.4);
+assert.equal(run('directionalCosts(a().directional_execution.rows[0],10000,"long",24,10).round'),null);
+assert.equal(run('directionalCosts(a().directional_execution.rows[0],1000,"long",24,50).round'),undefined);
+assert.equal(run('gainsScenarioCosts(a().gains_execution_scenarios.rows[0],1000,24).combined'),1.8);
+assert.match(run('directionalMatrix()'),/aria-haspopup="dialog"/);
+assert.match(run('directionalMatrix()'),/trading fees excluded/i);
+run('a().gains_execution_scenarios.rows[0].borrowing_v1_apr_pct=null');
+assert.equal(run('gainsScenarioCosts(a().gains_execution_scenarios.rows[0],1000,24).combined'),null);
+assert.equal(run('directionalCosts({...a().directional_execution.rows[0],as_of:"2000-01-01T00:00:00Z"},1000,"long",24,10).round'),undefined);
+console.log('Directional execution, same-quantity round trip, funding sign, leverage, missing components and stale observations passed.');
