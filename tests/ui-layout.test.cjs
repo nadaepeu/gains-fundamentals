@@ -55,12 +55,22 @@ assert.ok(!shell.includes('id="refreshState"'));
 assert.ok(!src.includes("'Checked '+dt(lastChecked)"));
 assert.ok(!src.includes("'Loaded '+dt(lastRefresh)"));
 
+assert.equal(run('marketPeer'),'hyperliquid-perps');
+assert.match(run('marketView="history";markets()'),/Perp volume history/);
+assert.match(run('marketView="activity";markets()'),/Perp trading volume comparison/);
+assert.ok(run('valuationPeriod="7d";ocbPeriodRows().some(r=>r.slug==="gains"&&r.complete)'));
+assert.match(run('marketMetric="volume";marketRank()'),/OpenChainBench/);
+assert.ok(run('marketCohort="direct";ocbPeriodRows().some(r=>r.slug==="hyperliquid")'));
+run('marketCohort="all";let savedFreeHistory=a().free_volume_history;a().free_volume_history={...savedFreeHistory,end_exclusive_utc:"2000-01-01"}');
+assert.ok(run('ocbPeriodRows().every(r=>!r.complete&&r.value===null)'));
+run('a().free_volume_history={}');
 const rankEmpty=run(`valuationPeriod='7d';marketMetric='volume';data.financials=[{protocol:'gains-network',name:'gTrade',market_data_coverage:{volume:{status:'api_plan_required'}},fees_7d:10,fees_coverage_7d:7}];marketRank()`);
 assert.ok(rankEmpty.includes('Historical trading volume requires'));assert.ok(rankEmpty.includes('Fees (1)'));assert.ok(!rankEmpty.includes('No observations available'));
 assert.ok(run(`marketMetric='fees';marketRank()`).includes('1 / 1'));
 
 assert.ok(!rankEmpty.includes('gTrade rank'));
 assert.ok(rankEmpty.includes('0 of 1 tracked protocols'));
+run('a().free_volume_history=savedFreeHistory');
 
 // The notice and version metadata share one bottom-aligned sidebar footer.
 const footer=shell.match(/<footer class="railfoot">([\s\S]*?)<\/footer>/);
