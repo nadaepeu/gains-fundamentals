@@ -165,3 +165,7 @@ Maintain with each release; distinguish implementation from live verification.
 ## v2.83 — Independent historical supply events
 - [x] Display token-only historical coverage and complete mint/burn windows independently of shared vault/claim totals.
 - [ ] Verify production coverage and archive stock reconciliation; never sum alternative evidence with shared totals.
+
+## v2.84 — Historical vault share prices
+- [x] Display selected vault observation and comparable-return counts, archive recovery diagnostics.
+- [ ] Verify live archive recovery and historical archive RPC coverage.
