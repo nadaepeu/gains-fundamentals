@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.66';
+const DASHBOARD_VERSION='2.67';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -102,8 +102,8 @@ function historicalLegacyScenario(r){
 const supplyGap=(ref,estimate)=>num(ref)===null||num(estimate)===null?null:Number(ref)-Number(estimate);
 function grossLegacyReconciliation(au){
     const four=identifiedLegacyAdjusted(au,'four_chain_contract_supply','four_chain_gross_plus_identified_legacy'),dead=num(au.four_chain_burn_sink_balance)??num(supply().sum_dead_balances)??supplyGap(au.four_chain_contract_supply,au.four_chain_effective_supply),ref=au.official_backend_total_supply,gap=supplyGap(ref,four);
-    const ledger=[['Effective GNS (4 chains)',au.four_chain_effective_supply],['+ Burn-address GNS',dead],['Contract supply (4 chains)',au.four_chain_contract_supply],['+ Legacy GNS equivalent',au.legacy_theoretical_gns_equivalent]];
-    return panel('Gross supply reconciliation including burn sinks','Nonzero burn-address balances are included in contract supply. Actual contract burns already reduce totalSupply and are not added back. Reconstructed gross supply is not circulating supply.',kpis(kpi('Reconstructed gross supply',fmt(four,2),'Includes identified legacy exposure'))+supplyCharts('gross')+`<div class="supply-ledger">${table(['Supply component','GNS'],ledger,r=>[esc(r[0]),fmt(r[1],2)])}</div><p>${link(au.official_backend_source||'https://backend-global.gains.trade/api/total-supply','Official supply API')}</p>`);
+    const ledger=[['Effective GNS (4 chains)',au.four_chain_effective_supply],['+ Burn-address GNS',dead],['Contract supply (4 chains)',au.four_chain_contract_supply],['+ GFARM2 equivalent',au.legacy_theoretical_gns_equivalent]];
+    return panel('Gross supply reconciliation including burn sinks','Nonzero burn-address balances are included in contract supply. Actual contract burns already reduce totalSupply and are not added back. Reconstructed gross supply is not circulating supply.',kpis(kpi('Reconstructed gross supply',fmt(four,2),'Includes GFARM2 only; excludes NFTs'))+supplyCharts('gross')+`<div class="supply-ledger">${table(['Supply component','GNS'],ledger,r=>[esc(r[0]),fmt(r[1],2)])}</div><p>${link(au.official_backend_source||'https://backend-global.gains.trade/api/total-supply','Official supply API')}</p>`);
 }
 const newsPeriods=[['1d','Today (UTC)'],['7d','Previous 7 completed days'],['30d','Previous 30 completed days'],['365d','Previous 365 completed days'],['all','All recorded']];
 function newsRange(){const end=new Date(data.observed_at);end.setUTCHours(0,0,0,0);const now=Date.parse(data.observed_at),days=Number(newsPeriod.replace('d',''));return newsPeriod==='all'?[-Infinity,now+1]:newsPeriod==='1d'?[+end,now+1]:[+end-days*86400000,+end];}

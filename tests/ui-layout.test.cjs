@@ -349,6 +349,17 @@ assert.match(run('stockBackfillPanel()'),/2026-12-02/);
 run('delete a().stock_backfill');assert.match(run('stockBackfillPanel()'),/not collected/);
 
 
+// Release and payload diagnostics survive older snapshots.
+run(`delete a().legacy_nfts`);
+assert.match(run('supplyPage()'),/NFT payload missing: refresh Monitor/);
+assert.match(run('supplyPage()'),/Dashboard v2\.67/);
+assert.match(run('supplyPage()'),/Combined theoretical supply/);
+assert.doesNotMatch(run('supplyPage()'),/Effective supply including GFARM2 exposure/);
+run(`a().legacy_nfts={status:'incomplete',errors:[{chain:'ethereum',method:'snapshot pin',reason:'missing_or_stale_pin'}],rows:[{tier:'Bronze',backing_issues:['missing_count']}]}`);
+assert.match(run('legacyNftPanel()'),/NFT payload present/);
+assert.match(run('legacyNftPanel()'),/missing_or_stale_pin/);
+assert.match(run('legacyNftPanel()'),/missing_count/);
+
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]).slice(-3),["news","timelocks","sources"]);

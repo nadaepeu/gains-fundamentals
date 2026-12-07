@@ -106,3 +106,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Add separate legacy NFT conversion exposure, conditional budget, retained receipt evidence and historical charts (v2.66). Never add legacy instruments to effective supply.
 - [x] Default peer ranking, relative valuation and positive daily market history comparisons to logarithmic; retain linear controls (v2.66).
 - [ ] Verify legacy NFT backing, current eligibility, redemption deadline and historical completeness in production.
+
+- v2.67: Unify GFARM2 and NFT exposure, show payload/version diagnostics, and collapse technical supply reconciliation. Live deployment pending.
