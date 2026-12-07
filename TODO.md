@@ -70,3 +70,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v2.52: Isolate synthetic execution-matrix tests from changing production benchmark rows; verify nine independent $100k fallback rows remain separate from matched fee measurements.
 
 - [x] v2.52: Display daily receipt-matched collateral send candidates and exact per-vault/asset totals in Timelocks; retain explicit omitted and ambiguous evidence counts. Historical completeness and OC purpose remain unverified.
+
+- [x] v2.53: Show retained identified custody registry additions, removals and category changes; preserve comparable charts and distinguish missing discovery from pool closure. Live verification pending.
