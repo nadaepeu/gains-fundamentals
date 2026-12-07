@@ -1,0 +1,68 @@
+const chartGroup=(...charts)=>`<div class="chart-grid-layout">${charts.join('')}</div>`;
+// Point labels are escaped, and work for both normal and cloned expanded SVGs.
+function pointAttrs(day,value,label='',hourly=false){const iso=new Date(day).toISOString(),date=hourly?iso.slice(0,16).replace('T',' '):iso.slice(0,10);const text=[date,label,value].filter(v=>v!==''&&v!=null).join(' · ');return `data-point="${esc(text)}" tabindex="0" aria-label="${esc(text)}"`;}
+let chartTip=null, chartAnchor=null;
+function hideChartPoint(){if(chartAnchor)chartAnchor.classList.remove('point-active');chartAnchor=null;chartTip?.remove();chartTip=null;}
+function showChartPoint(point){if(!point||!point.isConnected)return;if(chartAnchor===point&&chartTip)return;hideChartPoint();chartAnchor=point;point.classList.add('point-active');let host=point.closest('svg').parentElement;let tip=document.createElement('div');tip.className='chart-point-tooltip';tip.setAttribute('role','tooltip');tip.textContent=point.dataset.point;host.append(tip);chartTip=tip;let a=point.getBoundingClientRect(),h=host.getBoundingClientRect();let left=a.left+a.width/2-h.left;tip.style.left=Math.max(0,Math.min(host.clientWidth-tip.offsetWidth,left-tip.offsetWidth/2))+'px';let top=a.top-h.top-tip.offsetHeight-8;tip.style.top=(top>=0?top:a.bottom-h.top+8)+'px';}
+function nearestChartPoint(svg,x,y){let best=null,dist=Infinity;for(let p of svg.querySelectorAll('[data-point]')){let r=p.getBoundingClientRect(),d=Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2);if(d<dist){best=p;dist=d;}}return dist<=30?best:null;}
+document.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;let svg=e.target.closest?.('svg.trend');if(!svg){if(chartAnchor)hideChartPoint();return;}let p=nearestChartPoint(svg,e.clientX,e.clientY);if(p)showChartPoint(p);else hideChartPoint();});
+document.addEventListener('pointerdown',e=>{let svg=e.target.closest?.('svg.trend');if(e.pointerType==='touch'&&svg){let p=nearestChartPoint(svg,e.clientX,e.clientY);if(p)showChartPoint(p);else hideChartPoint();}else if(!svg)hideChartPoint();});
+document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-point]'))showChartPoint(e.target);});
+document.addEventListener('focusout',e=>{if(e.target===chartAnchor)hideChartPoint();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideChartPoint();});
+window.addEventListener('resize',hideChartPoint);window.addEventListener('scroll',hideChartPoint,true);
+function collateralDomain(values,scale){
+    const valid=values.map(num).filter(v=>v!==null&&v>=0),positive=valid.filter(v=>v>0);
+    const log=scale==='log';
+    const lo=log?10**Math.floor(Math.log10(Math.min(100,...positive))):0;
+    const hi=log?10**Math.max(Math.floor(Math.log10(lo))+1,Math.ceil(Math.log10(Math.max(100,...positive)))):Math.max(100,...valid);
+    const position=v=>log?(v>0?(Math.log10(v)-Math.log10(lo))/(Math.log10(hi)-Math.log10(lo)):null):v/hi;
+    return {lo,hi,position,log};
+}
+const collateralScaleControl=()=>selector('collateralScale',[['log','Logarithmic'],['linear','Linear']],collateralScale);
+function collateralBars(rows){
+    const d=collateralDomain(rows.map(r=>r.collateralization_pct),collateralScale),p=v=>Math.max(0,Math.min(100,100*d.position(v))),ref=p(100);
+    const label=d.log?'Logarithmic axis (equal distances represent equal ratios). Zero cannot be plotted on a log axis.':'Linear axis (equal distances represent equal percentage-point changes).';
+    const axis=`<div class="barrow oc-axis"><span>Scale</span><div class="oc-axis-track"><span>${esc(pct(d.lo))}</span><span>${esc(pct(d.hi))}</span></div><b></b></div>`;
+    return collateralScaleControl()+`<p class="sub">${esc(label)} Dashed marker = 100% collateralization. Red = below 100%.</p>`+axis+rows.map(r=>{const v=num(r.collateralization_pct),name=chain(r.chain)+' '+r.vault,valid=v!==null&&v>=0,plot=valid&&(!d.log||v>0),pos=plot?p(v):0;return `<div class="barrow"><span>${esc(name)}</span><div class="track oc-track" role="img" aria-label="${esc(name+' '+pct(valid?v:null)+(valid&&v===0&&d.log?' (not plottable on log scale)':''))}">${plot?`<div class="fill ${v<100?'negative':'accent'}" style="width:${pos}%"></div><span class="oc-dot${v<100?' oc-negative':''}" style="left:${pos}%" title="${esc(pct(v))}"></span>`:''}<span class="oc-reference" style="left:${ref}%" title="100% collateralization"></span></div><b>${esc(pct(valid?v:null))}</b></div>`;}).join('');
+}
+function compactChartAxis(value,format){
+    if(format!==fmt||Math.abs(value)<10000)return format(value);
+    const magnitude=Math.abs(value),unit=magnitude>=1e9?[1e9,'B']:magnitude>=1e6?[1e6,'M']:[1e3,'K'];
+    return (value/unit[0]).toLocaleString('en-US',{maximumFractionDigits:4})+unit[1];
+}
+function chart(title,rows,key,format=compact,scale=null,cadence=86400000){
+    const hourly=cadence===3600000, interval=hourly?'hourly':'daily', timeLabel=d=>new Date(d).toISOString().slice(0,hourly?16:10).replace('T',' ');
+    const all=rows.map(r=>({d:Date.parse(r.day),v:num(typeof key==='function'?key(r):r[key])})).filter(p=>Number.isFinite(p.d)&&p.v!==null).sort((a,b)=>a.d-b.d);
+    const points=all.filter(p=>scale==='log'?p.v>0:scale==='linear'?p.v>=0:true),omitted=all.length-points.length;
+    const scaleNote=scale==='log'?' Logarithmic y-axis; nonpositive values are not plotted.':scale==='linear'?' Linear y-axis.':'';
+    if(!points.length)return panel(title,(hourly?'Hourly':'Daily')+' observations, gaps are not zero.'+scaleNote, '<p class="empty chart-empty">'+(omitted?'No plottable observations for this scale.':'No '+interval+' observations yet.')+'</p>').replace('class="panel"','class="panel chart-card"');
+    const domain=scale?collateralDomain(points.map(p=>p.v),scale):null;
+    let t0=points[0].d,t1=points.at(-1).d,lo=domain?domain.lo:Math.min(...points.map(p=>p.v)),hi=domain?domain.hi:Math.max(...points.map(p=>p.v)),x=p=>12+(t1===t0?188:(p.d-t0)/(t1-t0)*376),y=p=>142-(domain?domain.position(p.v):hi===lo?.5:(p.v-lo)/(hi-lo))*110;
+    let lines=points.slice(1).map((p,i)=>p.d-points[i].d===cadence?`<line x1="${x(points[i])}" y1="${y(points[i])}" x2="${x(p)}" y2="${y(p)}"/>`:'').join('');
+    const ref=domain?`<line class="oc-chart-reference" x1="12" x2="388" y1="${y({v:100})}" y2="${y({v:100})}"/><text class="chart-text" x="388" y="${Math.max(30,y({v:100})-4)}" text-anchor="end">100%</text>`:'';
+    const latest=scale?all.at(-1).v:points.at(-1).v;
+    const sparse=points.length<=2&&!domain;
+    const gaps=Math.max(0,Math.round((t1-t0)/cadence)+1-new Set(points.map(p=>p.d)).size);
+    const change=points.length===2?points[1].v-points[0].v:null;
+    const changeNote=change!==null&&points[0].v!==0?` · ${change>=0?'+':''}${(change/Math.abs(points[0].v)*100).toFixed(3)}% between observations`:'';
+    return panel(title,(hourly?'Latest recorded observation per UTC hour; line breaks indicate missing hours.':'Latest recorded observation per UTC date; line breaks indicate missing days.')+scaleNote,`<div class="chart-summary"><b>${esc(format(latest))}</b><span>${points.length} ${interval} observation${points.length===1?'':'s'}${esc(changeNote)}${gaps?' · '+gaps+' missing '+(hourly?'hour':'day')+(gaps===1?'':'s'):''}${sparse?' · Auto-scaled axis':''}${scale?' · '+(scale==='log'?'Logarithmic':'Linear'):''}${omitted?' · '+omitted+' not plotted':''}</span></div><svg class="trend${sparse?' sparse-trend':''}" viewBox="0 0 400 190" role="img" aria-label="${esc(title+' '+interval+' observations'+scaleNote)}"><g class="chart-grid"><path d="M12 32H388M12 87H388M12 142H388"/></g>${ref}<g class="chart-line">${lines}</g><g class="chart-point">${points.map(p=>`<circle cx="${x(p)}" cy="${y(p)}" r="3" ${pointAttrs(p.d,format===compact?usd(p.v):format(p.v),'',hourly)}></circle>`).join('')}</g><g class="chart-text"><text x="12" y="19">${esc(compactChartAxis(hi,format))}</text><text x="12" y="157">${esc(compactChartAxis(lo,format))}</text><text x="12" y="180">${esc(timeLabel(t0))}</text>${t1!==t0?`<text x="388" y="180" text-anchor="end">${esc(timeLabel(t1))}</text>`:''}</g></svg>`).replace('class="panel"','class="panel chart-card"');
+}
+const holdingsCompositionKeys=['staking','legacy_staking','vault','cex','dex'];
+function holdingsCompositionSeries(history,key){
+    if(!key)return [];
+    return history.filter(r=>{
+        const o=r.observed, cats=arr(o?.categories), total=num(o?.gns);
+        if(o?.complete_identified!==true||o.coverage_key!==key||!Number.isFinite(Date.parse(r.day))||cats.length!==holdingsCompositionKeys.length||total===null||total<0)return false;
+        const values=holdingsCompositionKeys.map(k=>{const c=cats.find(x=>x.key===k);return c&&num(c.expected_count)!==null&&num(c.read_count)===num(c.expected_count)?num(c.gns):null;});
+        return values.every(v=>v!==null&&v>=0)&&Math.abs(values.reduce((a,b)=>a+b,0)-total)<=Math.max(1e-8,total*1e-12);
+    }).map(r=>({day:r.day,values:holdingsCompositionKeys.map(k=>num(r.observed.categories.find(c=>c.key===k).gns))})).sort((a,b)=>a.day.localeCompare(b.day));
+}
+function holdingsCompositionChart(history,key,names){
+    const rows=holdingsCompositionSeries(history,key), title='GNS in staking and exchanges by category', note='Actual token balances, not staking accounting balances. Only complete observations matching the current identified address set; gaps are not zero.';
+    if(!rows.length)return panel(title,note,'<p class="empty">No comparable category observations yet. Requires a fresh complete Monitor collection.</p>');
+    const colors=['#3978c6','#a18bd4','#208d83','#d89235','#c65d82'], dates=rows.map(r=>Date.parse(r.day)), first=dates[0],last=dates.at(-1), max=Math.max(1,...rows.map(r=>r.values.reduce((a,b)=>a+b,0))), step=350/Math.max(1,(last-first)/86400000+1), width=Math.min(24,step*.8);
+    const bars=rows.map((r,i)=>{let bottom=144;return r.values.map((v,j)=>{const h=112*v/max;bottom-=h;return v>0?`<rect x="${25+step*((dates[i]-first)/86400000+.5)-width/2}" y="${bottom}" width="${width}" height="${h}" fill="${colors[j]}" ${pointAttrs(dates[i],fmt(v)+' GNS',names[holdingsCompositionKeys[j]])}/>`:'';}).join('');}).join('');
+    return panel(title,note,`<div class="holdings-legend">${holdingsCompositionKeys.map((k,i)=>`<span><i style="background:${colors[i]}"></i>${esc(names[k])}</span>`).join('')}</div><svg class="trend" viewBox="0 0 400 180" role="img" aria-label="${esc(title)}"><g class="chart-grid"><path d="M25 32H375M25 88H375M25 144H375"/></g>${bars}<g class="chart-text"><text x="25" y="20">${esc(compactChartAxis(max,fmt))} GNS</text><text x="25" y="157">0</text><text x="25" y="174">${esc(rows[0].day)}</text>${rows.length>1?`<text x="375" y="174" text-anchor="end">${esc(rows.at(-1).day)}</text>`:''}</g></svg>`);
+}
+function historyCharts(){let h=a().daily_history||{},g=gains(),d=new Date(Date.parse(data.observed_at)-86400000).toISOString().slice(0,10),flows=arr(h.flows).length?h.flows:[{day:d,fees:g.fees_1d,revenue:g.revenue_1d,volume:g.volume_1d}],stocks=stockRows();return chartGroup(chart('Daily fees',flows,'fees'),chart('Daily revenue',flows,'revenue'),chart('P / revenue (daily annualized)',stocks,'p_revenue_1d',mul),chart('Daily volume (historical fallback)',flows,'volume'),chart('Daily volume (OpenChainBench)',flows,r=>r.ocb_volume?.Gains??(r.day===a().last_completed_day_volume?.day_utc?a().last_completed_day_volume.volume_usd:null)));}

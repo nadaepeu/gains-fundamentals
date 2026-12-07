@@ -1,0 +1,510 @@
+function officialReleases(n){const [from,to]=newsRange();return arr(n.official_releases).filter(r=>{const t=Date.parse(r.published_date);return Number.isFinite(t)&&t>=from&&t<to;}).sort((a,b)=>String(b.published_date).localeCompare(String(a.published_date)));}
+function pairStatusPanel(n){
+    const q=n.pair_status||{},rows=arr(q.rows),labels={available:'Listed',delisted:'Not listed / delisted',inactive:'Inactive / possible pause',unknown:'Unverified'},colors={available:'green',delisted:'red',inactive:'grey',unknown:'grey'},counts=q.counts||{},classes=[...new Set(rows.map(r=>r.asset_class).filter(Boolean))].sort(),query=pairSearch.trim().toLowerCase(),chosen=showAllPairs||query||pairStatusFilter!=='all'||pairAssetFilter!=='all',visible=chosen?rows.filter(r=>(pairStatusFilter==='all'||r.status===pairStatusFilter)&&(pairAssetFilter==='all'||r.asset_class===pairAssetFilter)&&(!query||[r.pair,r.index].some(v=>String(v??'').toLowerCase().includes(query)))):[];
+    return panel('Pair registry','Documented listing status, not live tradability. Inactive with leverage may indicate a pause; the reason is not verified.',kpis(...Object.keys(labels).map(k=>kpi(labels[k],rows.length?fmt(counts[k],0):'—')))+`<p class="sub">${q.refresh_ok===true?'Documentation refreshed':q.refresh_ok===false&&q.retrieved_at?'Cached · refresh failed':'Awaiting documented status'} · ${dt(q.retrieved_at)} · ${link(q.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Registry API')}</p>`+selector('pairStatusFilter',[['all','All statuses'],...Object.entries(labels)],pairStatusFilter)+selector('pairAssetFilter',[['all','All asset classes'],...classes.map(c=>[c,c])],pairAssetFilter)+`<form id="pairSearchForm" class="filters"><label for="pairSearch">Pair or index</label><input id="pairSearch" type="search" value="${esc(pairSearch)}" placeholder="BTC/USD"><button type="submit">Find</button><button type="button" id="showAllPairs">${showAllPairs?'Hide full list':'Show all pairs'}</button><button type="button" id="resetPairs">Clear</button></form>`+(chosen?`<p class="sub">${visible.length} of ${rows.length} entries</p>`+table(['Pair','Index','Asset class','Max leverage','Status','Registry match'],visible,r=>[esc(r.pair),fmt(r.index,0),esc(r.asset_class),r.max_leverage!=null?fmt(r.max_leverage,0)+'×':'—',statusChip(colors[r.status],labels[r.status]||'Unverified'),yes(r.registry_match)]):'<p class="sub">Select a status or asset class, search for a pair, or choose Show all pairs.</p>'));
+}
+function newsDate(t){let n=Date.parse(t);return Number.isFinite(n)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(n):'Date unavailable';}
+function newsTimeline(items){
+    if(!items.length)return '<p class="news-empty">No updates recorded for this period. Check source coverage below.</p>';
+    const groups=new Map();for(const r of items.sort((a,b)=>String(b.date).localeCompare(String(a.date)))){const day=String(r.date||'').slice(0,10);if(!groups.has(day))groups.set(day,[]);groups.get(day).push(r);}
+    return '<div class="news-timeline">'+[...groups].map(([day,rows])=>`<div class="news-day"><h3>${esc(newsDate(day))}</h3><div>${rows.map(r=>`<article class="news-item"><span class="news-kind">${esc(r.kind)}</span><h4>${esc(r.title||'Untitled update')}</h4>${r.detail?`<p>${esc(r.detail)}</p>`:''}${r.source?link(r.source,r.kind==='Product release'?'Read release':'Source'):''}</article>`).join('')}</div></div>`).join('')+'</div>';
+}
+// Vault-specific interpretation uses the known target address, not a selector alone.
+const vaultTimelockActions={
+    '0xc4c14169':{title:'Daily GNS mint limit',field:'mint_limit_pct',signature:'updateMaxGnsSupplyMintDailyP(uint256)',impact:'Changes the maximum GNS supply percentage the vault may mint per day under its backstop rules. It does not mint tokens by itself.'},
+    '0xce9e1b21':{title:'Loss-burn percentage',field:'losses_burn_pct',signature:'updateLossesBurnP(uint256)',impact:'Changes the percentage of eligible trader losses used by the vault burn mechanism. It does not burn tokens by itself.'}
+};
+function timelockVault(o){return arr(data.vaults).find(v=>v.chain===o.chain&&String(v.contract||'').split('/').at(-1).toLowerCase()===String(o.target||'').toLowerCase());}
+function timelockAction(o){
+    const v=timelockVault(o), spec=v&&vaultTimelockActions[o.selector];
+    if(spec)return {...spec,vault:v.vault,current:o.current_pct??v[spec.field],proposed:o.proposed_pct};
+    if(v&&['0x6ce7dcc9','0xe66a6e3b','0xb460af94','0xba087652'].includes(o.selector)){
+        const titles={'0x6ce7dcc9':'Vault depletion','0xe66a6e3b':'Send vault collateral','0xb460af94':'Withdraw vault collateral','0xba087652':'Redeem vault shares'},raw=num(o.requested_raw),dec=o.requested_unit==='shares'?num(v.share_decimals):num(v.asset_decimals),amount=raw!==null&&dec!==null&&Number.isInteger(dec)&&dec>=0&&dec<=36?raw/10**dec:null;
+        return {title:titles[o.selector],vault:v.vault,signature:o.action,flow:true,amount,unit:o.requested_unit==='shares'?v.vault+' shares':vaultCollateralUnit(v),raw:o.requested_raw,receiver:o.requested_receiver,owner:o.requested_owner,impact:'Scheduled call only; actual collateral movements require transaction evidence.'};
+    }
+    const action=String(o.action||'');return {title:({mint:'Mint tokens',burn:'Burn tokens',burnFrom:'Burn tokens from account',grantRole:'Grant contract role',revokeRole:'Revoke contract role',diamondCut:'Change Diamond implementation',upgrade:'Upgrade contract',upgradeAndCall:'Upgrade contract and call',updateDelay:'Change timelock delay',transferOwnership:'Transfer ownership',updateManager:'Change vault manager',updateAdmin:'Change vault administrator',updateWithdrawLockThresholdsP:'Change withdrawal lock thresholds',updateMaxSupplyIncreaseDailyP:'Change vault share supply limit',updateMaxDailyAccPnlDelta:'Change daily PnL limit',updateMaxAccOpenPnlDelta:'Change open PnL limit',updateOpenTradesPnlFeed:'Change PnL feed',updatePnlHandler:'Change PnL handler'}[action.split('(')[0]])||(action&&!/^unknown/i.test(action)?action.split('(')[0]:'Unidentified contract call'),vault:v?.vault||o.target_label,signature:action};
+}
+function timelockGroups(){return Object.entries(a().timelocks||{});}
+function timelockCalls(groups=timelockGroups()){return groups.flatMap(([c,v])=>arr(v.controllers).flatMap(r=>arr(r.operations).map(o=>({...o,chain:c,controller:r.address,controller_label:r.label}))));}
+function timelockBatches(ops){const groups=new Map();for(const o of ops){let key=[o.chain,o.controller,o.id].join('/');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(o);}return [...groups.values()].map(rows=>rows.sort((a,b)=>Number(a.index)-Number(b.index)));}
+const activeTimelock=o=>['waiting','ready','waiting for predecessor'].includes(o.status);
+function lockWhen(t){return num(t)===null?'Unavailable':dt(new Date(Number(t)*1000).toISOString());}
+function lockDelay(v){return num(v)===null?'Unavailable':Number(v)%86400===0?fmt(Number(v)/86400,0)+'d':fmt(Number(v)/3600,2)+'h';}
+function vaultTimelockPanel(){
+    const groups=timelockGroups(),ops=timelockCalls(groups),rows=filtered(data.vaults);
+    return panel('Vault governance & withdrawal locks','Governance delays and LP withdrawal epochs are different controls.',table(['Vault','Owner delay','Manager delay','Withdrawal epochs','Active governance calls'],rows,v=>{
+        const g=groups.find(([c])=>c===v.chain)?.[1]||{}, target=String(v.contract||'').split('/').at(-1).toLowerCase(),control=getter=>{const p=arr(g.ownership_probes).find(r=>String(r.target).toLowerCase()===target&&r.getter===getter);const c=arr(g.controllers).find(r=>String(r.address).toLowerCase()===String(p?.address||'').toLowerCase());return p?.address?addressLink(v.chain,p.address,c?lockDelay(c.minimum_delay_seconds):'Controller · delay unverified'):'Unavailable';};
+        const active=ops.filter(o=>o.chain===v.chain&&String(o.target).toLowerCase()===target&&activeTimelock(o));return [vaultLink(v),control('owner()'),control('manager()'),fmt(v.withdraw_epochs,0),active.length?active.map(o=>esc(timelockAction(o).title)+' · '+esc(lockWhen(o.ready_at))).join('<br>'):'None observed'];
+    })+'<p class="sub">No observed calls is not proof of an empty queue. Proxy upgrades and indirect controls may have separate delays. '+link('https://docs.gains.trade/liquidity-farming-pools/gtoken-vaults','Vault mechanics')+' · <a href="#timelocks">Timelocks</a></p>');
+}
+function timelockLifecyclePanel(){
+    const rows=timelockGroups().flatMap(([c,v])=>Array.isArray(v.retained_lifecycle)?v.retained_lifecycle.map(o=>({...o,chain:c,controller_label:arr(v.controllers).find(r=>r.address===o.controller)?.label})):arr(v.controllers).flatMap(r=>arr(r.lifecycle_history).map(o=>({...o,chain:c,controller:r.address,controller_label:r.label})))).sort((a,b)=>Number(b.observed_at??b.scheduled_at??0)-Number(a.observed_at??a.scheduled_at??0));
+    const grouped=new Map();for(const r of rows){let k=[r.chain,r.controller,r.id,r.transaction,r.status,r.observed_at].join('/');if(!grouped.has(k))grouped.set(k,[]);grouped.get(k).push(r);}
+    const groups=[...grouped.values()], terminal=groups.filter(g=>['executed','not queued'].includes(g[0].status));
+    const show=g=>{const r=g[0],x=g.map(timelockAction),labels=[...new Set(x.map(v=>v.vault).filter(Boolean))],titles=[...new Set(x.map(v=>v.title))];return [esc(lockWhen(r.observed_at)),esc(lockWhen(r.scheduled_at)),esc(chain(r.chain)),esc(labels.join(', ')||'Contract'),esc(titles.join(' / ')),esc(r.terminal_kind==='cancelled'?'Cancelled (event)':r.status==='not queued'?'No longer queued (reason unverified)':r.status),esc(lockWhen(r.terminal_at)),txLink(r.chain,r.transaction),r.terminal_transaction?txLink(r.chain,r.terminal_transaction):'—',`<details><summary>${g.length} calls</summary>${g.map(o=>addressLink(o.chain,o.target)+' <code>'+esc(o.calldata)+'</code>').join('<br>')}</details>`];};
+    const headers=['State observed UTC','Scheduled UTC','Chain','Targets','Action','State','Terminal event UTC','Schedule','Terminal transaction','Call data'];
+    return panel('Governance operation history','Retained state transitions and schedules, including formerly monitored controllers. Schedule-only records are not proof of a current queue. Historical records are last observations, not live permissions.',`<p class="sub">${groups.length} grouped observations shown · ${rows.length} exported call-state records across controllers. Older snapshots may contain only recent transitions.</p>`+(terminal.length?table(headers,terminal,show):'<p class="sub">No terminal state observations retained yet.</p>')+`<details class="holdings-detail" data-pref="news/timelock-history"><summary>All observed states (${groups.length})</summary>${table(headers,groups,show)}</details>`);
+}
+function ocExecutionEvidencePanel(){
+    const rows=arr(data.vaults), ops=timelockCalls().filter(activeTimelock);
+    const history=timelockGroups().flatMap(([c,g])=>arr(g.controllers).flatMap(r=>arr(r.vault_asset_history?.rows).map(o=>({...o,chain:c}))));
+    const events=new Map(), conflicts=new Set();
+    for(const o of history){
+        if(!o.terminal_transaction||!o.vault_execution_events||!timelockVault(o))continue;
+        for(const e of arr(o.vault_execution_events.events)){
+            if(!Number.isSafeInteger(e.log_index)||e.log_index<0)continue;
+            const key=[o.chain,o.terminal_transaction,e.log_index].join('/'), value={o,e};
+            if(events.has(key)&&JSON.stringify(events.get(key).e)!==JSON.stringify(e))conflicts.add(key);
+            else events.set(key,value);
+        }
+    }
+    const units=(raw,d)=>num(raw)!==null&&Number.isInteger(d)&&d>=0&&d<=36?fmt(Number(raw)/10**d,6):'—';
+    const queued=ops.filter(o=>timelockAction(o).flow);
+    const observed=[...events.entries()].filter(([k])=>!conflicts.has(k)).map(([,v])=>v);
+    return panel('Vault asset movements · OC evidence','Scheduled calls and vault-emitted execution events are distinct from confirmed treasury OC recovery.',
+        '<h4>Currently displayed asset schedules</h4>'+(queued.length?table(['Vault','Action','Requested amount','Recipient','Ready UTC','Schedule'],queued,o=>{const x=timelockAction(o);return [vaultLink(timelockVault(o)),esc(x.title),x.amount===null?'—':esc(fmt(x.amount,6)+' '+x.unit),x.receiver?addressLink(o.chain,x.receiver):'—',esc(lockWhen(o.ready_at)),txLink(o.chain,o.transaction)];}):'<p class="sub">No direct asset schedules displayed; queue coverage is incomplete.</p>')+
+        '<h4>Vault-emitted events in indexed execution receipts</h4>'+(observed.length?table(['Vault','Event','Collateral units','GNS units / LP shares','Recipient / sender','Execution'],observed,({o,e})=>{const v=timelockVault(o);return [vaultLink(v),esc(({depletion:'Depletion',asset_send:'Asset send',lp_withdrawal:'LP withdrawal'})[e.kind]||e.kind),esc(units(e.assets_raw,v.asset_decimals)),esc(e.kind==='depletion'?units(e.gns_raw,18):e.kind==='lp_withdrawal'?units(e.shares_raw,v.share_decimals):'—'),addressLink(o.chain,e.receiver||e.sender),txLink(o.chain,o.terminal_transaction)];}):'<p class="sub">No decoded event evidence available in retained execution receipts.</p>')+
+        (conflicts.size?'<p class="sub">Conflicting event records excluded: '+conflicts.size+'</p>':'')+
+        '<p class="sub">Unique chain / transaction / log entries. Depletion, trading payouts and LP withdrawals are not automatically OC recovery. '+link('https://gov.gains.trade/t/make-gains-great-again/226','OC funding proposal')+' · <a href="#treasury">Wallet receipts and reconciliation</a></p>');
+}
+function ocQueueCoveragePanel(){
+    const groups=timelockGroups(),ops=timelockCalls(groups),active=ops.filter(activeTimelock);
+    const rows=arr(data.vaults).map(v=>{
+        const g=groups.find(([c])=>c===v.chain)?.[1],target=String(v.contract||'').split('/').at(-1).toLowerCase();
+        const reported=arr(g?.vault_queue_coverage).find(r=>String(r.address).toLowerCase()===target);
+        const calls=active.filter(o=>o.chain===v.chain&&String(o.target||'').toLowerCase()===target).map(timelockAction);
+        return {v,g,reported,parameter:reported?.active_parameter_calls??calls.filter(x=>x.field).length,asset:reported?.active_asset_calls??calls.filter(x=>x.flow).length,other:reported?.other_active_calls??calls.filter(x=>!x.field&&!x.flow).length};
+    });
+    const known=rows.filter(r=>r.g&&arr(r.g.controllers).length), asset=known.reduce((n,r)=>n+r.asset,0),parameters=known.reduce((n,r)=>n+r.parameter,0);
+    const coverage=r=>!r.g||!arr(r.g.controllers).length?'No controller data':!r.reported?'Legacy snapshot · discovery unverified':r.reported.indexed_controller_history_complete?'Indexed direct controllers · indirect routes unverified':'Partial direct index';
+    return panel('Vault OC recovery watch','Queued direct calls are candidates for review, not proof of an OC withdrawal.',
+        `<div class="news-summary"><strong>${known.length?asset+' identified asset-related calls · '+parameters+' parameter calls':'Awaiting controller data'}</strong><span>${known.length} / ${rows.length} vaults with chain controller data</span></div>`+
+        `<p class="sub">${known.length?(asset?'Inspect the queued asset calls below; purpose and actual movement require execution evidence.':'No direct asset-related call identified in the displayed active queue. This does not establish that no OC withdrawal is scheduled.'):'No queue observation available.'} <a href="#treasury">Observed receipts &amp; OC reconciliation</a></p>`+
+        table(['Vault','Asset calls','Parameter calls','Other calls','Direct queue coverage'],rows,r=>[vaultLink(r.v),r.g&&arr(r.g.controllers).length?fmt(r.asset,0):'—',r.g&&arr(r.g.controllers).length?fmt(r.parameter,0):'—',r.g&&arr(r.g.controllers).length?fmt(r.other,0):'—',esc(coverage(r))+(r.reported?.unresolved_getters?.length?' · '+esc(r.reported.unresolved_getters.join(', '))+' unverified':'')])+
+        '<p class="sub">Getter-discovered indirect candidates may be indexed; custom and undiscovered controllers are not ruled out. LP withdrawal locks are separate from governance timelocks.</p>');
+}
+function controllerEvidencePanel(){
+    const rows=timelockGroups().flatMap(([c,g])=>arr(g.controllers).map(r=>({...r,chain:c})));
+    return panel('Controller interface & roles','Pinned compatibility probes and observed role membership; not proof of vault withdrawal authority.',rows.length?table(['Controller','Interface evidence','Role observations'],rows,r=>{const e=r.interface_evidence;return [esc(chain(r.chain))+' · '+esc(r.label)+' '+addressLink(r.chain,r.address),esc(e?.status||'Not collected'),e?`<details><summary>Role details</summary>${table(['Role','Members','Zero address member'],arr(e.roles),x=>[esc(x.role),arr(x.members).map(a=>addressLink(r.chain,a)).join(' · ')+(x.enumeration_complete?'':' · incomplete enumeration'),x.zero_address_has_role==null?'Unknown':x.zero_address_has_role?'Yes':'No'])}</details>`:'—'];}):'<p class="sub">No controller observations available.</p>');
+}
+function vaultAuthorityPanel(){
+    const groups=timelockGroups();
+    const rows=arr(data.vaults).map(v=>{const g=groups.find(([c])=>c===v.chain)?.[1],address=String(v.contract||'').split('/').at(-1).toLowerCase();return {v,g,graph:arr(g?.vault_authority_graphs).find(x=>String(x.address).toLowerCase()===address)};});
+    const available=rows.filter(r=>r.graph);
+    const describe=r=>{if(!r.graph)return 'Not collected';const nodes=arr(r.graph.nodes),controllers=nodes.filter(n=>n.oz_delay_seconds!=null),custom=nodes.filter(n=>Object.keys(n.custom_delay_hints||{}).length);return `${controllers.length} controller candidate(s) · ${custom.length} custom delay hint(s)${r.graph.truncated?' · traversal limit reached':''}`;};
+    return panel('Vault authority discovery','Observed getter relationships, not verified permissions. Custom delay hints do not establish a timelock or indexed queue.',
+        `<p class="sub">${available.length} / ${rows.length} vaults with authority observations. Unresolved or unsupported getters and undiscovered routes remain possible.</p>`+
+        (rows.length?table(['Vault','Discovery','Authority relationships & index status'],rows,r=>[vaultLink(r.v),esc(describe(r)),!r.graph?'—':`<details class="holdings-detail"><summary>${arr(r.graph.relationships).length} observed relationships</summary>${arr(r.graph.relationships).map(e=>`<p>${addressLink(r.v.chain,e.from)} → ${addressLink(r.v.chain,e.to)} · ${esc(e.getter)} · depth ${esc(e.depth)}</p>`).join('')}${table(['Authority','Delay evidence','Queue index'],arr(r.graph.nodes),n=>{const c=arr(r.g?.controllers).find(x=>String(x.address).toLowerCase()===String(n.address).toLowerCase());return [addressLink(r.v.chain,n.address),n.oz_delay_seconds!=null?esc(n.oz_delay_seconds)+' s · getMinDelay()':esc(Object.entries(n.custom_delay_hints||{}).map(([k,v])=>k+': '+v).join(', ')||'No delay getter resolved'),esc(c?(c.scan_error?'Index unavailable':c.full_history?'History indexed':'Partial index'):'Not indexed')];})}</details>`]):'<p class="sub">No vault data available.</p>'));
+}
+function vaultReceiptSummary(operations){
+    const groups=new Map();
+    for(const o of operations){
+        const v=timelockVault(o),e=o.receipt_asset_movements;
+        if(!v||!o.target)continue;
+        const key=[o.chain,o.target.toLowerCase()].join('/');
+        if(!groups.has(key))groups.set(key,{v,executed:new Set(),receipts:new Set(),transfers:new Map(),conflict:false,asset:null});
+        const g=groups.get(key),tx=o.terminal_transaction;
+        if(o.status!=='executed'||!tx)continue;
+        g.executed.add(tx);
+        if(!e||!e.asset||!Array.isArray(e.transfers))continue;
+        const asset=e.asset.toLowerCase();
+        if(g.asset&&g.asset!==asset){g.conflict=true;continue;}g.asset=asset;
+        let valid=true;const entries=[];
+        for(const t of e.transfers){
+            if(!Number.isSafeInteger(t.log_index)||t.log_index<0||!/^\d+$/.test(String(t.raw))||typeof t.receiver!=='string'){valid=false;break;}
+            const k=tx+'/'+t.log_index,raw=BigInt(t.raw),receiver=t.receiver.toLowerCase(),prior=g.transfers.get(k);
+            if(prior&&(prior.raw!==raw||prior.receiver!==receiver)){g.conflict=true;valid=false;break;}
+            entries.push([k,{raw,receiver}]);
+        }
+        if(valid){for(const [k,t] of entries)g.transfers.set(k,t);g.receipts.add(tx);}
+    }
+    return [...groups.values()];
+}
+// Incoming evidence is a separate coverage cohort: older snapshots only contain outflows.
+function vaultIncomingSummary(operations){
+    const groups=new Map();
+    for(const o of operations){
+        const v=timelockVault(o),e=o.receipt_asset_movements,tx=o.terminal_transaction;
+        if(!v||o.status!=='executed'||!tx)continue;
+        const key=o.chain+'/'+o.target.toLowerCase();
+        if(!groups.has(key))groups.set(key,{v,executed:new Set(),receipts:new Set(),logs:new Map(),conflict:false});
+        const g=groups.get(key);g.executed.add(tx);
+        if(!Array.isArray(e?.incoming_transfers)||!e.asset||!v.asset||addressKey(e.asset)!==addressKey(v.asset))continue;
+        const entries=new Map();let valid=true;
+        for(const t of e.incoming_transfers){
+            if(!Number.isSafeInteger(t.log_index)||t.log_index<0||typeof t.raw!=='string'||!/^\d+$/.test(t.raw)||!addressKey(t.sender)){valid=false;break;}
+            const k=tx+'/'+t.log_index,signature=t.raw+'/'+addressKey(t.sender);
+            if(entries.has(k)||(g.logs.has(k)&&g.logs.get(k)!==signature)){g.conflict=true;valid=false;break;}
+            entries.set(k,signature);
+        }
+        if(!valid)continue;
+        if([...entries.values()].reduce((n,t)=>n+BigInt(t.split('/')[0]),0n).toString()!==e.gross_in_raw){g.conflict=true;continue;}
+        if(g.receipts.has(tx)&&[...g.logs.keys()].filter(k=>k.startsWith(tx+'/')).length!==entries.size){g.conflict=true;continue;}
+        for(const [k,t] of entries)g.logs.set(k,t);g.receipts.add(tx);
+    }
+    return [...groups.values()];
+}
+function incomingReceiptTable(operations){
+    const rows=vaultIncomingSummary(operations);
+    if(!rows.length)return '';
+    return '<h4>Incoming collateral evidence by vault</h4>'+table(['Vault','Receipts with incoming evidence','Gross incoming collateral'],rows,g=>{
+        const raw=[...g.logs.values()].reduce((n,t)=>n+BigInt(t.split('/')[0]),0n);
+        return [vaultLink(g.v),fmt(g.receipts.size,0)+' / '+fmt(g.executed.size,0),g.conflict?'Conflicting evidence':g.receipts.size?esc(exactVaultAmount(raw,g.v.asset_decimals))+' '+esc(vaultCollateralUnit(g.v)):'Unavailable'];
+    })+'<p class="sub">Only indexed governance execution receipts; incoming transfers are not necessarily OC injections. Older receipts without incoming evidence are unavailable, not zero.</p>';
+}
+function receiptSummaryTable(operations){
+    const rows=vaultReceiptSummary(operations);
+    if(!rows.length)return '';
+    return '<h4>Outgoing collateral evidence by vault</h4>'+table(['Vault','Execution transactions','Receipts observed','Gross outgoing collateral'],rows,g=>{
+        const d=num(g.v.asset_decimals),raw=[...g.transfers.values()].reduce((n,t)=>n+t.raw,0n);
+        const amount=g.conflict||!g.receipts.size||d===null||!Number.isInteger(d)||d<0||d>36?'—':fmt(Number(raw)/10**d,6);
+        return [vaultLink(g.v),fmt(g.executed.size,0),fmt(g.receipts.size,0)+' / '+fmt(g.executed.size,0),esc(amount)+(g.conflict?' · conflicting evidence':'')];
+    })+'<p class="sub">Unique transaction log entries within each vault; no cross-collateral total. Observed gross outgoing collateral is not confirmed OC recovery. Missing receipts and omitted history may understate the observed amount.</p>';
+}
+function vaultEventAmounts(rows){
+    const groups=new Map(), seen=new Map(), conflicts=new Set();
+    for(const r of rows){
+        if(!r.address||!r.transaction||!Number.isSafeInteger(r.log_index)||r.log_index<0||!['asset_send','depletion','lp_withdrawal'].includes(r.kind))continue;
+        const key=[r.chain,r.address.toLowerCase(),r.transaction.toLowerCase(),r.log_index].join('/');
+        const signature=JSON.stringify([r.kind,r.assets_raw,r.recipient_classification]);
+        if(seen.has(key)&&seen.get(key).signature!==signature)conflicts.add(key);
+        else seen.set(key,{r,signature});
+    }
+    for(const [key,{r}] of seen){
+        const v=timelockVault({...r,target:r.address}), groupKey=[r.chain,r.address.toLowerCase(),r.kind].join('/');
+        if(!groups.has(groupKey))groups.set(groupKey,{r,v,total:0n,matched:0n,count:0,invalid:0,matchUnknown:0});
+        const g=groups.get(groupKey);
+        if(conflicts.has(key)||!/^\d+$/.test(String(r.assets_raw))||(typeof r.assets_raw==='number'&&!Number.isSafeInteger(r.assets_raw))){g.invalid++;continue;}
+        const raw=BigInt(r.assets_raw);g.total+=raw;g.count++;
+        if(['snapshot treasury match','reported operating wallet match'].includes(r.recipient_classification))g.matched+=raw;
+        else if(!['other recipient','not applicable'].includes(r.recipient_classification))g.matchUnknown++;
+    }
+    return [...groups.values()];
+}
+function exactVaultAmount(raw,decimals){
+    const d=num(decimals);if(d===null||!Number.isInteger(d)||d<0||d>36)return raw.toString()+' raw units';
+    const base=10n**BigInt(d), whole=(raw/base).toLocaleString('en-US'), fraction=(raw%base).toString().padStart(d,'0').replace(/0+$/,'');
+    return whole+(d&&fraction?'.'+fraction:'');
+}
+function vaultEventAmountSummary(rows){
+    const groups=vaultEventAmounts(rows);
+    if(!groups.length)return '';
+    return '<h4>Collateral movements by vault and event type</h4>'+table(['Vault','Event type','Valid events','Observed collateral','Wallet-matched collateral'],groups,g=>[g.v?vaultLink(g.v):esc(chain(g.r.chain)+' / '+g.r.vault),esc(g.r.kind.replaceAll('_',' ')),fmt(g.count,0)+(g.invalid?' · '+g.invalid+' excluded':''),g.count?esc(exactVaultAmount(g.total,g.v?.asset_decimals)):'—',g.count&&g.r.kind!=='depletion'?esc(exactVaultAmount(g.matched,g.v?.asset_decimals))+(g.matchUnknown?' · partial':''):'—'])+'<p class="sub">Selected exported events only. Amounts are collateral units, not USD; different vaults and event types are not summed together. Wallet matches use snapshot addresses and are not confirmed OC recovery.</p>';
+}
+function retainedVaultDaily(scans){
+    const rows=scans.flatMap(g=>arr(g.daily_aggregates?.rows).map(r=>({...r,chain:g.chain}))).filter(r=>vaultEventKind==='all'||r.kind===vaultEventKind).sort((a,b)=>String(b.day||'').localeCompare(String(a.day||'')));
+    if(!scans.some(g=>g.daily_aggregates))return '';
+    const amount=(r,key)=>{const v=timelockVault({...r,target:r.address});return /^\d+$/.test(String(r[key]))?esc(exactVaultAmount(BigInt(r[key]),v?.asset_decimals)):'—';};
+    return '<h4>Daily collateral movements (all retained indexed events)</h4><p class="sub">UTC days; unknown dates retained separately. Current wallet matches are not confirmed OC recovery.</p>'+table(['Day (UTC)','Vault','Event','Count','Collateral','Wallet matched'],rows,r=>[esc(r.day||'Undated'),esc(chain(r.chain)+' / '+r.vault),esc(r.kind.replaceAll('_',' ')),fmt(r.count,0),amount(r,'assets_raw'),amount(r,'wallet_matched_raw')]);
+}
+let vaultFlowPeriod='30';
+function vaultTransferDailyPanel(scans){
+    const all=scans.flatMap(g=>arr(g.daily_aggregates?.rows).map(r=>({...r,chain:g.chain})));
+    if(!scans.some(g=>g.daily_aggregates))return '';
+    const anchor=Date.parse(data.observed_at), cutoff=Number.isFinite(anchor)?new Date(anchor-(Number(vaultFlowPeriod)-1)*86400000).toISOString().slice(0,10):null;
+    const rows=all.filter(r=>vaultFlowPeriod==='all'||(cutoff&&r.day&&r.day>=cutoff&&r.day<=new Date(anchor).toISOString().slice(0,10)));
+    const groups=new Map();
+    for(const r of rows){
+        if(!['in_raw','out_raw','net_raw'].every(k=>typeof r[k]==='string'&&/^-?\d+$/.test(r[k])))continue;
+        const k=[r.chain,r.address,r.asset].join('/'),g=groups.get(k)||{...r,in_raw:0n,out_raw:0n,net_raw:0n};
+        for(const f of ['in_raw','out_raw','net_raw'])g[f]+=BigInt(r[f]); groups.set(k,g);
+    }
+    function amount(r,k){const v=timelockVault({...r,target:r.address}),raw=String(r[k]);if(!/^-?\d+$/.test(raw))return 'Unknown';const same=v&&addressKey(v.asset)===addressKey(r.asset),n=BigInt(raw);return (n<0n?'−':'')+exactVaultAmount(n<0n?-n:n,same?v.asset_decimals:null)+(same?' '+vaultCollateralUnit(v):'');}
+    const totals=[...groups.values()];
+    const charts=totals.map(r=>{const v=timelockVault({...r,target:r.address});const max=r.in_raw>r.out_raw?r.in_raw:r.out_raw;return '<h4>'+esc(chain(r.chain)+' / '+r.vault)+'</h4>'+[['Inflow','in_raw'],['Outflow','out_raw']].map(([label,k])=>'<div class="barrow"><span>'+label+'</span><div class="track" role="img" aria-label="'+esc(amount(r,k))+'"><div class="fill" style="width:'+(max>0n?Number(r[k]*10000n/max)/100:0)+'%"></div></div><b>'+esc(amount(r,k))+'</b></div>').join('');}).join('');
+    return '<h4>Collateral flows · retained index</h4>'+selector('vaultFlowPeriod',[['7','7 days'],['30','30 days'],['365','365 days'],['all','All retained']],vaultFlowPeriod)+'<p class="sub">UTC calendar dates relative to snapshot; current day may be partial. Undated rows appear only under All retained. Totals cover indexed ranges, not necessarily the entire selected period.</p>'+table(['Vault','Inflow','Outflow','Net'],totals,r=>[esc(chain(r.chain)+' / '+r.vault),esc(amount(r,'in_raw')),esc(amount(r,'out_raw')),esc(amount(r,'net_raw'))])+'<details><summary>Flow charts</summary>'+charts+'</details><details><summary>Daily flow history</summary>'+table(['Day UTC','Vault','Inflow','Outflow','Net'],rows.sort((a,b)=>String(b.day||'').localeCompare(String(a.day||''))),r=>[esc(r.day||'Undated'),esc(chain(r.chain)+' / '+r.vault),esc(amount(r,'in_raw')),esc(amount(r,'out_raw')),esc(amount(r,'net_raw'))])+'</details>';
+}
+function vaultBalanceEvidence(scans){
+    const present=scans.filter(g=>g.balance_reconciliation&&Array.isArray(g.balance_reconciliation.rows));
+    if(!present.length)return '';
+    const rows=present.flatMap(g=>g.balance_reconciliation.rows.map(r=>({...r,chain:g.chain})));
+    const labels={reconciled:'Reconciled',balance_mismatch:'Balance mismatch',coverage_gap:'Coverage gap',coverage_unavailable:'Coverage unavailable',anchor_unavailable:'Block anchor unavailable',historical_read_unavailable:'Historical read unavailable'};
+    const amount=(r,k)=>{const v=timelockVault({...r,target:r.address}),same=v&&addressKey(v.asset)===addressKey(r.asset);if(typeof r[k]!=='string'||! /^-?\d+$/.test(r[k]))return 'Unknown';const n=BigInt(r[k]);return esc((n<0n?'−':'')+exactVaultAmount(n<0n?-n:n,same?v.asset_decimals:null))+(same&&num(v.asset_decimals)!==null?' '+esc(vaultCollateralUnit(v)):'');};
+    return '<details><summary>Recent balance reconciliation · '+rows.filter(r=>r.status==='reconciled').length+' / '+rows.length+' vaults reconciled</summary><p class="sub">Bounded recent indexed ranges compared with underlying token balances at both endpoints. Not a PnL or OC calculation.</p>'+table(['Vault','Indexed blocks','Transfer net','Balance change','Difference','Status'],rows,r=>[esc(chain(r.chain)+' / '+r.vault),r.from_block!=null?fmt(r.from_block,0)+' – '+fmt(r.to_block,0):'Unknown',amount(r,'net_raw'),amount(r,'balance_change_raw'),amount(r,'difference_raw'),esc(labels[r.status]||r.status||'Unknown')])+'</details>';
+}
+function vaultIndexStatus(r){
+    const q=r.range_integrity;
+    const repair=r.gap_repair, suffix=repair?' · Gap repair: '+repair.status+' ('+fmt(repair.blocks,0)+' blocks)':'';
+    if(q)return 'Stored index error · '+fmt(q.gaps,0)+' gaps · '+fmt(q.overlaps,0)+' overlaps · '+fmt(q.invalid_ranges,0)+' invalid ranges'+suffix;
+    return (r.status||(r.complete?'Rolling scan complete':'Rolling scan gap'))+suffix;
+}
+function vaultTokenTransfersPanel(){
+    const scans=timelockGroups().filter(([c,g])=>(selectedChain==='all'||c===selectedChain)&&g.vault_token_transfers).map(([c,g])=>({chain:c,...g.vault_token_transfers}));
+    if(!scans.length)return '';
+    const rows=scans.flatMap(g=>arr(g.rows).map(r=>({...r,chain:g.chain}))).sort((a,b)=>a.chain.localeCompare(b.chain)||b.block-a.block||b.log_index-a.log_index);
+    const coverage=scans.flatMap(g=>arr(g.coverage).map(r=>({...r,chain:g.chain})));
+    return panel('Vault collateral transfers','Underlying token transfers indexed independently of vault events. Do not add these amounts to vault-event totals.',
+      '<p class="sub">'+esc(scans.map(g=>chain(g.chain)+': '+arr(g.rows).length+' displayed, '+(g.omitted??0)+' omitted').join(' · '))+'</p>'+vaultTransferDailyPanel(scans)+vaultBalanceEvidence(scans)+table(['Vault','Block','Direction','Collateral','Counterparty','Vault event evidence','Transaction'],rows,r=>{
+        const v=timelockVault({...r,target:r.address}), same=v&&addressKey(v.asset)===addressKey(r.asset), amount=/^\d+$/.test(String(r.assets_raw))&&typeof r.assets_raw==='string'?exactVaultAmount(BigInt(r.assets_raw),same?v.asset_decimals:null):'Unknown';
+        return [v?vaultLink(v):esc(chain(r.chain)+' / '+r.vault),fmt(r.block,0),esc(({in:'Inflow',out:'Outflow',self:'Self-transfer'})[r.direction]||'Unknown'),esc(amount)+(same?' '+esc(vaultCollateralUnit(v)):' '+addressLink(r.chain,r.asset)),addressLink(r.chain,r.direction==='in'?r.sender:r.receiver),esc(r.matched_event_kind?r.matched_event_kind.replaceAll('_',' ')+' · '+r.vault_event_match:r.vault_event_match||'Not checked'),txLink(r.chain,r.transaction)];
+      })+'<details><summary>Index coverage</summary>'+table(['Vault','First indexed block','Last indexed block','Status','Backfill'],coverage,r=>[esc(chain(r.chain)+' / '+r.vault),fmt(r.from_block,0),fmt(r.to_block,0),esc(vaultIndexStatus(r)),esc(r.backfill_status||'Not reported')])+'<p class="sub">Historical backfill is bounded; older snapshots may contain forward-only data. An amount/recipient match is evidence, not proof of OC recovery.</p></details>');
+}
+
+function recentVaultEventsPanel(){
+    const scans=timelockGroups().filter(([c,g])=>(selectedChain==='all'||c===selectedChain)&&(g.persistent_vault_events||g.recent_vault_events)).map(([c,g])=>({chain:c,persistent:!!g.persistent_vault_events,...(g.persistent_vault_events||g.recent_vault_events)}));
+    if(!scans.length)return '';
+    const all=scans.flatMap(g=>arr(g.rows).map(r=>({...r,chain:g.chain}))), rows=all.filter(r=>vaultEventKind==='all'||r.kind===vaultEventKind);
+    const coverage=scans.flatMap(g=>arr(g.coverage).map(r=>({...r,chain:g.chain,persistent:g.persistent})));
+    const kinds=[['asset_send','Asset sends'],['depletion','Depletion'],['lp_withdrawal','LP withdrawals']];
+    return panel('Independent vault event history','Exported events only; recipient matches use snapshot addresses, not historical ownership or confirmed OC recovery.',
+      table(['Vault','Deployment block (configured)','First indexed block','Last indexed block','Forward index','Backfill'],coverage,r=>[esc(chain(r.chain)+' / '+r.vault),fmt(r.deployment_block,0),fmt(r.from_block,0),fmt(r.to_block,0),esc(vaultIndexStatus(r)),esc(r.backfill_status||'Not reported')])+ '<p class="sub">'+esc(scans.map(g=>chain(g.chain)+': '+arr(g.rows).length+' exported, '+(g.omitted??0)+' omitted').join(' · '))+'</p>'+bars(kinds.map(([k,l])=>[l,all.filter(r=>r.kind===k).length]),n=>fmt(n,0))+selector('vaultEventKind',[['all','All events'],...kinds],vaultEventKind)+retainedVaultDaily(scans)+vaultEventAmountSummary(rows)+table(['Vault','Block','Event','Collateral','Recipient','Recipient match','Known timelock match','Transaction'],rows,r=>{const v=timelockVault({...r,target:r.address}),d=num(v?.asset_decimals),n=num(r.assets_raw);return [v?vaultLink(v):esc(chain(r.chain)+' / '+r.vault),fmt(r.block,0),esc(r.event||r.kind||'Unknown'),/^\d+$/.test(String(r.assets_raw))&&(typeof r.assets_raw!=='number'||Number.isSafeInteger(r.assets_raw))?esc(exactVaultAmount(BigInt(r.assets_raw),d)):'—',(r.receiver?addressLink(r.chain,r.receiver):'—'),esc(r.recipient_classification||'Not collected'),r.known_timelock_execution?'Matched':'Not matched',txLink(r.chain,r.transaction)];}));
+}
+
+function assetOperationEvidenceLabel(status){return ({lp_operation:'LP operation',depletion_operation:'Depletion operation',scheduled_send:'Scheduled collateral send',unverified_send:'Unverified send',receipt_unavailable:'Receipt unavailable',send_parameters_unavailable:'Parameters unavailable',matched_send_candidate:'Matched send · OC purpose unverified',ambiguous_send:'Ambiguous send evidence',send_not_matched:'Send not matched',unknown_operation:'Unknown operation'})[status]||'Not collected';}
+function ocAssetHistoryPanel(){
+    const controllers=timelockGroups().flatMap(([c,g])=>arr(g.controllers).map(r=>({...r,chain:c})));
+    const dedicated=controllers.filter(r=>r.vault_asset_history&&Array.isArray(r.vault_asset_history.rows));
+    const rows=new Map();
+    for(const r of controllers){
+        const source=r.vault_asset_history?.rows??[...arr(r.lifecycle_history),...arr(r.operations)];
+        for(const item of source){
+            const o={...item,chain:r.chain,controller:r.address};if(!timelockAction(o).flow)continue;
+            const key=[r.chain,r.address,o.transaction,o.log_index].join('/'),prior=rows.get(key);
+            if(!prior||(o.observed_block??r.block??0)>=(prior.observed_block??r.block??0))rows.set(key,o);
+        }
+    }
+    const allRows=[...rows.values()].sort((a,b)=>(b.terminal_at??b.observed_at??b.scheduled_at??0)-(a.terminal_at??a.observed_at??a.scheduled_at??0));
+    const end=Date.parse(data.observed_at)/1000;
+    const ordered=allRows.filter(o=>{if(ocHistoryPeriod==='all')return true;const t=num(o.terminal_at??o.scheduled_at);return t!==null&&t<=end&&t>=end-Number(ocHistoryPeriod)*86400;});
+    const omitted=dedicated.reduce((n,r)=>n+Number(r.vault_asset_history.omitted||0),0);
+    const amount=(raw,dec)=>{const n=num(raw),d=num(dec);return n!==null&&d!==null&&Number.isInteger(d)&&d>=0&&d<=36?fmt(n/10**d,6):'—';};
+    const state=o=>o.terminal_kind==='cancelled'?'Cancelled (event)':o.status==='executed'?(o.terminal_transaction?'Executed (event)':'Executed (state only)'):o.status==='not queued'?'No longer queued · unverified':o.status==='waiting'?'Waiting for delay':o.status==='ready'?'Ready for execution':o.status==='waiting for predecessor'?'Waiting for predecessor':o.status||'Unknown';
+    const evidence=o=>{const e=o.receipt_asset_movements,v=timelockVault(o);if(!e)return '—';return esc(amount(e.gross_out_raw,v?.asset_decimals))+' collateral'+(arr(e.transfers).length?`<details><summary>${arr(e.transfers).length} outgoing transfer(s)</summary>${arr(e.transfers).map(t=>`<p>${esc(amount(t.raw,v?.asset_decimals))} · ${addressLink(o.chain,t.receiver)}</p>`).join('')}</details>`:'');};
+    return panel('Vault asset operation history','Direct asset-related schedules and observed execution evidence. Matched sends require matching requested amount, recipient, vault event and token transfer. OC purpose remains unverified. Gross transfers may repeat across batch calls.',
+        selector('ocHistoryPeriod',[['all','All retained'],['7','Last 7 days'],['30','Last 30 days'],['365','Last 365 days']],ocHistoryPeriod)+'<p class="sub">Period uses terminal event date, otherwise schedule date, relative to snapshot time. Undated rows appear only in All retained.</p>'+
+        `<div class="news-summary"><strong>${ordered.length} of ${allRows.length} retained asset call rows</strong><span>${dedicated.length} / ${controllers.length} controllers with dedicated history${omitted?' · '+omitted+' omitted rows':''}</span></div>`+
+        receiptSummaryTable(ordered)+incomingReceiptTable(ordered)+
+        (ordered.length?table(['Vault','Action','State','Requested amount','Scheduled UTC','Terminal UTC','Gross outgoing collateral in tx','OC evidence','Schedule','Execution / cancellation'],ordered.slice(0,250),o=>{const x=timelockAction(o);return [esc(chain(o.chain)+' / '+x.vault),esc(x.title),esc(state(o)),x.amount===null?'—':esc(fmt(x.amount,6)+' '+x.unit),esc(lockWhen(o.scheduled_at)),esc(lockWhen(o.terminal_at)),evidence(o),esc(assetOperationEvidenceLabel(o.asset_operation_evidence)),txLink(o.chain,o.transaction),txLink(o.chain,o.terminal_transaction)];}):'<p class="sub">No direct asset schedules in this selection. Incomplete controller discovery and indexing prevent a conclusion that no OC recovery has occurred.</p>')+
+        (ordered.length>250?'<p class="sub">Latest 250 rows shown; additional rows remain in the metrics JSON.</p>':'')+
+        '<p class="sub">Missing execution receipt evidence is unknown. Historical states are last observed, not necessarily current. <a href="#treasury">Compare observed wallet receipts and OC reconciliation</a>.</p>');
+}
+// An absent call is not a zero value or a missing current reading.
+function scheduledParameterCell(row,field){
+    const changes=row.fields[field];
+    if(changes?.length)return changes.join(' / ');
+    const raw=timelockVault(row.x.o)?.[field];
+    const current=(typeof raw==='number'||(typeof raw==='string'&&raw.trim()!==''))?num(raw):null;
+    return `<span class="sub" title="No change scheduled in this operation">${current===null?'Unknown':esc(fmt(current,8)+'% · Unchanged')}</span>`;
+}
+function timelockNewsPanel(){
+    const groups=timelockGroups(),controllers=groups.flatMap(([c,v])=>arr(v.controllers)),active=timelockCalls(groups).filter(activeTimelock);
+    const complete=controllers.length>0&&groups.length===4&&controllers.every(r=>r.full_history&&!r.scan_error&&r.unavailable_operation_count===0&&r.omitted_active_call_rows===0&&r.scan_to!=null&&r.scan_to===r.head&&!r.omitted_active_call_rows);
+    const status=o=>({'waiting':'Scheduled','ready':'Ready to execute','waiting for predecessor':'Awaiting prerequisite'}[o.status]||'Unknown');
+    const knownOc=new Set(['0xdd87f898864a867be3e795d9f7665cd7194227e5cfebb51ef1e850ced74dd682','0x8f7ef87f60f9e1cd1416268711b6b8242782ba6a5e072fb37bbf0ace8f6cb519']);
+    const isOc=rows=>knownOc.has(rows[0].transaction)&&rows.every(o=>timelockAction(o).field);
+    const change=x=>{const c=num(x.current),p=num(x.proposed);return esc((c===null?'Unknown':fmt(c,8)+'%')+' → '+(p===null?'Unknown':fmt(p,8)+'%'));};
+    const amount=x=>x.amount===null?(x.raw!=null?'Raw amount '+esc(x.raw)+' (units unverified)':'Amount unavailable'):esc(fmt(x.amount,6)+' '+x.unit);
+    const batch=(rows,grouped=false)=>{
+        const first=rows[0],items=rows.map(o=>({o,...timelockAction(o)})),kinds=[...new Set(items.map(x=>x.title))];
+        const parameterOnly=items.every(x=>x.field),flows=items.filter(x=>x.flow),singleFlow=flows.length===1;
+        const vaultRows=new Map();
+        if(parameterOnly)for(const x of items){const key=String(x.o.target).toLowerCase();if(!vaultRows.has(key))vaultRows.set(key,{x,fields:{}});const fields=vaultRows.get(key).fields;(fields[x.field]??=[]).push(change(x));}
+        const parameterTable=()=>table(['Vault','Mint limit','Loss-burn'],[...vaultRows.values()],r=>[addressLink(r.x.o.chain,r.x.o.target,r.x.vault||'Contract'),scheduledParameterCell(r,'mint_limit_pct'),scheduledParameterCell(r,'losses_burn_pct')]);
+        const heading=grouped?'':`<h3>${esc(singleFlow&&flows[0].title==='Send vault collateral'?'Scheduled vault collateral transfer':kinds.join(' / '))}</h3>`;
+        const scheduled=[...new Set(rows.map(o=>lockWhen(o.scheduled_at)))].join(' / '),states=[...new Set(rows.map(status))].join(' / '),ready=[...new Set(rows.map(o=>lockWhen(o.ready_at??o.previous_ready_at)))].join(' / ');
+        const header=`<div class="gov-operation-header"><div><strong>${esc(chain(first.chain))}${singleFlow?' · '+esc(flows[0].vault):''}</strong><div class="sub">Scheduled ${esc(scheduled)}</div><div class="sub">Executable from ${esc(ready)}</div></div><span class="gov-status">${esc(states)}</span></div>`;
+        const body=parameterOnly?parameterTable():singleFlow?`<div class="gov-amount">${amount(flows[0])}</div>${flows[0].receiver?`<p>Recipient: ${addressLink(first.chain,flows[0].receiver)}</p>`:''}${flows[0].owner?`<p>Share owner: ${addressLink(first.chain,flows[0].owner)}</p>`:''}<p class="sub">${esc(items.map(x=>x.title).join(' → '))}</p>`:table(['Vault / target','Action','Amount / change'],items,x=>[addressLink(x.o.chain,x.o.target,x.vault||'Contract'),esc(x.title),x.flow?amount(x):x.field?change(x):'—']);
+        const details=`<details class="holdings-detail" data-pref="news/timelock/${esc(first.chain)}/${esc(first.controller)}/${esc(first.id)}"><summary>Operation details</summary><p>Controller: ${addressLink(first.chain,first.controller,first.controller_label||'Controller')}</p><p>Operation ID: ${esc(first.id)}</p>${items.map(x=>`<p>${esc(x.signature||x.o.selector)} · ${addressLink(x.o.chain,x.o.target)} · ${esc(x.impact||'Scheduled call')}${x.receiver?' · '+addressLink(x.o.chain,x.receiver,'Receiver'):''}${x.owner?' · '+addressLink(x.o.chain,x.owner,'Share owner'):''}</p>`).join('')}</details>`;
+        return `<article class="gov-operation">${heading}${header}${body}<div class="gov-operation-footer">${txLink(first.chain,first.transaction)}${details}</div></article>`;
+    };
+    const count=controllers.reduce((n,r)=>n+Number(r.active_operation_count||0),0),batches=timelockBatches(active).sort((a,b)=>(num(a[0].ready_at)??Infinity)-(num(b[0].ready_at)??Infinity));
+    const related=batches.filter(isOc),other=batches.filter(r=>!isOc(r));
+    const oc=related.length?`<section class="gov-plan"><h3>Reported OC recovery plan</h3>${related.map(r=>batch(r,true)).join('')}<p class="sub">These parameter changes do not withdraw collateral. Unchanged values are from the latest vault snapshot; Unknown means the current value is unavailable.</p></section>`:'';
+    const networks=new Set(active.map(o=>o.chain)).size;
+    return panel('Active governance operations','',`<div class="news-summary"><strong>${controllers.length?count+' known active operations · '+networks+' displayed network'+(networks===1?'':'s'):'Awaiting timelock collection'}</strong><span>${complete?'Indexed history complete for discovered controllers':'Partial coverage'}</span></div>`+(batches.length?oc+other.map(r=>batch(r)).join(''):'<p class="news-empty">No active calls found in the retained index. Incomplete coverage cannot establish an empty queue.</p>')+`<p class="sub"><a href="#history">Governance history</a> · <a href="#sources">Monitoring coverage</a> · <a href="#treasury">OC reconciliation</a></p>`);
+}
+function governanceCoveragePanel(){
+    const rows=arr(a().governance_coverage?.chains);
+    const labels={not_collected:'Not collected',no_controllers:'No indexed controllers',partial:'Partial index',indexed_known:'Known indexes complete'};
+    const count=x=>Number.isSafeInteger(x)&&x>=0?fmt(x,0):'—';
+    return panel('Governance coverage','Known controllers only; complete indexes do not establish complete authority discovery.',rows.length?table(['Chain','Index status','Complete / known','Active operations','Discovery gaps'],rows,r=>[esc(chain(r.chain)),esc(labels[r.status]||'Unknown'),r.status==='not_collected'?'—':count(r.complete_indexes)+' / '+count(r.controllers),count(r.active_operations),r.status==='not_collected'?'—':esc(count(r.unresolved_getters)+' unresolved getters · '+count(r.truncated_graphs)+' truncated graphs')+(arr(r.unindexed_candidates).length?'<details><summary>'+arr(r.unindexed_candidates).length+' unindexed candidates</summary>'+arr(r.unindexed_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')+(arr(r.custom_delay_candidates).length?'<details><summary>'+arr(r.custom_delay_candidates).length+' custom delay hints</summary>'+arr(r.custom_delay_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')]):'<p class="sub">Coverage summary not collected in this publication.</p>');
+}
+function timelocks(){return head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+timelockNewsPanel()+governanceCoveragePanel()+ocQueueCoveragePanel()+timelockLifecyclePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();}
+function news(){
+    const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n),items=[...releases.map(r=>({date:r.published_date,kind:'Product release',title:r.title,source:r.source||url})),...pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source}))];
+    const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Changelog'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
+    const coverage=`<details class="holdings-detail" data-pref="news/coverage"><summary>Sources &amp; coverage</summary><p class="sub">Changelog: ${n.docs_refresh_ok===true?'refreshed':'not confirmed current'} · Pair registry: ${n.pairs_refresh_ok===true?'refreshed':'not confirmed current'} · Listed statuses: ${n.pair_status?.refresh_ok===true?'refreshed':'not confirmed current'}. Pair changes are first observations, not necessarily effective dates.</p><p>${link(n.changelog_source||url,'Official changelog')} · ${link(n.pair_status?.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Pair registry API')}</p></details>`;
+    return head('Changelog','Product updates and market changes.')+tabs+marketHealthPanel(['news'])+(newsView==='pairs'?pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(items.filter(r=>r.kind!=='Product release'))+coverage):panel('Product & market updates','Completed UTC days by default. Choose Today to include current-day updates. Releases and pair changes are listed once.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.length} releases · ${pairEvents.length} observed pair changes</strong><span>As of ${esc(newsDate(data.observed_at))}</span></div>`+newsTimeline(items)+coverage));
+}
+
+function sourceAgeState(stamp, now=Date.now()){
+    const age=now-Date.parse(stamp);
+    return !Number.isFinite(age)?'Unknown':age< -300000?'Clock mismatch':age>=10800000?'Stale':age>=5400000?'Delayed':'Fresh';
+}
+function sourceHealthWarning(){
+    const rows=[...arr(a().source_health),...arr(a().market_source_health)];
+    if(!rows.length)return '';
+    const issues=rows.filter(r=>r&&(r.coverage==='missing'||r.coverage==='partial'||['Stale','Delayed','Clock mismatch','Provider stale'].includes(r.group?marketHealthState(r):sourceAgeState(r.observed_at))||(!r.group&&(r.coverage==='unknown'||sourceAgeState(r.observed_at)==='Unknown'))));
+    return issues.length?`<div class="callout">${issues.length} source health checks need attention. <a href="#sources">Review source coverage and freshness</a>.</div>`:'';
+}
+function sourceHealthPanel(){
+    const published=a().source_health;
+    if(!Array.isArray(published)||!published.length)return panel('Source health','',callout('Source-level coverage diagnostics are not available in this publication.'));
+    const rows=published.filter(r=>r&&typeof r==='object');
+    return panel('Source health','Freshness and coverage are independent. Fresh observations can still be incomplete.',table(['Dataset','Observation (UTC)','Freshness','Coverage','Details'],rows,r=>[esc(r.dataset+(r.chain?' · '+chain(r.chain):'')),esc(dt(r.observed_at)),esc(sourceAgeState(r.observed_at)),esc(({available:'Available',partial:'Partial',missing:'Missing',unknown:'Unknown'})[r.coverage]||'Unknown'),esc(r.detail)]));
+}
+function dataFreshnessPanel(){
+    const records=[['Metrics observation',data.observed_at,'metrics.json',local?'Local file':'Published metrics'],['Collection completed',data.completed_at,'metrics.json','Collector timestamp'],['Latest interval audit',governanceReport?.after_utc,governanceOrigin==='published'?'governance_audit.json':null,governanceOrigin==='local'?'Local audit':governanceMessage||'Published audit'],['Latest retained wallet scan',dailyLatestInterval,'governance_daily.json',dailyGovernanceMessage||'Latest retained interval, not full coverage']];
+    return panel('Data freshness','Observation times are independent of GitHub deployment time.',table(['Dataset','UTC observation','Age','Source / status'],records,r=>{const age=(Date.now()-Date.parse(r[1]))/60000;return [esc(r[0]),esc(dt(r[1])),Number.isFinite(age)&&age>=0?esc(fmt(age,0)+' min'):'—',esc(r[3])+(r[2]&&!(local&&r[2]==='metrics.json')?` · <a href="${r[2]}" target="_blank" rel="noopener noreferrer">JSON ↗</a>`:'')];}));
+}
+function nativeVolumeCoverage(){
+    const data=a().granular_volume||{}, rows=arr(data.chains),ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326,apechain:33139};
+    const labels={stats_changed:'Rolling statistics changed during collection',unsupported_schema:'Explicit USD notional / event ID schema unsupported',request_failed:'History request failed',reconciled:'Reconciled',empty_reconciled:'Empty history; zero reported records',trade_count_mismatch:'Record count differs from stats',volume_mismatch:'Calculated volume differs from stats'};
+    return panel('Native volume reconciliation','Official aggregate stats are independent of raw-history reconciliation. Unavailable data is not zero.',table(['Chain','72h history status','Observed fields','Sources'],Object.keys(ids),c=>{const r=rows.find(x=>x.chain===c);return [esc(chain(c)),esc(labels[r?.status]||r?.status||'Not collected'),esc(arr(r?.observed_fields).join(', ')||'—')+(r?.diagnostics?`<details><summary>Parser diagnostics · ${esc(r.attempts??'—')} attempt(s)</summary><p>Records: ${esc(r.diagnostics.record_count)} · Invalid: ${esc(r.diagnostics.invalid_records)}</p>${r.diagnostics.window_comparison?`<p>Provider records: ${fmt(r.diagnostics.window_comparison.provider_count,0)} · Count difference: ${fmt(r.diagnostics.window_comparison.count_difference,0)} · Explicit USD fields: ${fmt(r.diagnostics.window_comparison.explicit_notional_rows,0)} / ${fmt(r.diagnostics.window_comparison.returned_rows,0)} · Stable stats: ${yes(r.diagnostics.window_comparison.stable_stats)}</p>${r.diagnostics.window_comparison.explicit_notional_difference!=null?`<p>Diagnostic explicit USD sum: ${esc(r.diagnostics.window_comparison.explicit_notional_sum)} · Difference from provider: ${esc(r.diagnostics.window_comparison.explicit_notional_difference)} (not reconciled volume)</p>`:''}`:''}<p>Actions: ${esc(JSON.stringify(r.diagnostics.action_counts||{}))}</p><p>Missing fields: ${esc(JSON.stringify(r.diagnostics.missing_fields||{}))}</p><p>Field types: ${esc(JSON.stringify(r.diagnostics.field_types||{}))}</p>${r.diagnostics.candidate_identity_rows!=null?`<p>Candidate transaction/address/trade identities: ${fmt(r.diagnostics.candidate_identity_rows,0)} rows · ${fmt(r.diagnostics.repeated_candidate_identity_rows,0)} repetitions (not confirmed duplicates).</p>`:''}${r.diagnostics.numeric_field_signs?table(['Numeric field','Positive','Negative','Zero','Missing','Invalid'],Object.entries(r.diagnostics.numeric_field_signs),([k,v])=>[esc(k),...['positive','negative','zero','missing','invalid'].map(n=>fmt(v[n]??0,0))]):''}${arr(r.diagnostics.pair_row_counts).length?'<details><summary>Raw record counts by pair index (not volume)</summary>'+table(['Pair index','Returned rows'],r.diagnostics.pair_row_counts,x=>[fmt(x.pair_index,0),fmt(x.rows,0)])+'<p class="sub">Unknown pair rows: '+esc(r.diagnostics.unknown_pair_rows??'—')+' · Omitted pair groups: '+esc(r.diagnostics.pair_row_groups_omitted??'—')+'</p></details>':''}</details>`:''),['24h','48h','72h'].map(w=>link('https://backend-global.gains.trade/api/trading-history/'+w+'/stats?chainId='+ids[c],w+' stats')).join(' · ')+' · '+link('https://backend-global.gains.trade/api/trading-history/72h?chainId='+ids[c],'Raw history')];})+'<p class="sub">Subgraph: '+esc(data.graph?.status||'not collected')+'</p>');
+}
+let sourceView='collection';
+function sectionTabs(name,value,options){return `<div class="market-tabs dashboard-tabs" role="group" aria-label="Page section">${options.map(([k,label])=>`<button type="button" data-${name}="${esc(k)}" aria-pressed="${value===k}">${esc(label)}</button>`).join('')}</div>`;}
+function stockBackfillPanel(){
+    const b=a().stock_backfill;
+    if(!b)return panel('Historical archive recovery','', '<p class="empty">Recovery status not collected.</p>');
+    const days=(v)=>arr(v).length?esc(arr(v).join(', ')):'—';
+    return panel('Historical archive recovery','Missing daily stock dates recovered from retained snapshots; individual metrics may still be unavailable.',table(['Retained recovered dates','Candidate dates this run','Attempted dates','Recovered dates','Failed dates'],[b],r=>[fmt(r.retained_recovered_days,0),fmt(r.candidate_days,0),fmt(r.attempted_days,0),days(r.recovered_days),days(r.failed_days)]));
+}
+function historicalStockCoverage(){
+    const rows=arr(a().data_quality?.stock_coverage);
+    const names={market_cap:'Market cap',protocol_assets_usd:'Protocol assets',gns_price_usd:'GNS price',p_revenue_1d:'P / revenue (daily)',effective_supply:'Effective GNS supply',effective_plus_identified_legacy_gns:'Effective GNS + legacy equivalent'};
+    const cell=(r,period)=>{const w=arr(r.windows).find(x=>x.period===period);if(!w||!Number.isInteger(w.observed_days)||!Number.isInteger(w.expected_days)||w.expected_days<=0||w.observed_days<0||w.observed_days>w.expected_days)return '—';const count=fmt(w.observed_days,0)+' / '+fmt(w.expected_days,0),missing=arr(w.missing_days);return esc(count)+(missing.length?`<details><summary>${missing.length} missing</summary>${esc(missing.join(', '))}</details>`:'');};
+    return panel('Historical stock coverage','Latest observation per UTC date, including today. Missing dates are not interpolated. Valuation observations require the current supply basis.',rows.length?table(['Metric','Retained dates','First day','Last day','7D','30D','365D'],rows,r=>[esc(names[r.metric]||r.metric),fmt(r.observed_days,0),esc(r.first_day||'—'),esc(r.last_day||'—'),cell(r,'7d'),cell(r,'30d'),cell(r,'365d')])+'<p class="muted">Period counts require Monitor v0.6.27 or later. A dash means not collected.</p>':'<p class="empty">Stock coverage not collected in this publication.</p>');
+}
+function sources(){const heading=head('Sources & coverage','Audit trail for each pinned blockchain snapshot, data provenance and limitations.')+sectionTabs('source-view',sourceView,[['collection','Collection'],['wallets','Wallets & contracts'],['governance','Governance'],['markets','Markets'],['methods','Methodology']]);if(sourceView==='wallets')return heading+aliasDirectory()+aliasHistoryPanel();if(sourceView==='governance')return heading+timelockPanel()+ocQueueCoveragePanel()+vaultAuthorityPanel()+controllerEvidencePanel();if(sourceView==='markets')return heading+nativeVolumeCoverage();return heading+(sourceView==='methods'?'':sourceHealthPanel()+marketHealthPanel(['financial','benchmark','matrix','news'])+dataFreshnessPanel()+panel('Collection status','Chain block numbers, contract links and claim simulations',table(['Chain','Block','UTC','Read errors','Claim simulation','Diamond','GNS'],arr(data.chains),r=>[esc(chain(r.chain)),fmt(r.block,0),esc(dt(r.utc)),fmt(r.error_count,0),yes(r.claim_simulation_succeeded),link(r.diamond),link(r.token)]))+panel('Pinned block hashes','Exact block identifiers',table(['Chain','Hash','Pricing source'],arr(data.chains),r=>[esc(chain(r.chain)),esc(r.block_hash),link(r.price_source,'Price marks')]))+panel('Historical flow coverage','Completed UTC days; source-reported window availability is separate from locally retained daily history.',table(['Period','Metric','Daily observations','First day','Last day','Source window available','Missing UTC dates'],arr(a().data_quality?.flow_coverage),r=>[esc(r.period),esc(r.metric),fmt(r.observed_days,0)+' / '+fmt(r.expected_days,0),esc(r.first_day),esc(r.last_day),yes(r.current_source_value_available),arr(r.missing_days).length?`<details><summary>${arr(r.missing_days).length} missing</summary>${esc(arr(r.missing_days).join(', '))}</details>`:'—']))+historicalStockCoverage()+stockBackfillPanel())+(sourceView==='methods'?panel('Methodology and qualifications','Preserved from the collector',arr(data.notes).map(t=>`<p>${esc(t)}</p>`).join(''))+panel('Data sources','Primary contract data and Gains APIs are preferred. DefiLlama historical fee and revenue data and competitor valuations are fallbacks. External price marks and exchange discovery are retained where needed.',`<div class="linklist">${link('https://backend-global.gains.trade/api/total-supply','Gains supply API')}${link('https://backend-global.gains.trade/api/trading-history/24h/stats?chainId=42161','Gains volume API')}${arr(data.financials).map(r=>link(r.source,r.name)).join('')}${link('https://defillama.com/protocol/gains-network','Historical fee and revenue fallback')}${arr(data.benchmarks).map(r=>link(r.source,r.id)).join('')}</div>`):'');}
+function labelMetricControls(root){
+    for(const button of root.querySelectorAll('button.info')){
+        const label=button.closest('.label')||button.closest('.panelhead')?.querySelector('h2');
+        const name=label?.matches('.label')?[...label.childNodes].filter(n=>n!==button).map(n=>n.textContent).join('').trim():label?.textContent?.trim();
+        if(name)button.setAttribute('aria-label','Explanation: '+name);
+    }
+}
+function labelTableRegions(root){
+    for(const wrap of root.querySelectorAll('.tablewrap')){
+        const heading=wrap.closest('.panel')?.querySelector('.panelhead h2')?.textContent||'Data';
+        wrap.setAttribute('role','region');wrap.setAttribute('aria-label',heading+' table');
+        if(wrap.scrollWidth>wrap.clientWidth)wrap.tabIndex=0;
+    }
+}
+function copyAddressButton(address){
+    const b=document.createElement('button');b.type='button';b.className='copy-wallet-address';b.dataset.address=address;b.title='Copy address';b.setAttribute('aria-label','Copy address '+address);b.textContent='⧉';return b;
+}
+function addAddressCopyButtons(root){
+    for(const el of root.querySelectorAll('a[href], [data-wallet-address]')){
+        let address=addressKey(el.dataset.walletAddress);
+        if(!address && el.tagName==='A'){try{const u=new URL(el.href);address=u.pathname.match(/\/(?:address|token|profile)\/(0x[0-9a-f]{40})(?:$|\/)/i)?.[1];}catch{}}
+        if(address && !el.nextElementSibling?.matches('.copy-wallet-address'))el.after(copyAddressButton(address));
+    }
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT), nodes=[];let n;
+    while(n=walker.nextNode())if(!n.parentElement?.closest('a,button,svg,script,style,select,textarea,pre') && /\b0x[0-9a-f]{40}\b/i.test(n.nodeValue))nodes.push(n);
+    for(const node of nodes){const frag=document.createDocumentFragment();let last=0;for(const match of node.nodeValue.matchAll(/\b0x[0-9a-f]{40}\b/gi)){frag.append(node.nodeValue.slice(last,match.index),match[0],copyAddressButton(match[0]));last=match.index+match[0].length;}frag.append(node.nodeValue.slice(last));node.replaceWith(frag);}
+}
+function cleanRendered(root){
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    let node;while(node=walker.nextNode())if(node.nodeValue.includes(';')||/\bggns\b/i.test(node.nodeValue))node.nodeValue=cleanText(node.nodeValue);
+    for(const el of root.querySelectorAll('[data-info],[title],[aria-label]'))for(const attr of ['data-info','title','aria-label'])if(el.hasAttribute(attr)&&(el.getAttribute(attr).includes(';')||/\bggns\b/i.test(el.getAttribute(attr))))el.setAttribute(attr,cleanText(el.getAttribute(attr)));
+}
+function detailsButton(entries){return `<button type="button" class="contract-details" data-details="${esc(entries.map(([label,html])=>`<div class="detail-entry"><span>${esc(label)}</span>${html}</div>`).join(''))}">Details</button>`;}
+function compactContracts(root){const isExplorer=a=>{try{let u=new URL(a.href);return Object.values(explorers).some(e=>new URL(e).host===u.host)&&/\/(address|token)\/0x[0-9a-f]{40}(?:$|[/?#])/i.test(u.pathname);}catch{return false;}};for(let table of root.querySelectorAll('table')){if(table.closest('.burn-address-list')||table.closest('.panel')?.querySelector('#governanceOpen,.wallet-directory,.daily-wallet-ledger'))continue;for(let row of table.tBodies[0]?.rows||[]){let entries=[];for(let cell of row.cells){if(/^(?:Registry|Source|Evidence)$/i.test(table.tHead?.rows[0]?.cells[cell.cellIndex]?.textContent.trim()||'')||cell.querySelector('.contract-details'))continue;for(let a of [...cell.querySelectorAll('a')].filter(isExplorer)){let label=a.textContent.replace(/\s*↗$/,'').trim(),addr=new URL(a.href).pathname.match(/0x[0-9a-f]{40}/i)?.[0];if(!addr)continue;entries.push([label,link(a.href,addr)]);let generic=/^(Contract|Address|Token|Wallet|Pool|Migration|Owner|Implementation|Diamond|Treasury|0x[0-9a-f]{40})$/i.test(label);a.replaceWith(document.createTextNode(generic?'':label));}}if(entries.length){let cell=row.cells[0];if(cell){cell.insertAdjacentHTML('beforeend',' '+detailsButton(entries));}}}let headers=[...table.tHead?.rows[0]?.cells||[]];for(let i=headers.length-1;i>0;i--){if(!/^(Address|Contract|Token|Wallet|Pool|Migration|Owner|Implementation|Diamond|Treasury|Configured treasury|Burn address)$/i.test(headers[i].textContent.trim()))continue;let cells=[...table.tBodies[0]?.rows||[]].map(r=>r.cells[i]).filter(Boolean);if(cells.length&&cells.every(c=>!c.textContent.trim()||c.textContent.trim()==='—')&&cells.some(c=>!c.textContent.trim())){for(let c of cells)c.remove();headers[i].remove();}}}}
+function showContractDetails(button){let dialog=$('contractDialog');$('contractDialogContent').innerHTML=button.dataset.details;for(let a of $('contractDialogContent').querySelectorAll('a')){let m=new URL(a.href).pathname.match(/\/(?:address|token)\/(0x[0-9a-f]{40})(?:$|\/)/i);if(m)a.textContent=m[1]+' ↗';}cleanRendered($('contractDialogContent'));addAddressCopyButtons($('contractDialogContent'));hideMetric();dialog.showModal();}
+const withdrawalText=r=>r.withdrawal_policy?.withdrawal||({staking:'Regular stake: no fixed lock per FAQ. Applicable cooldown may apply. Vested: claim as schedule permits.',legacy_staking:'Legacy contract rules, timing unverified',vault:'Epoch-based withdrawal request and redemption window'}[r.category]||'—');
+const stakingDoc='https://docs.gains.trade/developer/technical-reference/contracts/core/gnsstaking';
+function exchangeFlowsPanel(d, selected='all'){
+    const history=arr(d.exchange_flow_history).filter(r=>selected==='all'||r.chain===selected).slice().reverse(), latest=arr(d.exchange_flows).filter(r=>selected==='all'||r.chain===selected).map(r=>history.find(h=>h.chain===r.chain&&h.from_block===r.from_block&&h.to_block===r.to_block&&h.status==='conflicting_observations')||r);
+    const archive=d.exchange_flow_archive||{};
+    const archiveNote=Number.isInteger(archive.retained_observations)?`<p class="muted">${esc(String(archive.retained_observations))} retained observations · Up to ${esc(String(archive.export_limit))} recent windows shown. Windows are not cumulative.</p>`:'';
+    const archiveRange=Number.isFinite(archive.first_observed_epoch)&&Number.isFinite(archive.last_observed_epoch)&&archive.first_observed_epoch<=archive.last_observed_epoch?`<p class="muted">Retained observations: ${esc(dt(archive.first_observed_epoch*1000))} – ${esc(dt(archive.last_observed_epoch*1000))} UTC. Gaps may exist within this range.</p>`:'';
+    const coverage=arr(archive.chain_coverage).filter(r=>selected==='all'||r.chain===selected);
+    const coverageTable=coverage.length?table(['Network','First observation (UTC)','Latest observation (UTC)','Distinct windows','Conflicting windows'],coverage,r=>[esc(chain(r.chain)),esc(Number.isFinite(r.first_observed_epoch)?dt(r.first_observed_epoch*1000):'Unknown'),esc(Number.isFinite(r.last_observed_epoch)?dt(r.last_observed_epoch*1000):'Unknown'),fmt(r.distinct_windows,0),fmt(r.conflicting_windows,0)]):'';
+    const cells=r=>[esc(chain(r.chain)),esc(dt(r.from_utc))+' – '+esc(dt(r.to_utc)),fmt(r.status==='reconciled'?r.inflow_gns:null,4),fmt(r.status==='reconciled'?r.outflow_gns:null,4),fmt(r.status==='reconciled'?r.net_gns:null,4),esc(({reconciled:'Reconciled',scope_changed:'Address coverage changed',window_unavailable:'Window unavailable',balance_mismatch:'Balance mismatch',block_changed:'Blockchain changed during collection',rpc_or_log_unavailable:'Log read unavailable',conflicting_observations:'Conflicting observations'})[r.status]||'Not collected')];
+    const columns=['Chain','Observation window (UTC)','Inflow GNS','Outflow GNS','Net GNS','Status'];
+    const periods=arr(archive.periods).filter(r=>selected==='all'||r.chain===selected);
+    const stopLabels={ambiguous_endpoint:'Overlapping endpoint windows',missing_predecessor:'Earlier observations missing',ambiguous_predecessor:'Multiple preceding windows',scope_changed:'Address coverage changed',unreconciled_window:'Unreconciled window',invalid_boundary:'Invalid block or time boundary',window_exceeds_period:'Window exceeds requested period',overlapping_window:'Overlapping windows',invalid_amounts:'Invalid amounts'};
+    const periodTable=periods.length?table(['Chain','Target','As of (UTC)','Observed hours','Inflow GNS','Outflow GNS','Net GNS','Coverage'],periods,r=>[esc(chain(r.chain)),({24:'24h',168:'7d',720:'30d'})[r.target_hours]||'Unknown',esc(dt(r.to_utc)),fmt(num(r.covered_seconds)===null?null:r.covered_seconds/3600,2),fmt(['complete','partial'].includes(r.status)?r.inflow_gns:null,4),fmt(['complete','partial'].includes(r.status)?r.outflow_gns:null,4),fmt(['complete','partial'].includes(r.status)?r.net_gns:null,4),esc((r.status==='complete'?'Complete':r.status==='partial'?'Partial interval':'Unavailable')+(r.status!=='complete'&&stopLabels[r.stop_reason]?' · '+stopLabels[r.stop_reason]:'')+(r.stale===true||Number.isFinite(Date.parse(r.to_utc))&&Date.now()-Date.parse(r.to_utc)>7200000?' · Stale endpoint':''))]):'';
+
+    return panel('Identified CEX transfer activity','Transfers across the tracked CEX address boundary on each chain. Internal transfers are excluded; totals require balance reconciliation. Not total exchange deposits or withdrawals.',(periodTable?'<h3>Recent contiguous flows</h3>'+periodTable+'<p class="muted">Partial intervals cover only the observed hours shown. Stale endpoints describe historical activity, not the current period. Chain periods are not combined.</p>':'')+(latest.length?'<h3>Latest observed window</h3>'+table(columns,latest,cells):'<p class="empty">No comparable CEX transfer window yet.</p>'))+(history.length||coverage.length?`<details class="holdings-detail" data-pref="distribution/cex-flow-history"><summary>Transfer window history (${history.length})</summary>${selected==='all'?archiveNote+archiveRange:''}${coverageTable}${history.length?table(columns,history,cells):''}</details>`:'');
+}
+function vaultPriceDetails(rows){
+    return `<details class="holdings-detail" data-pref="vaults/price-provenance"><summary>USD price sources &amp; timestamps</summary>${table(['Vault','USD mark','Price timestamp','Source'],rows,r=>[vaultLink(r),usd(r.price),esc(r.price_timestamp?dt(typeof r.price_timestamp==='number'?r.price_timestamp*1000:r.price_timestamp):'Unknown'),r.price_source?link(r.price_source,'Price source'):'Unavailable'])}</details>`;
+}
+function distribution(){
+    const d=a().gns_distribution||{}, rows=arr(d.rows), totals=arr(d.totals), core=totals.filter(t=>t.scope==='four_chains'), t=c=>core.find(r=>r.category===c)||{}, names={staking:'Staked GNS',legacy_staking:'GNS in legacy staking',vault:'GNS backing gGNS',cex:'Identified CEX wallets',dex:'Identified DEX pool balances'}, four=num(audit().four_chain_effective_supply),price=num(audit().valuation?.price_usd), p=v=>num(v)!==null&&four!==null&&four>0?Number(v)/four*100:null, val=v=>num(v)!==null&&price!==null?Number(v)*price:null;
+    const cov=r=>r.expected_count?`${r.read_count}/${r.expected_count} reads`:'No configured addresses';
+    const status=r=>({stake_read:'Stake verified on-chain',balance_read:'Balance verified on-chain',stale_or_missing_block:'Stale or missing block',staking_token_unverified:'Staking token unverified',stake_counter_unavailable_or_unbacked:'Stake counter unavailable or exceeds custody',token_decimals_unavailable:'GNS token decimals read failed',token_balance_unavailable:'GNS balance read failed',pool_membership_unverified:'Pool membership unverified',vault_token_unverified:'Vault asset unverified',category_conflict:'Conflicting address categories',unavailable:'Legacy snapshot: detailed reason not recorded'}[r.status]||r.status||'Not collected');
+    const rowsFor=c=>rows.filter(r=>r.category===c&&(selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(r.chain):r.chain===selectedChain)).sort((a,b)=>(num(b.balance_gns)??-1)-(num(a.balance_gns)??-1));
+    const baseRow=r=>[esc(chain(r.chain))+' · '+esc(r.name)+(r.pair?' / '+esc(r.pair):''),fmt(r.balance_gns,4),usd(val(r.balance_gns)),esc(status(r)),detailsButton([[r.name,addressLink(r.chain,r.address,r.address)],[ 'Attribution',link(r.source,'Source')]])];
+    let h=arr(d.history), days=({ '1d':1,'7d':7,'30d':30,'365d':365 })[distributionPeriod], today=String(data.observed_at).slice(0,10), end=Date.parse(today), cutoff=days?end-days*86400000:-Infinity;
+    const grouped=kind=>{let map=new Map();for(let r of rowsFor(kind)){let label=r.venue||r.name;let g=map.get(label)||{name:label,count:0,reads:0,gns:0};g.count++;if(num(r.balance_gns)!==null){g.gns+=Number(r.balance_gns);g.reads++}map.set(label,g)}return [...map.values()].sort((a,b)=>b.gns-a.gns)};
+    const groupTable=kind=>table(['Venue','Known GNS','USD mark','Addresses read'],grouped(kind),r=>[esc(r.name),fmt(r.reads?r.gns:null,2),usd(val(r.reads?r.gns:null)),esc(r.reads+'/'+r.count)]);
+    const chainDex=()=>{let cs=[...new Set([...arr(data.chains).map(r=>r.chain),...arr(d.discovery).map(r=>r.chain),...rows.map(r=>r.chain)])];return table(['Chain','Identified GNS','USD mark','Pools read','Discovery'],cs.filter(c=>selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(c):selectedChain===c),c=>{let rs=rowsFor('dex').filter(r=>r.chain===c),good=rs.filter(r=>num(r.balance_gns)!==null),amount=good.length?sum(...good.map(r=>r.balance_gns)):null;return [esc(chain(c)),fmt(amount,4),usd(val(amount)),esc(good.length+'/'+rs.length),esc(arr(d.discovery).find(r=>r.chain===c)?.status||'Not collected')];});};
+    const amountFor=(c,field)=>{let rs=rowsFor(c).filter(r=>num(r[field])!==null);return rs.length?sum(...rs.map(r=>r[field])):null};
+    const stakeSummary=()=>kpis(kpi('Staked GNS',fmt(amountFor('staking','staked_gns'),4),'Recorded by staking contracts'),kpi('GNS held in contracts',fmt(amountFor('staking','balance_gns'),4),'Actual token balances'));
+    const held=d.identified_holdings||{}, heldNames={staking:'Official staking contracts',legacy_staking:'Legacy staking contracts',vault:'gGNS collateral vault',cex:'Identified CEX wallets',dex:'Identified DEX pools'};
+    const holdingMetric=c=>c==='identified_holdings'?held:t(c);
+    const comparable=c=>{let key=holdingMetric(c).coverage_key;return key?h.filter(x=>x.totals?.[c]?.coverage_key===key&&Date.parse(x.day)>=cutoff&&Date.parse(x.day)<=end&&Date.parse(x.observed_at)<=Date.parse(data.observed_at)&&num(x.totals?.[c]?.gns)!==null).sort((a,b)=>a.day.localeCompare(b.day)):[];};
+    const heldStatus=held.complete_identified?'All identified addresses read':num(held.gns)!==null?`${held.read_count??'?'} / ${held.expected_count??'?'} addresses read · incomplete`:'Not collected';
+    const missingRows=rows.filter(r=>['arbitrum','base','polygon','megaeth'].includes(r.chain)&&(num(r.balance_gns)===null||['category_conflict','stale_or_missing_block'].includes(r.status)||arr(d.discovery).some(g=>g.chain===r.chain&&g.fresh===false)));
+    const missingByChain=Object.entries(missingRows.reduce((out,r)=>(out[r.chain]=(out[r.chain]||0)+1,out),{}));
+    const collectedAt=d.observed_at||data.observed_at, age=Date.now()-Date.parse(collectedAt);
+    const custodyProvenance=`<p class="sub">Holdings snapshot: ${esc(collectedAt||'Unknown')} · Collector: ${esc(d.collector_version||'Unverified (legacy snapshot)')}${Number.isFinite(age)&&age>7200000?' · Stale (over 2 hours)':''}. Publication builder: ${esc(data.collector_version||'Unknown')}.</p>`;
+    const coverageNotice=missingByChain.length?`<p class="sub">Unread addresses: ${missingByChain.map(([c,n])=>esc(chain(c))+' '+n).join(' · ')}. Missing balances are excluded, not treated as zero.</p>`:'';
+    const observedHistory=h.filter(r=>Date.parse(r.day)>=cutoff&&Date.parse(r.day)<=end&&Date.parse(r.observed_at)<=Date.parse(data.observed_at)).map(r=>({...r,observed:r.identified_observation|| (r.totals?.identified_holdings?{gns:r.totals.identified_holdings.gns,complete_identified:true}:null)}));
+    if(num(held.gns)!==null&&Number.isFinite(end)){
+        const live={day:today,observed_at:data.observed_at,observed:held};
+        const i=observedHistory.findIndex(r=>r.day===today);if(i<0)observedHistory.push(live);else observedHistory[i]=live;
+    }
+    const totalHoldingsGraph=chart('Total GNS in staking and exchanges — complete observations',observedHistory,r=>r.observed?.complete_identified===true?r.observed.gns:null,fmt)+panel('Observed holdings (including partial coverage)','Individual daily observations; coverage may change. Not a comparable balance trend. Missing addresses are not zero.',table(['UTC day','Observed GNS','Addresses read','Coverage'],observedHistory.filter(r=>r.observed).slice().sort((a,b)=>b.day.localeCompare(a.day)),r=>[esc(r.day),fmt(r.observed.gns,2),r.observed.expected_count==null?'Not recorded':esc(r.observed.read_count+'/'+r.observed.expected_count),r.observed.complete_identified?'Complete identified':'Partial']));
+    const holdingsPanel=panel('Total GNS in staking and exchanges','Actual GNS balances at distinct addresses on the four core chains. CEX wallets may not be smart contracts. Includes underlying GNS in gGNS vaults, not gGNS shares. No trader stake, treasury LP claim or bridge balance is added twice. This is identified coverage, not all market holdings.',
+        kpis(kpi('Total GNS in staking and exchanges',fmt(held.gns,2),heldStatus,'Four core chains. Identified address coverage only.'),kpi('Share of effective supply',pct(p(held.gns)),'Four-chain effective supply'),kpi('Value of identified holdings',usd(val(held.gns)),num(held.expected_count)!==null?`${fmt(held.read_count,0)} / ${fmt(held.expected_count,0)} addresses read`:'Not collected'))+
+        table(['Category','GNS held','Share of supply','USD value','Addresses read'],arr(held.categories),r=>[esc(heldNames[r.key]),fmt(r.gns,2),pct(p(r.gns)),usd(val(r.gns)),esc(r.read_count+'/'+r.expected_count)])+
+        `<details class="holdings-detail"><summary>Chain breakdown</summary>${table(['Chain','GNS held','Share of supply','Addresses read'],arr(held.chains),r=>[esc(chain(r.key)),fmt(r.gns,2),pct(p(r.gns)),esc(r.read_count+'/'+r.expected_count)])}</details>`+ (missingRows.length?`<details class="holdings-detail"><summary>Unread addresses and reasons (${missingRows.length})</summary>${table(['Chain / address','Category','Reason'],missingRows,r=>[esc(chain(r.chain))+' · '+addressLink(r.chain,r.address,r.name||r.address),esc(heldNames[r.category]||r.category),esc(arr(d.discovery).some(g=>g.chain===r.chain&&g.fresh===false)?'Stale or missing block':status(r))])}</details>`:'')+custodyProvenance+coverageNotice+totalHoldingsGraph+holdingsCompositionChart(observedHistory,held.coverage_key,heldNames));
+    const traders=arr(d.trader_staking).filter(r=>selectedChain==='all'||r.chain===selectedChain), measured=traders.filter(r=>num(r.gns)!==null), traderTotal=measured.length?sum(...measured.map(r=>r.gns)):null, reads=traders.reduce((n,r)=>n+(num(r.wallets_read)||0),0), cohort=traders.reduce((n,r)=>n+(num(r.cohort_wallets)||0),0), allRead=traders.length===(selectedChain==='all'?4:1)&&traders.every(r=>r.status==='complete_cohort');
+    const split=measured.length>0&&measured.every(r=>num(r.regular_gns)!==null&&num(r.vested_gns)!==null&&Math.abs(Number(r.regular_gns)+Number(r.vested_gns)-Number(r.gns))<0.00001);
+    const regularTotal=split?sum(...measured.map(r=>r.regular_gns)):null, vestedTotal=split?sum(...measured.map(r=>r.vested_gns)):null;
+    const knownStake=amountFor('staking','staked_gns'), traderShare=knownStake>0&&traderTotal!==null&&traderTotal<=knownStake?100*traderTotal/knownStake:null;
+    const traderStatus=r=>({complete_cohort:'All returned trader wallets read',partial_cohort:'Partial wallet coverage',backend_unavailable:'Open trades feed unavailable',stake_read_unavailable:'Stake reads unavailable',staking_unverified:'Staking not verified',exceeds_contract_stake:'Reconciliation failed',disabled:'Collection disabled'}[r.status]||'Not collected');
+    const traderPanel=panel('GNS staked by traders','Uses the Gains open-trades API to identify wallets with open market positions, then reads totalGnsStaked at the pinned block. The total includes vested GNS. The ordinary stake getter is checked separately, and the difference is vested stake. The split is only shown when it reconciles for all measured wallets. Bounded coverage is not extrapolated and staking purpose is not inferred.',
+        kpis(kpi('Observed trader GNS stake',fmt(traderTotal,2),num(traderTotal)===null?'Not measured':allRead?'Complete returned open-position cohort':'Partial open-position cohort'),kpi('Trader wallets checked',traders.some(r=>num(r.cohort_wallets)!==null)?`${fmt(reads,0)} / ${fmt(cohort,0)}`:'—','Wallet-chain observations, not unique people'),kpi('Ordinary trader stake',fmt(regularTotal,2),'Non-vested GNS within measured wallets'),kpi('Vested trader stake',fmt(vestedTotal,2),'Vested GNS within measured wallets'),kpi('Share of observed official stake',pct(traderShare),'Observed trader subset, not a population estimate'))+
+        `<p class="sub">Trading discount cooldown: 24h. Trader stake is a subset of the official staking balance. gGNS discount deposits are not independently measured. ${link('https://gains.trade/portfolio/gns-discounts','Discount rules')}</p>`+
+        table(['Chain','Observed staked GNS','Ordinary GNS','Vested GNS','Wallets checked','Wallets with stake','Coverage','Details'],traders,r=>[esc(chain(r.chain)),fmt(r.gns,2),fmt(r.regular_gns,2),fmt(r.vested_gns,2),esc(`${fmt(r.wallets_read,0)} / ${fmt(r.cohort_wallets,0)}`),fmt(r.wallets_with_stake,0),esc(traderStatus(r)),detailsButton([['Staking contract',addressLink(r.chain,r.contract,r.contract)],['Open trades',link(r.source,'Gains API')],['Method',link(r.documentation,'API docs')],['Staking interface',link(stakingDoc,'Technical docs')],['Ordinary stake ABI',link(r.staker_documentation,'Staker struct')],['Per-chain wallet limit',fmt(r.limit,0)],['Split reads',fmt(r.split_wallets_read,0)]])])) ;
+    function holdingsHistory(){
+        const metrics=[['identified_holdings','Total GNS in staking and exchanges'],['staking','Official staked GNS'],['legacy_staking','Legacy staking'],['vault','GNS backing gGNS'],['cex','CEX wallets'],['dex','DEX pools']];
+        const chosen=metrics.filter(([key])=>key==='identified_holdings'||distributionView==='all'||distributionView==='staking'&&['staking','legacy_staking'].includes(key)||distributionView===key);
+        return panel('Holdings changes over time','Includes official and legacy staking, GNS backing gGNS, identified CEX wallets and DEX pools. Four-chain historical observations only. Changes require matching fully read address sets and exact earlier UTC dates; zero or missing baselines are unavailable.',table(['Category','Current GNS','1D %','7D %','30D %','365D %'],chosen,([key,label])=>[esc(label),fmt(holdingMetric(key).gns,2),...custodyPctCells(h,'totals',key,holdingMetric(key))])+selector('distributionHistoryUnit',[['gns','GNS'],['usd','USD']],distributionHistoryUnit)+chartGroup(...chosen.map(([key,label])=>chart(label+' history ('+(distributionHistoryUnit==='usd'?'USD':'GNS')+')',comparable(key),r=>{const q=num(r.totals?.[key]?.gns),price=num(r.price_usd)??num(arr(a().daily_history?.stocks).find(x=>x.observed_at===r.observed_at)?.gns_price_usd);return distributionHistoryUnit==='usd'?(q!==null&&price!==null?q*price:null):q;},distributionHistoryUnit==='usd'?compact:fmt)))+`<p class="sub">${selectedChain==='all'?'Four core chains.':'History stays four-chain even when the current holdings table is filtered.'} Balance changes are not transfer flows.</p>`);
+    }
+    const visible=(c,html)=>distributionView==='all'||distributionView===c?html:'';
+    const ggnsVault=arr(data.vaults).find(v=>v.chain==='arbitrum'&&String(v.vault).toLowerCase()==='ggns');
+    const ggnsInScope=selectedChain==='all'||selectedChain==='arbitrum';
+    const ggnsAmount=amountFor('vault','balance_gns'), apy=ggnsInScope?vaultApy():null;
+    const ggnsHistory=stockRows().filter(r=>Date.parse(r.day)>=cutoff&&Date.parse(r.day)<=end);
+    const vaultChartsForGgns=ggnsVault&&ggnsInScope?chartGroup(
+        chart('gGNS share value (GNS)',ggnsHistory,r=>r.vault_share_marks?.[ggnsVault.contract],v=>fmt(v,6)),
+        chart('gGNS collateralization',ggnsHistory,r=>r.vault_oc?.[ggnsVault.chain+'/'+ggnsVault.vault],pct,collateralScale),
+        chart('GNS backing gGNS history',comparable('vault'),r=>r.totals?.vault?.gns,fmt)
+    ):'';
+    const ggnsPanel=!ggnsInScope&&!rowsFor('vault').length?panel('gGNS vault','','<p class="sub">No gGNS vault is tracked on the selected chain. Choose Arbitrum or Four core chains.</p>'):panel('gGNS vault','Current GNS collateral vault, separate from legacy and direct staking. The token balance is already included in total GNS in staking and exchanges. gGNS shares used for trading discounts do not add more underlying GNS. Historical annualized share return is not a guaranteed yield.',
+        kpis(kpi('GNS backing gGNS',fmt(ggnsAmount,2),'Actual identified token balances'),kpi('Value of underlying GNS',usd(val(ggnsAmount))),kpi('Share of four-chain supply',pct(p(ggnsAmount))),kpi('Vault collateralization',pct(ggnsInScope?ggnsVault?.collateralization_pct:null),'Contract-defined OC', '',ggnsInScope&&num(ggnsVault?.collateralization_pct)!==null?Number(ggnsVault.collateralization_pct)-100:null),kpi('GNS per gGNS share',fmt(ggnsInScope?ggnsVault?.assets_per_share:null,6)),kpi('Historical share-return APY',apy?pct(apy.rate):'—',apy?apy.days+'d observation · '+apy.from+' to '+apy.to:'Insufficient comparable observations'))+
+        (ggnsInScope&&ggnsVault?`<p class="sub">Arbitrum · Withdrawal: epoch-based${num(ggnsVault.withdraw_epochs)!==null?' · '+fmt(ggnsVault.withdraw_epochs,0)+' epoch timelock':''} · ${detailsButton([['Vault',link(ggnsVault.contract,'Contract')],['Underlying GNS',link(ggnsVault.asset,'Token')]])}</p>`:'')+
+        table(['Chain / vault','GNS held','USD value','Withdrawal','Status','Details'],rowsFor('vault'),r=>{let cells=baseRow(r);cells.splice(3,0,esc(withdrawalText(r)));return cells})+
+        (vaultChartsForGgns?`<p class="sub">Daily history · ${esc((periodOptions.find(r=>r[0]===distributionPeriod)||[])[1]||distributionPeriod)} · Four-chain coverage for backing balances</p>`+collateralScaleControl()+vaultChartsForGgns:''));
+    const depth=d.exchange_depth||{}, books=arr(depth.rows), observed=books.filter(r=>r.status==='observed'&&num(r.buy_gns)!==null&&num(r.sell_gns)!==null&&num(r.buy_gns)>=0&&num(r.sell_gns)>=0), bookTotal=(field,subset=observed)=>subset.length?sum(...subset.map(r=>r[field])):null;
+    const currency=r=>r.quote_currency||(r.pair||'').split('/')[1]||'—', quote=(r,side)=>r[side+'_quote']??(currency(r)==='USDT'?r[side+'_usdt']:null), amount=(r,side)=>num(quote(r,side))===null?'—':fmt(quote(r,side),4)+' '+currency(r);
+    const dexRead=rowsFor('dex').filter(r=>num(r.balance_gns)!==null), dexInventory=selectedChain==='all'?arr(held.categories).find(r=>r.key==='dex')?.gns??amountFor('dex','balance_gns'):amountFor('dex','balance_gns');
+    const dexScope=selectedChain==='all'?'Four core chains':chain(selectedChain);
+    const dexCaption=`${dexScope} · ${dexRead.length}/${rowsFor('dex').length} identified pools read`;
+    const depthPanel=panel('CEX spot order-book liquidity','Visible bids and offers within ±2% of each venue midpoint. Up to 100 levels per side; fees excluded. Partial observations, not guaranteed fills. Quote currencies are kept separate.',
+        kpis(kpi('GNS offered for purchase',fmt(bookTotal('buy_gns'),2),`${observed.length}/${books.length||4} books observed`),kpi('GNS bid demand',fmt(bookTotal('sell_gns'),2),'Within 2% of midpoint'),...['USDT','EUR'].map(c=>{const rr=observed.filter(r=>currency(r)===c);return kpi('Purchase depth ('+c+')',fmt(rr.length?sum(...rr.map(r=>quote(r,'buy'))):null,2),`${rr.length} observed venues`)}))+
+        table(['Exchange / pair','GNS to buy','GNS to sell','Buy depth','Sell depth','Spread','Observed UTC','Status / details'],books,r=>[esc(r.venue+' · '+r.pair),fmt(r.buy_gns,2),fmt(r.sell_gns,2),esc(amount(r,'buy')),esc(amount(r,'sell')),pct(r.spread_pct),esc(dt(r.observed_at)),esc(r.status==='observed'?(r.buy_band_covered&&r.sell_band_covered?'Observed':'Bounded depth'):(r.failure_reason||'Unavailable'))+' '+detailsButton([['Market',link(r.market,'Spot market')],['Order book',link(r.source,'Public API')],['Ask levels',fmt(r.ask_levels,0)],['Bid levels',fmt(r.bid_levels,0)],...arr(r.attempts).map(x=>['Attempt: '+(x.status||'unknown'),link(x.source,'Public endpoint')])])])+
+        (observed.length?'':callout('No public order-book readings available. Exchange wallets remain shown separately.')));
+    const dq=d.dex_quotes||{}, qr=arr(dq.rows).filter(r=>selectedChain==='all'||r.chain===selectedChain), excluded=arr(dq.excluded).filter(r=>selectedChain==='all'||r.chain===selectedChain), simulated=qr.filter(r=>r.status==='simulated');
+    const dexQuotePanel=panel('DEX swap quotes','Uniswap V3 single-pool simulations at the pinned block. Buy = exact GNS output; sell = exact GNS input. Amounts are in each pool’s counter-token, not USD. Pool fee included; gas and multi-hop routing excluded.',
+        kpis(kpi('Pools quoted',`${simulated.length}/${qr.length}`,'Verified candidates with a simulated side'),kpi('Unsupported / unverified pools',fmt(excluded.length,0),'Not included in quotes'))+
+        (qr.length?table(['Chain / pair','GNS size','Buy cost (counter-token)','Sell proceeds (counter-token)','Fee','Block','Status / details'],qr.flatMap(r=>(arr(r.quotes).length?arr(r.quotes):[{}]).map(q=>({...r,...q}))),r=>[esc(chain(r.chain)+' · '+(r.pair||'Uniswap V3')),fmt(r.gns,0),fmt(r.buy_quote,8),fmt(r.sell_quote,8),num(r.fee_pips)===null?'—':pct(Number(r.fee_pips)/10000),fmt(r.block,0),esc(r.buy_status||r.status)+' / '+esc(r.sell_status||r.status)+' '+detailsButton([['Pool',addressLink(r.chain,r.address)],['Counter-token',addressLink(r.chain,r.quote_token)],['Quoter',addressLink(r.chain,r.quoter)],['Deployment',link(r.deployment_source,'Uniswap docs')],['Block hash',esc(r.block_hash)]])]):'')+
+        (simulated.length?'':callout(dq.status==='not_collected'||!dq.status?'No swap quotes in this snapshot. Run the updated collector.':'No verified swap simulation succeeded.'))+
+        (excluded.length?`<details class="holdings-detail"><summary>Excluded pools (${excluded.length})</summary>${table(['Chain / venue','Pool','Reason'],excluded,r=>[esc(chain(r.chain)+' · '+r.venue),addressLink(r.chain,r.address),esc(r.reason)])}</details>`:''));
+    const products=panel('Direct staking & exchange Earn','No current live product APR is assumed from a landing page. gGNS share-return APY is shown in its own vault widget.',table(['Product','APR / APY','Status','Details'],[['Official GNS staking','—',statusChip('red','Fee-funded rewards paused')+' '+info('Actual yield unverified'),detailsButton([['Governance',link('https://gov.gains.trade/t/make-gains-great-again/226','BBB policy')]])],['Binance GNS Earn','—','Listing page exists · live product and APR unverified',detailsButton([['Binance',link('https://www.binance.com/en/earn/gns','Earn page')]])]],r=>[esc(r[0]),esc(r[1]),r[0]==='Official GNS staking'?r[2]:esc(r[2]),r[3]]));
+    return head('GNS staking & exchanges','Where GNS is held across official staking contracts, exchange custody addresses and on-chain liquidity pools.')+
+    (d.status!=='collected'?callout('No staking or exchange observations in this snapshot. Run the updated collector to populate this page.'): '')+
+    holdingsPanel+
+    selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain)+selector('distributionView',[['all','All holdings'],['staking','Direct staking & Earn'],['vault','gGNS vault'],['cex','Centralized exchanges'],['dex','Decentralized exchanges']],distributionView)+selector('distributionPeriod',periodOptions,distributionPeriod)+holdingsHistory()+visible('staking',traderPanel+panel('Official staking contracts','The accounting counter gnsBalance is shown only when the token is verified and the counter is backed by the pinned token balance. Used for ordinary and vested staking, not exclusively traders. Fee-funded rewards are paused. Withdrawal timing depends on position type and deployed cooldown. A per-wallet unlock time has not been verified.',stakeSummary()+`<p class="sub"><strong>Trading discounts:</strong> GNS and gGNS can be staked for fee discounts (24h cooldown per Gains documentation). The separate trader widget measures observed trader wallets. Underlying GNS in gGNS is already included in vault balances. ${link('https://docs.gains.trade/liquidity-farming-pools/gns-staking','Staking rules')}</p>`+table(['Chain / contract','Staked GNS','GNS held in contracts','Staked value (USD)','When can I unstake?','Status','Details'],rowsFor('staking'),r=>[esc(chain(r.chain)+' · '+r.name),fmt(r.staked_gns,4),fmt(r.balance_gns,4),usd(val(r.staked_gns)),esc(withdrawalText(r)),esc(status(r)),detailsButton([[r.name,addressLink(r.chain,r.address,r.address)],['Unreconciled GNS',esc(fmt(num(r.balance_gns)!==null&&num(r.staked_gns)!==null?Number(r.balance_gns)-Number(r.staked_gns):null,4))],['Registry',link(r.source,'Source')],['Withdrawal rules',link(r.withdrawal_policy?.source||stakingDoc,'Technical docs')],['Staking FAQ',link(r.withdrawal_policy?.faq_source||'https://docs.gains.trade/liquidity-farming-pools/gns-staking','FAQ')]])]))+
+    '')+visible('vault',ggnsPanel)+visible('staking',panel('Legacy staking','Older staking contracts. Their token balances do not establish active rewards or current individual staking balances.',kpis(kpi('GNS held in legacy contracts',fmt(amountFor('legacy_staking','balance_gns'),4)))+table(['Chain / contract','GNS held','USD value','When can I unstake?','Status','Details'],rowsFor('legacy_staking'),r=>{let cells=baseRow(r);cells.splice(3,0,esc(withdrawalText(r)));return cells}))+products)+
+    visible('cex',exchangeFlowsPanel(d,selectedChain)+depthPanel+panel('Centralized exchanges','Publicly attributed addresses are a lower-bound observation, not proof of reserves or total customer balances.',groupTable('cex')+`<details class="holdings-detail"><summary>Wallet breakdown</summary>${table(['Chain / wallet label','GNS balance','USD mark','Status','Details'],rowsFor('cex'),baseRow)}</details>`))+
+    visible('dex',dexQuotePanel+panel('Decentralized exchanges','GNS inventory held in identified swap pools. Pool token balances are not executable amounts at a given price, especially for concentrated liquidity. Treasury LP interests are already inside these balances. Pool coverage is not exhaustive.',kpis(kpi('GNS in identified swap pools',fmt(dexInventory,2),dexCaption),kpi('Inventory value',usd(val(dexInventory)),'Indicative GNS price'),kpi('Share of four-chain supply',pct(p(dexInventory)),'Inventory, not executable depth'))+chainDex()+`<details class="holdings-detail"><summary>Venue breakdown</summary>${groupTable('dex')}</details><details class="holdings-detail"><summary>Individual pools</summary>${table(['Chain / venue / pair','GNS balance','USD mark','Status','Details'],rowsFor('dex'),baseRow)}</details>`))+
+    panel('ApeChain observations','ApeChain is separate from the four-chain figures. Stale blocks are not used.',totals.some(r=>r.scope==='apechain'&&r.expected_count)?table(['Category','Known GNS','Reads'],totals.filter(r=>r.scope==='apechain'&&r.expected_count),r=>[esc(names[r.category]),fmt(r.gns,4),esc(cov(r))]):'<p class="sub">No eligible ApeChain holdings observations in this snapshot. See <a href="#supply">supply reconciliation</a> for block and backing status.</p>')+
+    panel('DEX discovery coverage','Configured pools are always attempted. Each successful discovery adds up to 12 address-validated candidates per chain. Not all pool architectures expose token0/token1.',table(['Chain','Fresh block','Discovery','Candidates','Selected','Source'],arr(d.discovery),r=>[esc(chain(r.chain)),yes(r.fresh),esc(r.status),fmt(r.returned_candidates,0),fmt(r.selected,0),link(r.source,'Discovery')]));
+}

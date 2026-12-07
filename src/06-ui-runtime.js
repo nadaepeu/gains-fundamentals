@@ -1,0 +1,229 @@
+// Aggregate-first layout and accessible column sorting. Do not hide standalone tables.
+const detailWithin=new Set(['GNS staked by traders','Legacy exposure (GFARM2)','Official staking contracts','Legacy staking','gGNS vault','ApeChain GNS reconciliation','Vault rewards & fee accrual','Protocol assets over time','DEX positions']);
+const uiPrefs=new Map();
+const panelTitle=p=>p.querySelector(':scope > .panelhead h2')?.textContent||'';
+function organizePanels(root,route){
+    const panels=()=>[...root.querySelectorAll('section.panel:not(.chart-card)')];
+    const find=name=>panels().find(p=>panelTitle(p)===name);
+    const merge=(source,target)=>{let from=find(source),to=find(target);if(!from||!to||from===to)return;let d=document.createElement('details');d.className='holdings-detail aggregate-detail';d.dataset.pref=route+'/merged/'+source;let summary=document.createElement('summary');summary.textContent=source;d.append(summary);let heading=from.querySelector(':scope > .panelhead');let explanation=heading?.querySelector('[data-info]');if(explanation){let p=document.createElement('p');p.className='sub';p.textContent=explanation.dataset.info;d.append(p);}for(let n of [...from.children])if(n!==heading)d.append(n);to.append(d);from.remove();};
+    const collapse=(name,label=name)=>{const p=find(name);if(!p)return;const d=document.createElement('details');d.className='holdings-detail compact-section';d.dataset.pref=route+'/compact/'+name;const summary=document.createElement('summary');summary.textContent=label;d.append(summary);p.before(d);d.append(p);};
+    if(route==='supply'){collapse('ApeChain GNS reconciliation');collapse('Bridge & migration status');}
+    if(route==='distribution'){collapse('DEX discovery coverage');}
+    if(route==='treasury'){
+        merge('Governance fee movements','Daily wallet movements');merge('Pending fee evidence','Governance fees by collateral');merge('Wallet balances — chain detail','Wallet balances by token');merge('Vault-to-wallet transfers','Protocol wallet vault receipts');merge('OC to wallet reconciliation','Protocol wallet vault receipts');
+        let filter=root.querySelector('#chainFilter')?.closest('.filters'),wallet=find('Wallet balances by token');if(filter){let target=find('Consolidated balances');target?.after(filter);}if(wallet){let dex=find('DEX positions');if(dex)wallet.after(dex);}
+    }
+    if(route==='supply'){merge('Supply reconciliation','Gross supply reconciliation including burn sinks');let burn=find('Burn sinks'),network=find('GNS by network');if(burn&&network){let details=burn.querySelector('.burn-address-list');if(details)network.append(details);burn.remove();}merge('GFARM2 inventory','Legacy exposure (GFARM2)');merge('LayerZero bridge message evidence','Bridge & migration status');}
+    if(route==='vaults'){merge('Vault accounting','Collateralization');merge('Mint & burn controls','Collateralization');merge('Latest snapshot reconciliation','Vault rewards & fee accrual');}
+    if(route==='history'){merge('Chain-level event results','Aggregate event activity');merge('Snapshot reconciliation','Aggregate event activity');let timelocks=find('Contract timelocks & queued operations');if(timelocks)root.append(timelocks);}
+    if(route==='distribution'){find('gGNS vault')?.classList.add('ggns-panel');if(find('Decentralized exchanges'))merge('DEX discovery coverage','Decentralized exchanges');else find('DEX discovery coverage')?.remove();}
+    if(route==='sources')merge('Pinned block hashes','Collection status');
+    for(let grid of root.querySelectorAll('.grid')){let children=[...grid.children];if(children.length===1)grid.replaceWith(children[0]);else if(!children.length)grid.remove();}
+}
+function detailsToggle(root,route){
+    for(const panel of root.querySelectorAll('.panel:not(.chart-card)')){
+        const heading=panelTitle(panel),tables=[...panel.children].filter(x=>x.classList.contains('tablewrap'));
+        if(detailWithin.has(heading)&&panel.querySelector(':scope > .kpis,:scope > .valuehero,:scope > .counter')&&tables.length){let d=document.createElement('details');d.className='holdings-detail aggregate-detail';d.dataset.pref=route+'/details/'+heading;d.innerHTML='<summary>Breakdown</summary>';tables[0].before(d);for(let table of tables)d.append(table);}
+        if(panel.querySelector('.kpis,.valuehero,.counter,.total'))panel.classList.add('has-aggregate');
+    }
+    let i=0;for(const d of root.querySelectorAll('details.holdings-detail')){const summary=d.querySelector(':scope > summary');if(!summary)continue;const label=summary.textContent.trim();let key=d.dataset.pref||route+'/disclosure/'+(i++)+'/'+label;d.dataset.pref=key;d.open=uiPrefs.get(key)===true;const sync=()=>{uiPrefs.set(key,d.open);summary.textContent=(d.open?'Hide ':'Show ')+label;};sync();d.addEventListener('toggle',sync);}
+}
+function enhanceCharts(root){for(let card of root.querySelectorAll('.chart-card')){let head=card.querySelector('.panelhead');if(!head||!card.querySelector('svg.trend'))continue;let button=document.createElement('button');button.type='button';button.className='chart-expand';button.textContent='⛶';button.setAttribute('aria-label','Expand '+panelTitle(card));button.title='Expand chart';head.append(button);button.onclick=()=>{hideMetric();let dialog=$('chartDialog'),body=$('chartDialogBody');$('chartDialogTitle').textContent=panelTitle(card);body.replaceChildren(...[...card.children].filter(x=>x!==head).map(x=>x.cloneNode(true)));dialog.showModal();};}}
+function sectionShortcuts(root){let sections=[...root.querySelectorAll('section.panel:not(.chart-card)')].filter(p=>!p.parentElement.closest('section.panel,details'));if(sections.length<7)return;let nav=document.createElement('div');nav.className='section-shortcuts';let label=document.createElement('label');label.htmlFor='sectionJump';label.textContent='Jump to';let select=document.createElement('select');select.id='sectionJump';select.append(new Option('Choose a section',''));sections.forEach((p,i)=>{p.id='section-'+i;select.append(new Option(panelTitle(p),p.id));});select.onchange=()=>{let target=$(select.value);if(target){target.scrollIntoView({block:'start'});target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}select.value='';};nav.append(label,select);(root.querySelector(':scope > .market-tabs')||root.querySelector('.pagehead'))?.after(nav);}
+const sortPrefs=new Map(), collator=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
+function sortValue(cell){
+    if(!cell)return null;
+    let raw=[...cell.childNodes].filter(n=>!(n.nodeType===1&&n.matches('button.info,button.contract-details,button.copy-wallet-address'))).map(n=>n.textContent).join('').trim().replace(/↗/g,'').trim();
+    if(!raw&&cell.querySelector('[data-details]'))raw='Details';
+    if(!raw||/^(—|–|-|N\/A|Unavailable|Not collected|Unknown)$/i.test(raw))return null;
+    if(/^\d{4}-\d{2}-\d{2}(?:$|[ T])/.test(raw)){let n=Date.parse(raw);if(Number.isFinite(n))return {type:0,value:n};}
+    let plain=raw.replace(/,/g,'').replace(/−/g,'-').replace(/\u00a0/g,' ');
+    let m=plain.match(/^([+-]?)\$?([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s*([KMBT]))?\s*(?:%|×|x|GNS|USD|bps|d|h)?$/i);
+    if(m){let n=Number((m[1]||'')+m[2])*({K:1e3,M:1e6,B:1e9,T:1e12}[m[3]?.toUpperCase()]||1);if(Number.isFinite(n))return {type:0,value:n};}
+    if(/^\d+\s*\/\s*\d+(?: reads)?$/.test(plain)){let [a,b]=plain.match(/\d+/g).map(Number);return b?{type:0,value:a/b}:null;}
+    if(raw==='Details'&&cell.querySelector('[data-details]')){let m=cell.querySelector('[data-details]').dataset.details.match(/0x[0-9a-f]{40}/i);if(m)raw=m[0];}
+    return {type:1,value:raw};
+}
+function sortableTables(root,route){
+    [...root.querySelectorAll('table')].forEach((table,index)=>{
+        let headers=[...table.tHead?.rows[0]?.cells||[]],body=table.tBodies[0];if(!headers.length||!body)return;
+        let key=route+'/table/'+index+'/'+headers.map(h=>h.textContent).join('|');
+        let rows=[...body.rows].filter(r=>r.cells.length===headers.length&&!r.querySelector('td.empty'));if(!rows.length)return;
+        for(const row of rows){let label=row.cells[0]?.textContent.trim()||'';if(/^(?:Configured chain sum|Four-chain sum|All chains|Total|Aggregate|Subtotal)(?:$|\s*[·:(])/i.test(label)||row.classList.contains('total'))row.classList.add('total');}
+        const original=new Map(rows.map((r,i)=>[r,i]));
+        function apply(col,dir){
+            headers.forEach((h,i)=>h.setAttribute('aria-sort',i===col?(dir===1?'ascending':'descending'):'none'));
+            rows.sort((a,b)=>{if(a.classList.contains('total')!==b.classList.contains('total'))return a.classList.contains('total')?1:-1;if(a.classList.contains('total'))return original.get(a)-original.get(b);let x=sortValue(a.cells[col]),y=sortValue(b.cells[col]);if(!x||!y)return x? -1:y?1:original.get(a)-original.get(b);let cmp=x.type!==y.type?x.type-y.type:x.type===0?x.value-y.value:collator.compare(x.value,y.value);return dir*cmp||original.get(a)-original.get(b);});
+            for(const r of rows)body.append(r);
+            sortPrefs.set(key,{col,dir});
+        }
+        headers.forEach((h,col)=>{const label=h.textContent.trim();h.textContent='';h.setAttribute('aria-sort','none');const b=document.createElement('button');b.type='button';b.className='sort-column';b.textContent=label;b.setAttribute('aria-label','Sort by '+label);h.append(b);b.addEventListener('click',()=>{let prev=sortPrefs.get(key);let v=sortValue(rows.find(r=>sortValue(r.cells[col]))?.cells[col]);apply(col,prev?.col===col?-prev.dir:v?.type===0?-1:1);});});
+        let pref=sortPrefs.get(key);if(pref&&pref.col<headers.length)apply(pref.col,pref.dir);
+    });
+}
+const renderers={overview,treasury,supply:supplyPage,distribution,vaults,history,markets,news,timelocks,sources};
+document.addEventListener('click',e=>{const a=e.target.closest?.('a[href="#history"],a[href="#sources"],a[href="#treasury"]');if(!a||a.closest('#nav'))return;const text=a.textContent.toLowerCase();if(a.hash==='#history')historyView=/governance|timelock/.test(text)?'governance':/event history|vault flow/.test(text)?'vault':'mint';if(a.hash==='#sources'){if(/controller|timelock/.test(text))sourceView='governance';else if(/volume/.test(text))sourceView='markets';else sourceView='collection';}if(a.hash==='#treasury'){treasuryView=/receipt|reconciliation|wallet activity|movement/.test(text)?'activity':'balances';}if(a.hash===location.hash){e.preventDefault();render();window.scrollTo(0,0);}});
+function render(){if(!data)return;hideMetric();hideChartPoint();const route=pages.includes(location.hash.slice(1))?location.hash.slice(1):'overview';$('content').innerHTML=renderers[route]();applyWalletAliases($('content'));compactContracts($('content'));organizePanels($('content'),route);labelTableRegions($('content'));cleanRendered($('content'));addAddressCopyButtons($('content'));labelMetricControls($('content'));enhanceCharts($('content'));sectionShortcuts($('content'));detailsToggle($('content'),route);sortableTables($('content'),route);document.querySelectorAll('#nav a').forEach(el=>{let active=el.hash==='#'+route;el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});for(const [id,fn] of [['dailyMovementDay',v=>dailyMovementDay=v],['collateralScale',v=>collateralScale=v],['vaultCoveragePeriod',v=>vaultCoveragePeriod=v],['chainFilter',v=>selectedChain=v],['periodFilter',v=>period=v],['benchmarkFilter',v=>benchmark=v],['assetFilter',v=>assetFilter=v],['venueFilter',v=>venueFilter=v],['valuationPeriod',v=>valuationPeriod=v],['directionalClass',v=>directionalClass=v],['directionalPair',v=>directionalPair=v],['directionalSide',v=>directionalSide=v],['directionalHours',v=>directionalHours=v],['directionalLeverage',v=>directionalLeverage=v],['directionalBasis',v=>directionalBasis=v],['directionalUnit',v=>directionalUnit=v],['directionalGains',v=>directionalGains=v],['tierAsset',v=>tierAsset=v],['executionUnit',v=>executionUnit=v],['executionBasis',v=>executionBasis=v],['fundingSide',v=>fundingSide=v],['fundingHours',v=>fundingHours=v],['executionHistoryVenue',v=>executionHistoryVenue=v],['executionCompareVenue',v=>executionCompareVenue=v],['tierNotional',v=>tierNotional=v],['tierLeverage',v=>tierLeverage=v],['newsPeriod',v=>newsPeriod=v],['ocHistoryPeriod',v=>ocHistoryPeriod=v],['vaultEventKind',v=>vaultEventKind=v],['vaultFlowPeriod',v=>vaultFlowPeriod=v],['supplyPeriod',v=>supplyPeriod=v],['custodyMetric',v=>custodyMetric=v],['custodyUnit',v=>custodyUnit=v],['vaultHistoryChoice',v=>vaultHistoryChoice=v],['distributionHistoryChoice',v=>distributionHistoryChoice=v],['distributionHistoryUnit',v=>distributionHistoryUnit=v],['assetHistoryChoice',v=>assetHistoryChoice=v],['supplySeries',v=>supplySeries=v],['pairStatusFilter',v=>pairStatusFilter=v],['pairAssetFilter',v=>pairAssetFilter=v],['rewardPeriod',v=>rewardPeriod=v],['yieldPeriod',v=>yieldPeriod=v],['distributionPeriod',v=>distributionPeriod=v],['distributionView',v=>distributionView=v],['assetsPeriod',v=>assetsPeriod=v],['operatingPeriod',v=>operatingPeriod=v],['operatingSeries',v=>operatingSeries=v],['marketCohort',v=>marketCohort=v],['marketPeer',v=>marketPeer=v],['marketMetric',v=>marketMetric=v],['relativeBasis',v=>relativeBasis=v],['relativeMetric',v=>relativeMetric=v],['relativePeer',v=>relativePeer=v],['scenarioPeer',v=>relativePeer=v]])if($(id))$(id).onchange=e=>{fn(e.target.value);render();$(id)?.focus({preventScroll:true})};for(const [attr,set] of [['history-view',v=>historyView=v],['source-view',v=>sourceView=v],['treasury-view',v=>treasuryView=v]])document.querySelectorAll(`[data-${attr}]`).forEach(b=>b.onclick=()=>{const v=b.getAttribute('data-'+attr);set(v);render();document.querySelector(`[data-${attr}="${v}"]`)?.focus()});document.querySelectorAll('[data-vault-coverage]').forEach(b=>b.onclick=()=>{vaultCoverageMode=b.dataset.vaultCoverage==='epoch'?'epoch':'current';render();document.querySelector(`[data-vault-coverage="${vaultCoverageMode}"]`)?.focus()});document.querySelectorAll('[data-overview-coverage]').forEach(b=>b.onclick=()=>{overviewCoverageMode=b.dataset.overviewCoverage==='epoch'?'epoch':'current';render();document.querySelector(`[data-overview-coverage="${overviewCoverageMode}"]`)?.focus()});document.querySelectorAll('[data-news-view]').forEach(b=>b.onclick=()=>{newsView=b.dataset.newsView;render();document.querySelector(`[data-news-view="${newsView}"]`)?.focus()});if($('pairSearchForm'))$('pairSearchForm').onsubmit=e=>{e.preventDefault();pairSearch=$('pairSearch').value;render();$('pairSearch')?.focus()};if($('showAllPairs'))$('showAllPairs').onclick=()=>{showAllPairs=!showAllPairs;pairSearch='';pairStatusFilter='all';pairAssetFilter='all';render();$('showAllPairs')?.focus()};if($('resetPairs'))$('resetPairs').onclick=()=>{showAllPairs=false;pairSearch='';pairStatusFilter='all';pairAssetFilter='all';render();$('pairSearch')?.focus()};document.querySelectorAll('[data-market-view]').forEach(b=>b.onclick=()=>{marketView=b.dataset.marketView;render();document.querySelector(`[data-market-view="${marketView}"]`)?.focus()});if($('dailyMovementMonth'))$('dailyMovementMonth').onchange=e=>{dailyMovementMonth=e.target.value;dailyMovementDay='all';void loadDailyGovernance();};bindGovernanceControls();updateStatus();}
+function updateStatus(){if(!data)return;const ms=Date.now()-Date.parse(data.observed_at),future=ms< -300000,minutes=Math.max(0,Math.floor(ms/60000)),state=!Number.isFinite(ms)?'unknown':future?'future':minutes<90?'fresh':minutes<180?'delayed':'stale',labels={fresh:'Up to date',delayed:'Delayed',stale:'Stale',future:'Clock mismatch',unknown:'Unknown'},age=minutes<60?minutes+'m':Math.floor(minutes/60)+'h '+minutes%60+'m';let el=$('status');el.className='freshness '+state;el.textContent=(local?'Local file · ':'')+labels[state]+' · '+dt(data.observed_at)+(state==='future'||state==='unknown'?'':' · '+age+' ago');el.title='Expected collection interval: 1 hour. Up to date under 90 minutes, delayed under 3 hours, stale at 3 hours or more.';}
+
+function notice(t){$('notice').hidden=!t;$('notice').textContent=cleanText(t||'');}
+function validate(d){if(d?.aggregates?._publication_parts)throw Error('Split core file is incomplete; download the complete JSON from the dashboard.');if(!d||d.schema!==1||!Array.isArray(d.chains)||!d.chains.length||!d.summary||!Number.isFinite(Date.parse(d.observed_at)))throw new Error('Expected Gains Monitor public metrics schema v1, not a raw snapshot.');return normalizeHolderPolicy(normalizeValuation(d));}
+// Backward compatibility: old public snapshots have a provider market cap, not an effective-supply valuation.
+function normalizeValuation(d){let au=d.aggregates?.supply_audit,g=arr(d.financials).find(r=>r.protocol==='gains-network');if(!au||!g||au.valuation)return d;let price=num(arr(d.vaults).find(v=>v.chain==='arbitrum'&&String(v.vault).toLowerCase()==='ggns')?.price_usd),four=num(au.four_chain_effective_supply),five=num(au.five_chain_effective_sum),product=x=>x!==null&&x>=0&&price!==null&&price>0?x*price:null,reported=g.market_cap;au.valuation={basis:'effective_four_chain_v1',effective_supply_gns:four,price_usd:price,market_cap_usd:product(four),reported_market_cap_usd:reported,four_chain_market_cap_usd:product(four),apechain_effective_supply_gns:au.apechain?.effective_supply,apechain_included:false,apechain_status:num(au.apechain?.timestamp)!==null&&Date.parse(d.observed_at)-Number(au.apechain.timestamp)*1000>7200000?'ApeChain pinned block stale; excluded from primary valuation':'Archived data; canonical backing not verified',apechain_inclusive_supply_gns:five,apechain_inclusive_market_cap_usd:product(five)};g.market_cap=product(four);g.reported_market_cap=reported;g.market_cap_basis=au.valuation.basis;for(let [period,days] of [['1d',1],['7d',7],['30d',30],['365d',365],['all',null]])for(let field of ['fees','revenue','holder_revenue'])g['p_'+field+'_'+period]=safeRatio(g.market_cap,g[field+'_'+period],days===null?1:days/365);g.market_cap_to_annualized_revenue=g.p_revenue_7d;return d;}
+
+function normalizeHolderPolicy(d){let g=arr(d.financials).find(r=>r.protocol==='gains-network');if(!g)return d;for(let [p] of periodOptions){let k='holder_revenue_'+p;if(num(g[k])!==null)g['reported_'+k]=g[k];g[k]=null;g['p_'+k]=null;}g.holder_to_fees_pct=null;for(let r of arr(d.aggregates?.fee_flows_by_chain))for(let k of ['holder_revenue_7d','holder_revenue_share_pct']){if(num(r[k])!==null)r['reported_'+k]=r[k];r[k]=null;}return d;}
+function holderPolicyPanel(){return panel('GNS holder revenue','The former fee-funded BBB allocation is paused under the governance policy. Actual distributions have not been independently verified.',kpis(`<div class="kpi policy-disabled"><div class="label">Fee-funded BBB</div><div class="value">${statusChip('red','Paused')}</div><small>Governance policy · 0% burn allocation</small></div>`,kpi('Verified holder revenue','—','Distributions not verified'))+`<p>${link('https://gov.gains.trade/t/make-gains-great-again/226','Governance proposal')}</p>`);}
+// Published data may update independently of code. Never replace a local upload.
+let loadedMetricsText=null,pendingCode=false,pendingData=false,checking=false,loading=false,autoRefresh=true,lastChecked=null,lastRefresh=null,refreshError='',pendingRender=false,sourceGeneration=0;
+let advertisedVersion=null,codeUpdateBusy=false,codeUpdateWarning='',refreshFeedback='';
+try{autoRefresh=localStorage.getItem('gf-auto-refresh')!=='off'}catch{}
+const versionLabel=()=>{$('version').textContent='Dashboard v'+DASHBOARD_VERSION+(data?.collector_version?' · Monitor v'+data.collector_version:'');};
+function newerVersion(v,current=DASHBOARD_VERSION){if(typeof v!=='string'||!/^\d+\.\d+(?:\.\d+)?$/.test(v))return false;const a=v.split('.').map(Number),b=current.split('.').map(Number);return (a[0]-b[0]||a[1]-b[1]||(a[2]||0)-(b[2]||0))>0;}
+function showUpdate(){let b=$('update');b.hidden=!(pendingCode||pendingData);b.disabled=codeUpdateBusy||loading;b.textContent=codeUpdateBusy?'Checking release…':pendingCode?'Update dashboard':'Load new data';b.title=pendingCode?'New dashboard code available':'New published data available';$('updateStatus').textContent=codeUpdateBusy?'Checking dashboard deployment…':pendingCode?'Dashboard update available':pendingData?'Data update available':refreshFeedback;if($('refreshWarning'))$('refreshWarning').textContent=[codeUpdateWarning,refreshError,!autoRefresh&&!local?'Automatic data updates paused.':''].filter(Boolean).join(' · ');$('autoRefresh').textContent=local?'Auto: local file':autoRefresh?'Auto: on':'Auto: paused';$('autoRefresh').setAttribute('aria-pressed',String(autoRefresh&&!local));$('autoRefresh').disabled=local;$('refresh').disabled=loading;$('refresh').textContent=loading?'Refreshing…':'Refresh';$('refresh').title='Fetch latest published data (does not run Monitor)';}
+// Check the deployed HTML and code before navigating; version.json can arrive first.
+async function verifyDashboardRelease(target){const html=await freshText('index.html');const script=html.match(/<script\b[^>]*\bsrc=["']app\.js\?v=([\d.]+)["']/i);const css=html.match(/<link\b[^>]*\bhref=["']style\.css\?v=([\d.]+)["']/i);if(!script||script[1]!==target||!css||css[1]!==target)throw Error('Dashboard HTML not ready');const [code,style]=await Promise.all([freshText('app.js?v='+encodeURIComponent(target)),freshText('style.css?v='+encodeURIComponent(target))]);if(!code.includes("const DASHBOARD_VERSION='"+target+"'"))throw Error('Dashboard code not ready');if(!style.includes('/* Dashboard version: '+target+' */'))throw Error('Dashboard styles not ready');}
+async function installDashboardUpdate(){if(!pendingCode||!advertisedVersion||codeUpdateBusy)return;const target=advertisedVersion;codeUpdateBusy=true;codeUpdateWarning='';showUpdate();try{await verifyDashboardRelease(target);if(local||target!==advertisedVersion)return;const url=new URL('index.html',location.href);url.searchParams.set('update',target+'-'+Date.now());url.hash=location.hash;location.assign(url.href);}catch{codeUpdateWarning='Dashboard deployment not ready. Retry later; Refresh still loads published data.';}finally{codeUpdateBusy=false;showUpdate();}}
+let publicationFiles={},publicResponseCache=new Map();
+function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2]))\.json$/.test(file);}
+async function freshText(file,useManifest=false){
+    const cached=publicResponseCache.get(file),expected=publicationFiles[file]?.sha256;
+    if(useManifest&&expected&&cached?.sha256===expected&&Date.now()-cached.checkedAt<300000)return cached.text;
+    const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('HTTP '+r.status);
+    const raw=await r.text();
+    if(isPublicDataset(file)&&globalThis.crypto?.subtle){try{const bytes=new TextEncoder().encode(raw),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');publicResponseCache.delete(file);publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});while(publicResponseCache.size>6)publicResponseCache.delete(publicResponseCache.keys().next().value);}catch{}}
+    return raw;
+}
+async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));}catch{publicationFiles={};}}
+
+// Preserve raw JSON number tokens when reassembling a download, including integers
+// larger than the browser's safe integer range. The input is already JSON-validated.
+function rawObjectFields(text){
+    let i=0;const fields=new Map(),ws=()=>{while(i<text.length&&/\s/.test(text[i]))i++;};
+    const str=()=>{const start=i++;while(i<text.length){const c=text[i++];if(c==='\\')i++;else if(c==='"')return text.slice(start,i);}throw Error('Invalid JSON string');};
+    ws();if(text[i++]!=='{')throw Error('Expected JSON object');ws();
+    while(text[i]!=='}'){
+        ws();if(text[i]!=='"')throw Error('Invalid JSON key');const key=JSON.parse(str());ws();if(text[i++]!==':')throw Error('Invalid JSON member');ws();const start=i;let depth=0;
+        while(i<text.length){const c=text[i];if(c==='"'){str();continue;}if(c==='{'||c==='[')depth++;else if(c==='}'||c===']'){if(!depth)break;depth--;}else if(c===','&&!depth)break;i++;}
+        if(fields.has(key))throw Error('Duplicate JSON member');fields.set(key,text.slice(start,i).trim());if(text[i]===','){i++;continue;}if(text[i]!=='}')throw Error('Invalid JSON object');
+    }
+    return fields;
+}
+const rawObjectText=fields=>'{'+[...fields].map(([k,v])=>JSON.stringify(k)+':'+v).join(',')+'}';
+let splitMetricsCache=null;
+async function readCompleteMetrics(useManifest=false){
+    const raw=await freshText('metrics.json',useManifest), core=JSON.parse(raw), spec=core?.aggregates?._publication_parts;
+    if(spec===undefined)return raw;
+    if(useManifest&&splitMetricsCache?.core===raw)return splitMetricsCache.full;
+    if(spec.schema!==METRICS_PARTS_SCHEMA||!Array.isArray(spec.fields)||spec.fields.length>200||!globalThis.crypto?.subtle)throw Error('Unsupported or invalid split metrics');
+    const keys=new Set(), files=new Set(), jobs=[];
+    for(const f of spec.fields){
+        if(!f||!['root','aggregates'].includes(f.scope)||typeof f.key!=='string'||!(/^[a-zA-Z0-9_]+$/.test(f.key))||['__proto__','constructor','prototype','_publication_parts'].includes(f.key)||f.scope==='root'&&!['financials','benchmarks','history','wallet_tokens','dex_positions','vaults','governance_fees','vault_holdings','notes','legacy_tokens'].includes(f.key)||!Array.isArray(f.parts)||!f.parts.length)throw Error('Invalid metrics field');
+        const k=f.scope+':'+f.key;if(keys.has(k))throw Error('Duplicate metrics field');keys.add(k);
+        for(const part of f.parts){if(!part||!/^metrics-part-[0-9]{4}\.json$/.test(part.file)||files.has(part.file)||!(/^[a-f0-9]{64}$/.test(part.sha256))||!Number.isInteger(part.bytes)||part.bytes<=0||part.bytes>1000000)throw Error('Invalid metrics part');files.add(part.file);jobs.push(part);}
+    }
+    if(jobs.length>1000||jobs.reduce((n,p)=>n+p.bytes,0)>256000000)throw Error('Too many metrics parts');
+    const pieces=new Map();let cursor=0;
+    async function worker(){while(cursor<jobs.length){const part=jobs[cursor++];const text=await freshText(part.file,false), bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');if(hash!==part.sha256)throw Error('Metrics part checksum mismatch');const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');pieces.set(part.file,piece);}}
+    await Promise.all(Array.from({length:Math.min(4,jobs.length)},()=>worker()));
+    const rootFields=rawObjectFields(raw),aggFields=rawObjectFields(rootFields.get('aggregates'));
+    for(const f of spec.fields){const text=f.parts.map(p=>pieces.get(p.file)).join('');JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
+    aggFields.delete('_publication_parts');rootFields.set('aggregates',rawObjectText(aggFields));
+    const full=rawObjectText(rootFields);splitMetricsCache={core:raw,full};return full;
+}
+
+function renderPreservingView(){
+    const active=document.activeElement, inContent=$('content').contains(active);if(document.querySelector('dialog[open]')||inContent&&active.matches('input,textarea,select,[contenteditable=true]')){pendingRender=true;return;}
+    const focused=inContent&&active.id?active.id:null;const y=window.scrollY, details=[...$('content').querySelectorAll('details:not(.holdings-detail)')].map(d=>({label:d.querySelector('summary')?.textContent,index:[...$('content').querySelectorAll('details:not(.holdings-detail)')].indexOf(d),open:d.open}));
+    const scroll=[...$('content').querySelectorAll('.tablewrap')].map(t=>t.scrollLeft);render();[...$('content').querySelectorAll('details:not(.holdings-detail)')].forEach((d,i)=>{if(details[i]?.label===d.querySelector('summary')?.textContent)d.open=details[i].open;});[...$('content').querySelectorAll('.tablewrap')].forEach((t,i)=>{t.scrollLeft=scroll[i]||0});if(focused)$(focused)?.focus({preventScroll:true});window.scrollTo(0,y);pendingRender=false;
+}
+function acceptMetrics(raw,allowOlder=false){const next=validate(JSON.parse(raw));if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
+async function checkUpdates(){
+    if(checking||loading||local||document.hidden)return;checking=true;const generation=sourceGeneration;
+    try{await readPublicationManifest();if(local||loading||generation!==sourceGeneration)return;const [code,metrics]=await Promise.allSettled([freshText('version.json'),readCompleteMetrics(true)]);if(local||loading||generation!==sourceGeneration)return;lastChecked=new Date().toISOString();
+        if(code.status==='fulfilled'){try{let v=JSON.parse(code.value).dashboard_version;if(typeof v==='string'&&/^\d+\.\d+(?:\.\d+)?$/.test(v)){advertisedVersion=v;pendingCode=newerVersion(v);if(!pendingCode)codeUpdateWarning='';}}catch{}}
+        let changed=false;
+        if(metrics.status==='fulfilled'){try{const candidate=JSON.parse(metrics.value);if(!candidate||candidate.schema!==1||!Number.isFinite(Date.parse(candidate.observed_at))||!arr(candidate.chains).length||!candidate.summary)throw Error('Invalid metrics');if(data&&Date.parse(candidate.observed_at)<Date.parse(data.observed_at))throw Error('Older response');if(data&&Date.parse(candidate.observed_at)>Date.now()+300000)throw Error('Future-dated response');pendingData=metrics.value!==loadedMetricsText;refreshError='';if(autoRefresh&&pendingData){acceptMetrics(metrics.value);changed=true;}}catch{refreshError='Metrics check failed; retained data';}}else refreshError='Metrics check failed; retained data';
+        {const apply=autoRefresh;const results=await Promise.allSettled([loadPublishedGovernance(false,true,!apply),loadDailyGovernance(true,!apply)]);if(local||generation!==sourceGeneration)return;const auditChanged=results.some(r=>r.status==='fulfilled'&&r.value===true);if(!apply||!autoRefresh)pendingData=pendingData||auditChanged;else if(changed||pendingRender||auditChanged&&['#treasury','#distribution','#sources'].includes(location.hash))renderPreservingView();}
+        showUpdate();
+    }finally{checking=false;}
+}
+async function load(manual=false){if(loading)return;loading=true;refreshFeedback='';showUpdate();const generation=++sourceGeneration;++governanceRequest;++dailyMovementRequest;try{let raw=await readCompleteMetrics();if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;acceptMetrics(raw,local);local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');render();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}catch(e){if(generation!==sourceGeneration)return;refreshError='Data refresh failed; retained data.';notice('Could not load metrics.json. '+e.message+' '+(data?'Showing last loaded data.':'Use Open JSON or run a local HTTP server.'));}finally{loading=false;showUpdate();}if(generation!==sourceGeneration||local)return;void loadPublishedGovernance();void loadDailyGovernance();void checkUpdates();}
+$('update').onclick=()=>{if(pendingCode)void installDashboardUpdate();else if(pendingData)void load(true);};
+$('download').addEventListener('click',e=>{if(local||!loadedMetricsText)return;e.preventDefault();const url=URL.createObjectURL(new Blob([loadedMetricsText],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='metrics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+document.addEventListener('focusout',()=>{if(pendingRender)setTimeout(()=>{if(pendingRender&&!local)renderPreservingView()},0)});for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('close',()=>{if(pendingRender&&!local)renderPreservingView()});
+$('autoRefresh').onclick=()=>{autoRefresh=!autoRefresh;try{localStorage.setItem('gf-auto-refresh',autoRefresh?'on':'off')}catch{}showUpdate();if(autoRefresh&&!local){void load();}};
+versionLabel();
+// Single fixed tooltip, outside table overflow containers. Hover and focus require no click.
+const metricTooltip=$('metricTooltip');
+let metricAnchor=null, metricTimer=null, metricInput='keyboard', metricPinned=false;
+const infoButton=e=>e.target instanceof Element?e.target.closest('button[data-info],button.execution-quote'):null;
+function renderMetricPreview(btn){
+    metricTooltip.classList.toggle('execution-preview',!btn.dataset.info);
+    metricTooltip.replaceChildren();
+    if(btn.dataset.info){metricTooltip.textContent=cleanText(btn.dataset.info);return;}
+    const title=document.createElement('strong');title.className='execution-preview-title';title.textContent=btn.dataset.executionTitle||'Cost details';
+    const template=document.createElement('template');template.innerHTML=btn.dataset.executionDetails||'';
+    // Preview only text and layout from the same internally generated details as the click dialog.
+    for(const node of template.content.querySelectorAll('a,button,input,select,textarea'))node.replaceWith(document.createTextNode(node.textContent));
+    metricTooltip.append(title,template.content);
+}
+function cancelMetricHide(){clearTimeout(metricTimer);metricTimer=null;}
+function hideMetric(){cancelMetricHide();if(metricAnchor)metricAnchor.removeAttribute('aria-describedby');metricAnchor=null;metricPinned=false;if((typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.hidePopover();metricTooltip.hidden=true;document.body.append(metricTooltip);}
+function positionMetric(){
+    if(!metricAnchor)return;
+    if(!metricAnchor.isConnected){hideMetric();return;}
+    const r=metricAnchor.getBoundingClientRect(), w=document.documentElement.clientWidth, h=window.innerHeight, pad=10, gap=7;
+    // Do not leave a floating explanation behind when the trigger scrolls out of view.
+    if(r.bottom<=0||r.top>=h||r.right<=0||r.left>=w){hideMetric();return;}
+    const clip=metricAnchor.closest('.tablewrap');
+    if(clip){const c=clip.getBoundingClientRect();if(r.right<=c.left||r.left>=c.right||r.bottom<=c.top||r.top>=c.bottom){hideMetric();return;}}
+    const below=h-r.bottom-gap-pad, above=r.top-gap-pad;
+    const maxW=Math.max(1,w-2*pad);
+    metricTooltip.style.maxWidth=Math.min(metricAnchor.matches('.execution-quote')?480:360,maxW)+'px';
+    metricTooltip.style.maxHeight=Math.max(32,Math.max(below,above))+'px';
+    const t=metricTooltip.getBoundingClientRect();
+    const top=below>=t.height||below>=above?r.bottom+gap:r.top-gap-t.height;
+    metricTooltip.style.left=Math.max(pad,Math.min(w-pad-t.width,r.left+r.width/2-t.width/2))+'px';
+    metricTooltip.style.top=Math.max(pad,Math.min(h-pad-t.height,top))+'px';
+}
+function showMetric(btn,pinned=false){
+    cancelMetricHide();if(metricAnchor&&metricAnchor!==btn)metricAnchor.removeAttribute('aria-describedby');
+    metricAnchor=btn;metricPinned=pinned;renderMetricPreview(btn);const host=btn.closest('dialog[open]')||document.body;if(metricTooltip.parentElement!==host){if((typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.hidePopover();host.append(metricTooltip);}metricTooltip.hidden=false;if(typeof metricTooltip.showPopover==='function'&&!(typeof metricTooltip.hidePopover==='function'&&metricTooltip.matches(':popover-open')))metricTooltip.showPopover();
+    btn.setAttribute('aria-describedby',metricTooltip.id);positionMetric();
+}
+function scheduleMetricHide(){cancelMetricHide();metricTimer=setTimeout(()=>{if(!metricPinned)hideMetric();},180);}
+document.addEventListener('pointerover',e=>{const b=infoButton(e);if(b&&e.pointerType!=='touch'&&!b.contains(e.relatedTarget)){metricInput='mouse';showMetric(b);}});
+document.addEventListener('pointerout',e=>{const b=infoButton(e);if(b===metricAnchor&&b&&!b.contains(e.relatedTarget)&&e.pointerType!=='touch'&&!(metricInput==='keyboard'&&document.activeElement===b))scheduleMetricHide();});
+metricTooltip.addEventListener('pointerenter',cancelMetricHide);
+metricTooltip.addEventListener('pointerleave',()=>{if(!(metricInput==='keyboard'&&document.activeElement===metricAnchor))scheduleMetricHide();});
+document.addEventListener('pointerdown',e=>{metricInput=e.pointerType||'mouse';if(metricAnchor&&!infoButton(e)&&!metricTooltip.contains(e.target))hideMetric();},true);
+document.addEventListener('focusin',e=>{const b=infoButton(e);if(b&&metricInput!=='touch')showMetric(b);else if(!b&&metricAnchor)hideMetric();});
+document.addEventListener('focusout',e=>{if(infoButton(e)===metricAnchor&&!metricPinned)scheduleMetricHide();});
+document.addEventListener('keydown',e=>{metricInput='keyboard';if(e.key==='Escape'&&metricAnchor){hideMetric();e.preventDefault();}});
+document.addEventListener('click',e=>{const b=infoButton(e);if(b&&b.dataset.info&&(e.pointerType==='touch'||metricInput==='touch')){if(metricAnchor===b&&metricPinned)hideMetric();else showMetric(b,true);}});
+for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('close',()=>{if(metricAnchor&&dialog.contains(metricAnchor))hideMetric();});
+window.addEventListener('resize',positionMetric);window.addEventListener('scroll',positionMetric,true);
+$('refresh').onclick=async()=>{await load(true);};$('chartDialog').addEventListener('close',hideChartPoint);
+const themeNames=['synthwave','dark','light'];let currentTheme='dark';
+function setTheme(name){currentTheme=themeNames.includes(name)?name:'dark';document.body.classList.remove('synthwave','dark');if(currentTheme!=='light')document.body.classList.add(currentTheme);$('theme').textContent=({synthwave:'Synthwave',dark:'Dark',light:'Light'})[currentTheme];$('theme').setAttribute('aria-label','Theme: '+currentTheme+'. Click to change');}
+try{setTheme(localStorage.getItem('gf-theme-v2')||'dark')}catch{setTheme('dark')}
+$('theme').onclick=()=>{setTheme(themeNames[(themeNames.indexOf(currentTheme)+1)%themeNames.length]);try{localStorage.setItem('gf-theme-v2',currentTheme)}catch{}};
+$('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const candidate=validate(JSON.parse(await f.text()));++sourceGeneration;++governanceRequest;++dailyMovementRequest;data=candidate;local=true;pendingRender=false;pendingData=false;pendingCode=false;advertisedVersion=null;codeUpdateWarning='';refreshFeedback='';showUpdate();versionLabel();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);$('download').href=objectUrl;notice('Viewing local JSON. Automatic refresh is disabled until Refresh is pressed.');render()}catch(err){notice(err.message)}e.target.value=''};
+window.addEventListener('hashchange',()=>{selectedChain='all';render();window.scrollTo(0,0)});setInterval(checkUpdates,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkUpdates();}});setInterval(updateStatus,60000);showUpdate();load();
+
+document.addEventListener("click",e=>{let b=e.target.closest?.("button.contract-details");if(b)showContractDetails(b);});
+
+function filterAliasDirectory(){const root=document.querySelector('.wallet-directory');if(!root)return;const q=$('aliasSearch').value.toLowerCase(),c=$('aliasChain').value;for(const r of root.querySelectorAll('tbody tr'))r.hidden=!(r.textContent.toLowerCase().includes(q)&&(!c||r.cells[0]?.textContent.trim()===c));}
+document.addEventListener('input',e=>{if(e.target.id==='aliasSearch')filterAliasDirectory();});
+document.addEventListener('change',e=>{if(e.target.id==='aliasChain')filterAliasDirectory();});
+document.addEventListener('click',async e=>{const b=e.target.closest?.('.copy-wallet-address');if(b){try{await navigator.clipboard.writeText(b.dataset.address);b.textContent='✓';b.title='Copied';}catch{const t=document.createElement('textarea');t.value=b.dataset.address;t.style.position='fixed';t.style.opacity='0';(b.closest('dialog')||document.body).append(t);t.select();let ok=false;try{ok=document.execCommand('copy');}catch{}t.remove();b.textContent=ok?'✓':'!';b.title=ok?'Copied':'Copy unavailable';}b.setAttribute('aria-label',b.title+' '+b.dataset.address);setTimeout(()=>{b.textContent='⧉';b.title='Copy address';b.setAttribute('aria-label','Copy address '+b.dataset.address);},1800);}});
+
+document.getElementById("skipContent")?.addEventListener("click",e=>{e.preventDefault();document.getElementById("content")?.focus();document.getElementById("content")?.scrollIntoView();});
+
+// Native dialogs keep cost details outside scrollable tables, including on mobile.
+document.addEventListener('click',e=>{
+    const quote=e.target.closest?.('button.execution-quote');
+    if(quote){$('executionDialogTitle').textContent=quote.dataset.executionTitle;$('executionDialogContent').innerHTML=quote.dataset.executionDetails;hideMetric();$('executionDialog').showModal();return;}
+    const expand=e.target.closest?.('button.execution-expand');
+    if(expand){const matrix=expand.closest('.panel')?.querySelector('.execution-matrix');if(!matrix)return;const context=document.createElement('p');context.className='sub execution-expanded-context';context.textContent=[...expand.closest('.panel').querySelectorAll('select')].map(select=>{const label=select.closest('.filters')?.querySelector('label')?.textContent;return [label,select.selectedOptions[0]?.textContent].filter(Boolean).join(': ');}).join(' · ');$('executionMatrixBody').replaceChildren(context,matrix.cloneNode(true));$('executionMatrixTitle').textContent=(expand.closest('.panel')?.querySelector('h2')?.textContent||'Execution matrix')+' · '+(expand.dataset.marketLabel||tierAsset+'/USD');hideMetric();$('executionMatrixDialog').showModal();}
+});

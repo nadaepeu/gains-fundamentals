@@ -57,3 +57,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v2.46: Show per-chain governance index coverage and discovery gaps on Timelocks alongside the vault queue watch; keep complete authority discovery open.
 
 - [x] v2.47: Show archive recovery progress and failed dates alongside historical stock coverage; recovered rows are not proof of complete metric coverage. Live backfill verification pending.
+
+- [x] v2.48: Split dashboard source into ordered sections and check the generated classic-script bundle during deployment; independent modules and measured performance improvements remain open.
