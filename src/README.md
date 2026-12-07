@@ -4,7 +4,11 @@ Edit these ordered classic-script sections, not the generated root `app.js`. The
 
 - `01-core.js`: configuration, formatting and shared helpers.
 - `02-charts.js`: historical chart rendering and interaction.
-- `03-accounting.js`: custody, supply, treasury, vault and history views.
+- `03-accounting.js`: shared accounting helpers, custody and supply charts, Overview.
+- `03a-governance-reports.js`: published governance reports and movement views.
+- `03b-treasury-supply.js`: treasury activity, supply and vault yield views.
+- `03c-live-vaults.js`: live vault RPC, coverage and epoch views.
+- `03d-onchain-history.js`: mint/burn and on-chain history views.
 - `04-markets.js`: market benchmarks and execution comparisons.
 - `05-governance-sources.js`: releases, governance, source diagnostics and distribution.
 - `06-ui-runtime.js`: rendering, publication loading, updates and UI interactions.

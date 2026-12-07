@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='2.56';
+const DASHBOARD_VERSION='2.57';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -1884,8 +1884,9 @@ function sortableTables(root,route){
         for(const row of rows){let label=row.cells[0]?.textContent.trim()||'';if(/^(?:Configured chain sum|Four-chain sum|All chains|Total|Aggregate|Subtotal)(?:$|\s*[·:(])/i.test(label)||row.classList.contains('total'))row.classList.add('total');}
         const original=new Map(rows.map((r,i)=>[r,i]));
         function apply(col,dir){
+            const keys=new Map(rows.map(r=>[r,{total:r.classList.contains('total'),value:sortValue(r.cells[col])}]));
             headers.forEach((h,i)=>h.setAttribute('aria-sort',i===col?(dir===1?'ascending':'descending'):'none'));
-            rows.sort((a,b)=>{if(a.classList.contains('total')!==b.classList.contains('total'))return a.classList.contains('total')?1:-1;if(a.classList.contains('total'))return original.get(a)-original.get(b);let x=sortValue(a.cells[col]),y=sortValue(b.cells[col]);if(!x||!y)return x? -1:y?1:original.get(a)-original.get(b);let cmp=x.type!==y.type?x.type-y.type:x.type===0?x.value-y.value:collator.compare(x.value,y.value);return dir*cmp||original.get(a)-original.get(b);});
+            rows.sort((a,b)=>{const ka=keys.get(a),kb=keys.get(b);if(ka.total!==kb.total)return ka.total?1:-1;if(ka.total)return original.get(a)-original.get(b);let x=ka.value,y=kb.value;if(!x||!y)return x? -1:y?1:original.get(a)-original.get(b);let cmp=x.type!==y.type?x.type-y.type:x.type===0?x.value-y.value:collator.compare(x.value,y.value);return dir*cmp||original.get(a)-original.get(b);});
             for(const r of rows)body.append(r);
             sortPrefs.set(key,{col,dir});
         }

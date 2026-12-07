@@ -79,3 +79,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Pages deployment hotfix reported working by operator; retain separate build/deploy jobs and live version verification.
 
 - [x] Add directional opening/closing fee scenarios on filled quotes and require matched book/funding timestamps for combined costs (v2.56). Historical measured fee matrix remains separate; live verification pending.
+
+- [x] v2.57: Split accounting source into focused sections and cache table sort keys per invocation; preserve single deployment bundle and Pages hotfix. Browser performance measurements remain pending.
