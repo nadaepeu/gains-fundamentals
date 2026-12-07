@@ -1,0 +1,21 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const src = fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+const part = (start,end) => src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
+const ctx = vm.createContext({console, location:{hash:'#vaults'}, render(){}, data:null, selectedChain:'all'});
+vm.runInContext(part('const $=','const link=')+part('const sum=','let collateralScale=')+part('const filtered=','const a=')+part('function addressKey','function aliasRows')+`const vaultCollateralUnit=v=>v.asset_symbol;`+part('const liveVaultRPC=','// Subtract exact decimal')+part('async function readLiveVaultChain','async function refreshLiveVaults')+part('function liveVaultRows','function liveVaultPanel'),ctx);
+(async()=>{
+const address='0x'+'1'.repeat(40), asset='0x'+'2'.repeat(40), v={chain:'arbitrum',vault:'gDAI',contract:address,asset,asset_symbol:'DAI',price_usd:1,cash:'9999',lp_claims:'1',collateralization_pct:999};
+ctx.data={vaults:[v]};
+assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),null);
+const word=x=>'0x'+BigInt(x).toString(16).padStart(64,'0');
+let calls=[];ctx.rpc=async(method,params)=>{calls.push([method,params]);if(method==='eth_chainId')return '0xa4b1';if(method==='eth_getBlockByNumber')return {hash:'0xabc',number:'0x100',timestamp:'0x69000000'};const {to,data}=params[0];assert.equal(params[1],'0x100');let selector=data.slice(0,10);if(selector==='0x38d52e0f')return word(asset);if(selector==='0x313ce567')return word(18);if(selector==='0x70a08231')return word(1200n*10n**18n);if(selector==='0xc63384ab')return word(110n*10n**18n);if(selector==='0x18160ddd')return word(1000n*10n**18n);if(selector==='0x07a2d13a')return word(BigInt('0x'+data.slice(10)));if(selector==='0x3cc77527')return word(5n*10n**16n);if(selector==='0x75cd9da9')return word(25n*10n**18n);if(selector==='0xd8bdfd48')return word(2);if(selector==='0x66d8ecf1')return word(0);throw Error('unsupported');};
+await vm.runInContext(`(async()=>{liveVaultResults.arbitrum=await readLiveVaultChain('arbitrum',data.vaults,rpc);liveVaultSource=data;})()`,ctx);
+let r=vm.runInContext('liveVaultRows()[0]',ctx);assert.equal(r.cash,1200);assert.equal(r.lp_claims,1000);assert.equal(r.cashRatio,120);assert.equal(r.collateralization_pct,110);assert.equal(Number(r.live.mint),0.05);assert.equal(Number(r.live.share),1);assert.equal(Number(r.live.burn),25);assert.equal(r.live.withdraw,'2');
+let t=vm.runInContext('liveVaultTotals(liveVaultRows())',ctx);assert.equal(t.cashRatio,120);assert.ok(Math.abs(t.contract-110)<1e-9);assert.ok(Math.abs(t.oc-100)<1e-9);
+vm.runInContext('liveVaultResults.arbitrum.rows[0].claims=null',ctx);assert.equal(vm.runInContext('liveVaultRows()[0].cashRatio',ctx),null);assert.equal(vm.runInContext('liveVaultTotals(liveVaultRows()).contract',ctx),null);
+vm.runInContext('data={...data}',ctx);assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),null);
+assert.ok(src.includes("entering||liveVaultSource!==data"));assert.ok(src.indexOf("+liveVaultPanel()+panel('Historical & epoch data'")>0);
+console.log('Live vault mock RPC, pinned block, ratios, controls, missing inputs and snapshot invalidation passed.');
+})().catch(e=>{console.error(e);process.exitCode=1;});
