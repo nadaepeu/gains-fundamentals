@@ -11,6 +11,10 @@ const run=s=>vm.runInContext(s,ctx), count=(s,r)=>(s.match(r)||[]).length;
 for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
  const html=run(`renderers.${page}()`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
 }
+assert.ok(run('allPeriodValuation()').includes('gTrade valuation across all periods'));
+assert.ok(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2,valuation_period_status:{"1d":{revenue:"incomplete_window"}}},"revenue","1d")').includes('Incomplete window'));
+assert.equal(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2},"revenue","1d")'),'2×');
+assert.ok(run('history()').includes('On-chain history'));
 const supply=run('supplyPage()');assert.equal(count(supply,/id="custodyMetric"/g),1);assert.equal(count(supply,/id="custodyUnit"/g),1);assert.ok(!supply.includes('<h2>Arbitrum · Official stake history (GNS)</h2>'));assert.equal(count(run('stakingExchangeSupplyCharts()'),/class="panel chart-card"/g),1);
 assert.ok(run('custodyUnit="pct";stakingExchangeSupplyCharts()').includes('history (% of supply)'));
 for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Governance operation history'],['vault','Vault collateral transfers'],['wallet','Treasury wallet activity']])assert.ok(run(`historyView='${mode}';history()`).includes(title),mode);
@@ -229,3 +233,7 @@ assert.equal(run('executionMatrixRows("fee").length'),0);
 console.log('Independent fee fallback, stale exclusion and $100k REST scope passed.');
 
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]).slice(-3),["news","timelocks","sources"]);
+
+assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#history">On-chain history</a>'));

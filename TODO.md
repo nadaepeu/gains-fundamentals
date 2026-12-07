@@ -40,3 +40,10 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Global issuance remains unverified until complete bridge history and escrow reconciliation are available.
 
 - [x] Separate Changelog and Timelocks navigation (v2.41); retain governance history access and verify browser navigation.
+
+- [x] v2.42: Display all five GNS valuation periods side by side and expose per-metric unavailable reasons.
+- [ ] Verify live financial adapter coverage, annualized values and lifetime scope; retain missing values.
+
+- [x] v2.42: Place Changelog and Timelocks immediately before Sources & coverage.
+
+- [x] v2.42: Rename History to On-chain history; preserve #history links.
