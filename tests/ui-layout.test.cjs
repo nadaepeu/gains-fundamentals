@@ -86,6 +86,9 @@ const chainArchive=run(`exchangeFlowsPanel({exchange_flow_archive:{chain_coverag
 assert.match(chainArchive,/Distinct windows/);assert.match(chainArchive,/Conflicting windows/);assert.match(chainArchive,/Base/);assert.doesNotMatch(chainArchive,/Polygon/);
 
 assert.ok(run("protocolAssetsPanel()").includes("Total including operating wallet"));
+assert.ok(run("protocolAssetsPanel()").includes("Treasury token balances"));
+assert.ok(run("assetHistory()").includes("Treasury token balances"));
+assert.match(shell,/id="metricTooltip" role="tooltip" popover="manual"/);
 assert.ok(!run("protocolAssetsPanel()").includes("(conditional)"));
 assert.ok(!run("assetHistory()").includes("(conditional)"));
 assert.ok(run("operatingWalletPanel()").includes("confirmed operating wallet"));
