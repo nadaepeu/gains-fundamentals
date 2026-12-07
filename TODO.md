@@ -156,3 +156,8 @@ Maintain with each release; distinguish implementation from live verification.
 ## v2.81
 - [x] Display daily retirement custody, distinct evidence, retained receipts and conditional supply scenarios; show recovered archive days.
 - [ ] Verify live archive coverage; preserve missing values and keep legacy exposure separate from effective supply.
+
+## v2.82
+
+- Show ApeChain inventory freshness and completeness separately from canonical backing.
+- Pending: live recovery and pinned bridge mapping verification.
