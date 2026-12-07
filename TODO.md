@@ -123,3 +123,6 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.71: Identify shared vs independent supply-only snapshot reconciliation; display independent scan coverage and failures without implying vault or governance completeness.
 - [ ] Verify Base/Polygon live reconciliation and independent scan budgets; long-window history still needs shared-event coverage or separately indexed evidence.
+
+- [x] v2.72: show independent governance claim scan evidence per vault reporting period.
+- [ ] Verify live claim-only coverage and shared-index recovery; retain distinction from independent supply reconciliation.
