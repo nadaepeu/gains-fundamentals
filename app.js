@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='1.75';
+const DASHBOARD_VERSION='1.76';
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
@@ -937,8 +937,9 @@ function vaultBalanceEvidence(scans){
 }
 function vaultIndexStatus(r){
     const q=r.range_integrity;
-    if(q)return 'Stored index error · '+fmt(q.gaps,0)+' gaps · '+fmt(q.overlaps,0)+' overlaps · '+fmt(q.invalid_ranges,0)+' invalid ranges';
-    return r.status||(r.complete?'Rolling scan complete':'Rolling scan gap');
+    const repair=r.gap_repair, suffix=repair?' · Gap repair: '+repair.status+' ('+fmt(repair.blocks,0)+' blocks)':'';
+    if(q)return 'Stored index error · '+fmt(q.gaps,0)+' gaps · '+fmt(q.overlaps,0)+' overlaps · '+fmt(q.invalid_ranges,0)+' invalid ranges'+suffix;
+    return (r.status||(r.complete?'Rolling scan complete':'Rolling scan gap'))+suffix;
 }
 function vaultTokenTransfersPanel(){
     const scans=timelockGroups().filter(([c,g])=>(selectedChain==='all'||c===selectedChain)&&g.vault_token_transfers).map(([c,g])=>({chain:c,...g.vault_token_transfers}));
