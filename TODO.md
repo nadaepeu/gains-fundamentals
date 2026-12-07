@@ -84,3 +84,6 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.58: Show independently reconciled pinned inventories, canonical escrow deductions and exact residuals on Token supply. Preserve existing valuation basis and keep global supply explicitly unverified.
 - [ ] Verify production reconciliation and add global issuance only after complete route/escrow and in-flight transfer coverage.
+
+- [x] v2.59: Add dated reference fee scenarios for documented DEX/CEX tiers and separate indicative matrix modes; preserve measured-only history and rankings.
+- [ ] P0: Verify live per-venue fee/spread coverage, including variable market fees and oracle-priced venues. Refresh dated reference assumptions before expiry.
