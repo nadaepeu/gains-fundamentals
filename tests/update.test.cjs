@@ -10,16 +10,16 @@ const ctx=vm.createContext({console,URL,Date:TestDate,document:{addEventListener
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
 (async()=>{
-assert.equal(run('newerVersion("2.16","2.9")'),true);assert.equal(run('newerVersion("2.09","2.09")'),false);assert.equal(run('newerVersion("invalid")'),false);
-run(`pendingCode=true;advertisedVersion='2.17';freshText=async f=>f==='index.html'?'<link href="style.css?v=2.16"><script defer src="app.js?v=2.16"></script>':"const DASHBOARD_VERSION='2.17'"`);
+assert.equal(run('newerVersion("2.17","2.9")'),true);assert.equal(run('newerVersion("2.09","2.09")'),false);assert.equal(run('newerVersion("invalid")'),false);
+run(`pendingCode=true;advertisedVersion='2.18';freshText=async f=>f==='index.html'?'<link href="style.css?v=2.17"><script defer src="app.js?v=2.17"></script>':"const DASHBOARD_VERSION='2.18'"`);
 await run('installDashboardUpdate()');assert.equal(location.destination,undefined);assert.match(get('refreshWarning').textContent,/deployment not ready/);assert.equal(get('refresh').disabled,false);
-run(`freshText=async f=>f==='index.html'?'<link href="style.css?v=2.17"><script defer src="app.js?v=2.17"></script>':f.startsWith('style.css')?'/* Dashboard version: 2.17 */':"const DASHBOARD_VERSION='2.16'"`);
+run(`freshText=async f=>f==='index.html'?'<link href="style.css?v=2.18"><script defer src="app.js?v=2.18"></script>':f.startsWith('style.css')?'/* Dashboard version: 2.18 */':"const DASHBOARD_VERSION='2.17'"`);
 await run('installDashboardUpdate()');assert.equal(location.destination,undefined);
-run(`freshText=async f=>f==='index.html'?'<link href="style.css?v=2.17"><script defer src="app.js?v=2.17"></script>':f.startsWith('style.css')?'/* Dashboard version: 2.16 */':"const DASHBOARD_VERSION='2.17'"`);
+run(`freshText=async f=>f==='index.html'?'<link href="style.css?v=2.18"><script defer src="app.js?v=2.18"></script>':f.startsWith('style.css')?'/* Dashboard version: 2.17 */':"const DASHBOARD_VERSION='2.18'"`);
 await run('installDashboardUpdate()');assert.equal(location.destination,undefined);
-run(`freshText=async f=>f==='index.html'?'<link href="style.css?v=2.17"><script defer src="app.js?v=2.17"></script>':f.startsWith('style.css')?'/* Dashboard version: 2.17 */':"const DASHBOARD_VERSION='2.17'"`);
-await run('installDashboardUpdate()');assert.match(location.destination,/\/gains-fundamentals\/index\.html\?update=2\.17-\d+#vaults$/);
-run(`data=validate(snapshot);loadedMetricsText=JSON.stringify(snapshot);autoRefresh=true;local=false;pendingCode=true;let nextSnapshot={...snapshot,collector_version:'0.5.93',observed_at:new Date(Date.parse(snapshot.observed_at)+3600000).toISOString()};freshText=async f=>f==='version.json'?'{"dashboard_version":"2.17"}':JSON.stringify(nextSnapshot);readPublicationManifest=async()=>{};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;renderPreservingView=()=>{}`);
+run(`freshText=async f=>f==='index.html'?'<link href="style.css?v=2.18"><script defer src="app.js?v=2.18"></script>':f.startsWith('style.css')?'/* Dashboard version: 2.18 */':"const DASHBOARD_VERSION='2.18'"`);
+await run('installDashboardUpdate()');assert.match(location.destination,/\/gains-fundamentals\/index\.html\?update=2\.18-\d+#vaults$/);
+run(`data=validate(snapshot);loadedMetricsText=JSON.stringify(snapshot);autoRefresh=true;local=false;pendingCode=true;let nextSnapshot={...snapshot,collector_version:'0.5.93',observed_at:new Date(Date.parse(snapshot.observed_at)+3600000).toISOString()};freshText=async f=>f==='version.json'?'{"dashboard_version":"2.18"}':JSON.stringify(nextSnapshot);readPublicationManifest=async()=>{};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;renderPreservingView=()=>{}`);
 await run('checkUpdates()');assert.equal(run('data.collector_version'),'0.5.93');assert.equal(run('data.observed_at'),new Date(clock-3600000).toISOString());assert.equal(run('pendingCode'),true);assert.equal(run('pendingData'),false);
 run(`let futureSnapshot={...snapshot,observed_at:new Date(Date.now()+3600000).toISOString()};freshText=async f=>f==='version.json'?'{}':JSON.stringify(futureSnapshot)`);
 await run('checkUpdates()');assert.equal(run('data.collector_version'),'0.5.93');assert.match(get('refreshWarning').textContent,/Metrics check failed/);assert.throws(()=>run('acceptMetrics(JSON.stringify(futureSnapshot))'),/Future-dated/);

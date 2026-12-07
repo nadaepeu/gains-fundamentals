@@ -119,3 +119,15 @@ run(`a().execution_history.paired_daily=[{basis:'open',asset:'BTC',venue:'hyperl
 assert.match(run('executionComparisonPanel()'),/Hyperliquid/);
 assert.match(run('executionComparisonPanel()'),/not a cost-advantage ranking/);
 assert.match(run('executionComparisonPanel()'),/2 bps/);
+
+run(`data.benchmarks=data.benchmarks.filter(b=>b.id!=='perp-funding');data.benchmarks.push({id:'perp-funding',unit:'bp',metric:'Funding cost to hold a long 24h',as_of:data.observed_at,stale:false,rows:[{slug:'hyperliquid',venue:'Hyperliquid',value:3,p90:-2,p99:0,success_pct:100},{slug:'gains',venue:'Gains',value:1,p90:1,success_pct:100},{slug:'gmx',venue:'GMX',value:1,p90:1,success_pct:100},{slug:'missing',venue:'Missing',value:2,success_pct:100}]});tierAsset='BTC';venueFilter='all';fundingSide='long';fundingHours='24'`);
+assert.equal(run('fundingMatrixRows().length'),1);
+assert.equal(run('fundingMatrixRows()[0].rate'),-2);
+assert.equal(run('fundingScenario(-2,8,"short")'),2/3);
+assert.match(run('fundingMatrix()'),/Received/);
+assert.match(run('benchmark="perp-funding";marketExecution()'),/Funding cost matrix/);
+assert.doesNotMatch(run('marketExecution()'),/Execution cost matrix/);
+assert.match(run('fundingMatrix()'),/aria-haspopup="dialog"/);
+assert.equal(run('tierAsset="SOL";fundingMatrixRows()[0].rate'),0);
+assert.equal(run('data.benchmarks.find(b=>b.id==="perp-funding").stale=true;fundingMatrixRows().length'),0);
+console.log('Funding matrix signed costs, market mapping, missing values and staleness passed.');
