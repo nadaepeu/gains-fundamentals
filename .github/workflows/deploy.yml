@@ -7,36 +7,80 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
+    permissions:
+      contents: read
+      pages: write
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+      dashboard_version: ${{ steps.version.outputs.value }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
       - name: Verify dashboard source bundle
         run: node scripts/build-app.cjs --check && node --check app.js
-
+      - name: Record dashboard version
+        id: version
+        run: echo "value=$(node -p 'require("./version.json").dashboard_version')" >> "$GITHUB_OUTPUT"
       - name: Configure Pages
         uses: actions/configure-pages@v5
-
       - name: Upload website
+        id: upload
         uses: actions/upload-pages-artifact@v4
         with:
           path: "."
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for uploaded artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --paginate | jq -e --arg id "$ARTIFACT_ID" 'any(.artifacts[]; .name == "github-pages" and .expired == false and ($id == "" or (.id | tostring) == $id))' > /dev/null; then
+              echo "Pages artifact metadata is visible."
+              exit 0
+            fi
+            echo "Artifact not visible yet (attempt $attempt/12)."
+            sleep 10
+          done
+          echo "::error::Pages artifact metadata remained unavailable. Re-run all jobs."
+          exit 1
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify published dashboard version
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED: ${{ needs.build.outputs.dashboard_version }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            actual=$(curl -fsSL --max-time 15 "${PAGE_URL%/}/version.json?run=$GITHUB_RUN_ID&attempt=$attempt" | jq -er '.dashboard_version' || true)
+            if [ "$actual" = "$EXPECTED" ]; then
+              echo "Published dashboard version: $actual"
+              exit 0
+            fi
+            echo "Expected $EXPECTED, received ${actual:-unavailable} (attempt $attempt/12)."
+            sleep 10
+          done
+          echo "::error::Deployment reported success but public dashboard version did not match."
+          exit 1
