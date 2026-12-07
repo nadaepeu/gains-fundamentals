@@ -252,6 +252,22 @@ function recentVaultEventsPanel(){
 
 function assetOperationEvidenceLabel(status){return ({lp_operation:'LP operation',depletion_operation:'Depletion operation',scheduled_send:'Scheduled collateral send',unverified_send:'Unverified send',receipt_unavailable:'Receipt unavailable',send_parameters_unavailable:'Parameters unavailable',matched_send_candidate:'Matched send · OC purpose unverified',ambiguous_send:'Ambiguous send evidence',send_not_matched:'Send not matched',unknown_operation:'Unknown operation'})[status]||'Not collected';}
 // These are receipt-matched send candidates, not an OC withdrawal ledger.
+function governanceDailyPanel(){
+    const h=a().governance_lifecycle_daily;
+    if(h?.status!=='observed')return panel('Daily governance call history','Exported call evidence only.','<p class="sub">Not collected yet.</p>');
+    const groups=new Map(), seen=new Map(), duplicates=new Set(), last=String(data.observed_at).slice(0,10);
+    for(const r of arr(h.rows)){
+        const d=Date.parse(r.day),k=JSON.stringify([r.chain,r.kind,r.day]);
+        if(typeof r.chain!=='string'||!['scheduled','executed','cancelled'].includes(r.kind)||!Number.isFinite(d)||new Date(d).toISOString().slice(0,10)!==r.day||r.day>last||!Number.isSafeInteger(r.count)||r.count<=0)continue;
+        if(seen.has(k))duplicates.add(k);else seen.set(k,r);
+    }
+    for(const [k,r] of seen){
+        if(duplicates.has(k))continue;
+        const g=JSON.stringify([r.chain,r.kind]);if(!groups.has(g))groups.set(g,[]);groups.get(g).push(r);
+    }
+    const charts=[...groups].map(([k,rows])=>{const [c,kind]=JSON.parse(k);return chart(chain(c)+' · '+kind+' calls',rows,'count',v=>fmt(v,0));});
+    return panel('Daily governance call history','Exported calls, not unique operations. Missing days are not zero.',`<p class="sub">${esc(fmt(h.exported_rows,0))} exported rows · ${esc(fmt(h.omitted_rows,0))} reported omitted · ${esc(fmt(h.conflicting_events,0))} conflicting events · ${duplicates.size} duplicate daily keys excluded.</p>`+(charts.length?chartGroup(...charts):'<p class="sub">No dated event evidence.</p>'));
+}
 function collateralSendHistoryContent(){
     const h=a().collateral_send_history;
     const heading='<h4>Historical matched collateral sends</h4>';
@@ -276,9 +292,10 @@ function collateralSendHistoryContent(){
     const label=r=>{const v=vault(r);return v?vaultLink(v):addressLink(r.chain,r.address);};
     const amount=(r,raw)=>{const v=compatible(r),d=v?.asset_decimals;return exactVaultAmount(raw,d)+(v&&Number.isInteger(d)&&d>=0&&d<=36?' '+vaultCollateralUnit(v):'');};
     const totals=[...groups.values()];
+    const charts=totals.filter(r=>{const d=compatible(r)?.asset_decimals;return Number.isInteger(d)&&d>=0&&d<=36;}).map(r=>{const v=compatible(r),d=v.asset_decimals;return chart(chain(r.chain)+' · '+v.vault+' matched sends (chart values rounded)',r.days.map(x=>({...x,amount:Number(x.assets_raw)/10**d})),'amount',n=>fmt(n,6)+' '+vaultCollateralUnit(v));});
     const coverage=`<p class="sub">All exported history: ${esc(fmt(h.matched_transactions,0))} matched transaction candidates · ${esc(fmt(h.excluded_transactions,0))} unmatched or incomplete · ${esc(fmt(h.ambiguous_transactions,0))} ambiguous · ${esc(fmt(h.invalid_send_rows,0))} invalid send rows. ${esc(fmt(h.controllers_with_history,0))} / ${esc(fmt(h.controllers,0))} controllers with history · ${esc(fmt(h.omitted_rows,0))} reported omitted rows${h.controllers_unknown_omission?' · '+esc(fmt(h.controllers_unknown_omission,0))+' controllers with unknown omissions':''}.</p>`;
     const excluded=invalid||duplicates.size?`<p class="sub">${invalid} invalid daily rows · ${duplicates.size} duplicate daily keys excluded by dashboard.</p>`:'';
-    return heading+'<p class="sub">Matched requested amount, recipient, vault event and underlying transfer; OC purpose unverified. Exported calls only, not lifetime totals. Period selection uses UTC calendar dates; absent days are not zero.</p>'+coverage+excluded+
+    return heading+'<p class="sub">Matched requested amount, recipient, vault event and underlying transfer; OC purpose unverified. Exported calls only, not lifetime totals. Period selection uses UTC calendar dates; absent days are not zero.</p>'+coverage+excluded+(charts.length?chartGroup(...charts):'')+
         (rows.length?table(['Vault','Collateral asset','Matched transactions','Observed amount'],totals,r=>[label(r),addressLink(r.chain,r.asset),fmt(r.transactions,0),esc(amount(r,r.total))])+`<details><summary>Daily matched send history (${rows.length} rows)</summary>${table(['Day','Vault','Asset','Transactions','Observed amount'],rows,r=>[esc(r.day),label(r),addressLink(r.chain,r.asset),fmt(r.count,0),esc(amount(r,BigInt(r.assets_raw)))])}</details>`:'<p class="sub">No matched send observations in this selection. This does not establish that no collateral was sent.</p>');
 }
 function ocAssetHistoryPanel(){
@@ -349,7 +366,7 @@ function governanceCoveragePanel(){
     const count=x=>Number.isSafeInteger(x)&&x>=0?fmt(x,0):'—';
     return panel('Governance coverage','Known controllers only; complete indexes do not establish complete authority discovery.',rows.length?table(['Chain','Index status','Complete / known','Active operations','Discovery gaps'],rows,r=>[esc(chain(r.chain)),esc(labels[r.status]||'Unknown'),r.status==='not_collected'?'—':count(r.complete_indexes)+' / '+count(r.controllers),count(r.active_operations),r.status==='not_collected'?'—':esc(count(r.unresolved_getters)+' unresolved getters · '+count(r.truncated_graphs)+' truncated graphs')+(arr(r.unindexed_candidates).length?'<details><summary>'+arr(r.unindexed_candidates).length+' unindexed candidates</summary>'+arr(r.unindexed_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')+(arr(r.custom_delay_candidates).length?'<details><summary>'+arr(r.custom_delay_candidates).length+' custom delay hints</summary>'+arr(r.custom_delay_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')]):'<p class="sub">Coverage summary not collected in this publication.</p>');
 }
-function timelocks(){return head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+timelockNewsPanel()+governanceCoveragePanel()+ocQueueCoveragePanel()+timelockLifecyclePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();}
+function timelocks(){return head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+timelockNewsPanel()+governanceCoveragePanel()+ocQueueCoveragePanel()+timelockLifecyclePanel()+governanceDailyPanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();}
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n),items=[...releases.map(r=>({date:r.published_date,kind:'Product release',title:r.title,source:r.source||url})),...pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source}))];
     const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Changelog'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;

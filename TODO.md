@@ -72,3 +72,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v2.52: Display daily receipt-matched collateral send candidates and exact per-vault/asset totals in Timelocks; retain explicit omitted and ambiguous evidence counts. Historical completeness and OC purpose remain unverified.
 
 - [x] v2.53: Show retained identified custody registry additions, removals and category changes; preserve comparable charts and distinguish missing discovery from pool closure. Live verification pending.
+
+- [x] v2.54: Chart dated governance calls and per-vault matched collateral sends; missing days are not zero, exact amounts remain in tables, and OC purpose is not verified. Live browser verification pending.

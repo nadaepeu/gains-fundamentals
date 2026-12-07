@@ -264,6 +264,11 @@ assert.match(run('collateralSendHistoryContent()'),/123,456,789,012,345\.678901 
 assert.match(run('collateralSendHistoryContent()'),/OC purpose unverified/);
 assert.match(run('collateralSendHistoryContent()'),/3 reported omitted rows/);
 assert.match(run('timelocks()'),/Historical matched collateral sends/);
+assert.match(run('collateralSendHistoryContent()'),/matched sends/);
+run(`a().governance_lifecycle_daily={status:'observed',rows:[{chain:'base',kind:'executed',day:data.observed_at.slice(0,10),count:2}],exported_rows:2,omitted_rows:0,conflicting_events:0}`);
+assert.match(run('governanceDailyPanel()'),/executed calls/);
+assert.match(run('governanceDailyPanel()'),/Missing days are not zero/);
+run('delete a().governance_lifecycle_daily');
 run('a().collateral_send_history.rows.push({...a().collateral_send_history.rows[0]})');
 assert.match(run('collateralSendHistoryContent()'),/1 duplicate daily keys excluded/);
 assert.doesNotMatch(run('collateralSendHistoryContent()'),/123,456,789,012,345/);
