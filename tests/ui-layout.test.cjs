@@ -8,6 +8,9 @@ const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addE
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 vm.runInContext('data=validate(snapshot)',ctx);
 const run=s=>vm.runInContext(s,ctx), count=(s,r)=>(s.match(r)||[]).length;
+assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS')`),/data-point="2026-12-07 · 12 GNS"/);
+assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`),/data-point="2026-12-07 17:00 · 12 GNS"/);
+assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),/data-point="2026-12-07 · CEX wallets · 12 GNS"/);
 for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
  const html=run(`renderers.${page}()`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
 }
