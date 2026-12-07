@@ -1,0 +1,22 @@
+# Gains Fundamentals — development backlog
+
+Maintain with each release; distinguish implementation from live verification.
+
+## P0 — accuracy and usability
+- [ ] Verify live Polygon holdings coverage after Monitor failover update.
+- [ ] Verify matrix fee/spread coverage and original hover/click pop-up behavior in browser, including mobile and keyboard.
+- [ ] Surface stale sources and incomplete coverage consistently; never display missing financial values as zero.
+
+## P1 — dashboard features
+- [ ] Display vault OC withdrawal/injection and governance operation history with status and transaction links.
+- [ ] Reconcile and visualize effective GNS supply, GFARM2, bridge and vault mint/burn history.
+- [ ] Show pair additions, removals, pauses and reactivations in News & Releases.
+- [ ] Complete daily/weekly/monthly/yearly/all-time revenue and valuation comparisons with consistent denominators.
+- [ ] Improve execution comparisons by direction, leverage, funding and closing cost.
+- [ ] Backfill holdings history when verified Monitor data becomes available.
+- [ ] Verify new holdings composition chart on live data, including partial days and registry changes.
+
+## P2 — maintenance
+- [ ] Simplify navigation and explanatory copy; expand browser interaction tests.
+- [ ] Refactor large dashboard modules and maintain shared data contracts with Monitor.
+- [x] Add comparable stacked GNS holdings history (v2.32).

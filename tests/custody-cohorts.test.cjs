@@ -28,3 +28,10 @@ assert.equal(hourly.length,1);assert.equal(hourly[0].totals.staking.gns,'12');as
 assert.equal(vm.runInContext('custodyHourlySeries(hourly,"totals","staking","abc","2026-12-07T12:30:00Z","7d").length',ctx),2);
 assert.equal(vm.runInContext('custodyHourlySeries(hourly,"totals","staking",null,"2026-12-07T12:30:00Z","7d").length',ctx),0);
 console.log('Hourly custody observation coverage, exact window boundaries and deduplication passed.');
+vm.runInContext(src.slice(src.indexOf('const holdingsCompositionKeys='),src.indexOf('function historyCharts()')),ctx);
+const composition=(day,key,complete=true,values=[10,0,20,30,40],total=100)=>({day,observed:{complete_identified:complete,coverage_key:key,gns:total,categories:['staking','legacy_staking','vault','cex','dex'].map((k,i)=>({key:k,gns:values[i],read_count:1,expected_count:1}))}});
+ctx.composition=[composition('2026-12-01','same'),composition('2026-12-02','changed'),composition('2026-12-03','same',false),composition('2026-12-04','same',true,[10,0,20,30,39]),composition('2026-12-05','same',true,[10,null,20,30,40]),composition('2026-12-06','same')];
+assert.deepEqual(Array.from(vm.runInContext('holdingsCompositionSeries(composition,"same")',ctx),r=>r.day),['2026-12-01','2026-12-06']);
+assert.equal(vm.runInContext('holdingsCompositionSeries(composition,null)',ctx).length,0);
+assert.ok(src.includes('holdingsCompositionChart(observedHistory,held.coverage_key,heldNames)'));
+console.log('Holdings composition: coverage changes, partial observations, missing values, reconciliation and legitimate zero passed.');
