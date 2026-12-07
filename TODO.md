@@ -126,3 +126,7 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.72: show independent governance claim scan evidence per vault reporting period.
 - [ ] Verify live claim-only coverage and shared-index recovery; retain distinction from independent supply reconciliation.
+
+### v2.73 — NFT bridge identity evidence
+- [x] Display token-ID discrepancies and retirement IDs, separate from count matches and eligibility; older snapshots remain readable.
+- [ ] Verify live enumerable coverage and add explorer links after token-ID mapping is confirmed.
