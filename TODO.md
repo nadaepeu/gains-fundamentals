@@ -28,3 +28,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Display custody snapshot time, provenance and legacy diagnostic status (v2.35); verify live Polygon coverage.
 
 - [x] Surface source-level pinned-block and custody freshness separately from coverage on Overview and Sources (v2.36); expand to financial and benchmark sources and verify live publication.
+
+- [x] Surface financial, benchmark, execution matrix and news source diagnostics; label documented pair status transitions (v2.37). Live validation and historical pair backfill remain pending.

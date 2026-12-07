@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({});
+vm.runInContext(src.slice(src.indexOf('function sourceAgeState('),src.indexOf('function sourceHealthWarning(')),ctx);
+vm.runInContext(src.slice(src.indexOf('function marketHealthState('),src.indexOf('function marketSources(')),ctx);
+const run=s=>vm.runInContext(s,ctx);ctx.now=Date.parse('2026-12-07T18:00:00Z');
+assert.equal(run("marketHealthState({cadence:'daily',observed_at:'2026-12-07T00:00:00Z'},now)"),'Fresh');
+assert.equal(run("marketHealthState({provider_stale:true},now)"),'Provider stale');
+assert.equal(run("marketHealthState({cadence:'daily'},now)"),'Unknown');
+assert.equal(run("pairTransitionLabel({previous_status:'inactive',new_status:'available'})"),'Documented reactivation');
+assert.equal(run("pairTransitionLabel({kind:'Pair status change'})"),'Pair status change');
+console.log('Market health and pair transition tests passed');
