@@ -97,3 +97,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Verify production share history and backfill older evidence; USD vault profitability and fee attribution remain separate tasks.
 
 - [x] Display exact-observation historical valuation recovery diagnostics (v2.63); verify recovered points and basis comparability on production data.
+
+- [x] Display comparable treasury USD mark changes (v2.64); [ ] verify live and backfill compatible inventory scopes; do not interpret changes as profit.
