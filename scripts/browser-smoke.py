@@ -67,7 +67,14 @@ def main():
                         expect(page.locator('#content')).to_contain_text('Centralized exchanges')
                         expect(page.get_by_text('Four-chain holdings summary', exact=False)).to_have_count(0)
                         page.locator('[data-distribution-view="all"]').click()
-                        page.locator('#distributionHistoryChoice').select_option('staking')
+                        expect(page.locator('#distributionHistoryChoice')).to_have_count(0)
+                    if section == 'overview':
+                        history = page.locator('#distributionHistoryChoice')
+                        expect(history).to_be_visible()
+                        history.select_option('staking')
+                        expect(history).to_have_value('staking')
+                        history.select_option('identified_holdings')
+                        expect(history).to_have_value('identified_holdings')
                     if section == 'vaults':
                         page.locator('[data-vault-view="performance"]').click()
                         expect(page.locator('#content')).to_contain_text('Historical vault share performance')
