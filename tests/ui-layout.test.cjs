@@ -507,7 +507,7 @@ assert.match(run('legacyNftPanel()'),/25%/);
 assert.match(run('legacyNftPanel()'),/Redemption coverage by tier/);
 assert.match(run('legacyNftPanel()'),/136,826,855/);
 run(`a().legacy_nfts.remaining_budget_ceiling_gns=1884100;a().legacy_nfts.theoretical_ceiling_supply_gns=25620587.77;a().legacy_nfts.retirement_custody_full_rate_gns=1475900;a().legacy_nfts.redemption_events.retirement_identity_reconciliation=[{tier:'Bronze',custody_count:152,receipt_count:2,custody_receipt_overlap:1,custody_without_receipt_ids:['861'],receipt_outside_custody_ids:['862']}]`);
-assert.match(run('supplyPage("legacy")'),/Conditional budget · full reconciliation pending/);
+assert.match(run('supplyPage("legacy")'),/Unresolved · historical scan incomplete/);
 assert.match(run('supplyPage("legacy")'),/25,620,587.77/);
 assert.match(run('legacyNftPanel()'),/1,475,900/);
 assert.match(run('legacyNftPanel()'),/Custody IDs without verified receipt/);
@@ -532,6 +532,12 @@ assert.match(run('legacyNftPanel()'),/Missing days are not reconstructed/);
 
 // The governance-fee overview retains precise sort keys without adding disclosure elements.
 assert.deepEqual(JSON.parse(run(`(()=>{const cell={children:[],colSpan:1,textContent:'13,930.081234',dataset:{}},headers=[{textContent:'Pending units'}],panel={querySelector:()=>({textContent:'Governance fees by collateral'})},table={querySelectorAll:s=>s==='thead th'?headers:[{cells:[cell]}],closest:()=>panel},root={querySelectorAll:()=>[table]};compactQuantityCells(root);return JSON.stringify([cell.textContent,cell.title,cell.dataset.displayPrecision,cell.children.length]);})()`)),['13,930.08','Full displayed precision: 13,930.081234','13,930.081234',0]);
+assert.deepEqual(JSON.parse(run(`(()=>{const cell={children:[],colSpan:1,textContent:'35,835.407690',dataset:{}},headers=[{textContent:'Contract supply (GFARM2)'}],table={querySelectorAll:s=>s==='thead th'?headers:[{cells:[cell]}]},root={querySelectorAll:()=>[table]};compactQuantityCells(root);return JSON.stringify([cell.textContent,cell.title,cell.dataset.displayPrecision,cell.children.length]);})()`)),['35,835.41','Full displayed precision: 35,835.407690','35,835.407690',0]);
+assert.doesNotMatch(gfHTML,/&amp;amp;/);
+assert.match(run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/USDC',quote_currency:'USDC',block:1,notional_quotes:[{quote_target:1000,quote_units:'1000',buy_status:'simulated',buy_gns:'5000',sell_status:'unavailable',sell_gns:'999999999'}]}])`),/0\.2/);
+assert.doesNotMatch(run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/USDC',quote_currency:'USDC',notional_quotes:[{quote_target:1000,quote_units:'1000',sell_status:'unavailable',sell_gns:'999999999'}]}])`),/999,999,999/);
+assert.match(run(`dexPositionRanges([{chain:'base',dex:'Uniswap V3',id:'1',tokens:[{native_gns:true},{symbol:'USDC'}],price_range:{lower_quote_per_gns:'0.1',upper_quote_per_gns:'0.3',spot_quote_per_gns:'0.2',quote_price_usd:'1',range_status:'in_range'}}])`),/In range/);
+assert.match(run(`dexPositionRanges([{chain:'base',dex:'Uniswap V3',id:'1',tokens:[{native_gns:true}]}])`),/Not collected/);
 assert.strictEqual(run('compactQuantityValue("1,234.567891","GNS balance")'), '1,234.57');
 assert.strictEqual(run('compactQuantityValue("0.000123","GNS balance")'), null);
 assert.strictEqual(run('compactQuantityValue("123.456789","GNS residual")'), null);

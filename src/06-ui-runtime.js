@@ -51,7 +51,7 @@ function compactQuantityValue(raw,heading){
     return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
 function compactQuantityCells(root){
-    for(const table of root.querySelectorAll('table')){const headers=[...table.querySelectorAll('thead th')];for(const row of table.querySelectorAll('tbody tr')){for(const [i,cell] of [...row.cells].entries()){if(cell.children.length||!headers[i]||cell.colSpan!==1)continue;const raw=cell.textContent.trim(),short=compactQuantityValue(raw,headers[i].textContent);if(short===null)continue;if(panelTitle(table.closest('section.panel')||root)==='Governance fees by collateral'&&headers[i].textContent==='Pending units'){cell.textContent=short;cell.title='Full displayed precision: '+raw;cell.dataset.displayPrecision=raw;continue;}const detail=document.createElement('details'),summary=document.createElement('summary'),full=document.createElement('span');detail.className='quantity-precision';summary.textContent=short;summary.setAttribute('aria-label',short+'; show full displayed precision');full.textContent=raw;detail.append(summary,full);cell.dataset.displayPrecision=raw;cell.replaceChildren(detail);}}}
+    for(const table of root.querySelectorAll('table')){const headers=[...table.querySelectorAll('thead th')];for(const row of table.querySelectorAll('tbody tr')){for(const [i,cell] of [...row.cells].entries()){if(cell.children.length||!headers[i]||cell.colSpan!==1)continue;const raw=cell.textContent.trim(),short=compactQuantityValue(raw,headers[i].textContent);if(short===null)continue;cell.textContent=short;cell.title='Full displayed precision: '+raw;cell.dataset.displayPrecision=raw;}}}
 }
 function sortableTables(root,route){
     [...root.querySelectorAll('table')].forEach((table,index)=>{
@@ -102,6 +102,11 @@ function pageHealthRows(route,now=Date.now()){
     }
     if((route==='treasury'&&treasuryView==='activity')||(route==='history'&&historyView==='wallet'))add('Wallet movement archive',false,dailyGovernance?'Retained observations; complete daily wallet-wide scans are not guaranteed.':'Archive unavailable.');
     if(route==='treasury'){const vs=filtered(data.vaults), fees=filtered(data.governance_fees);add('Pending governance fees',fees.length>0&&fees.length===vs.length&&fees.every(r=>num(r.pending)!==null),fees.length+' collateral readings.');}
+    if((route==='treasury'&&treasuryView==='liquidity')||(route==='distribution'&&['all','dex'].includes(distributionView))){
+        const positions=filtered(data.dex_positions).filter(r=>arr(r.tokens).some(t=>t.native_gns===true));
+        const ready=positions.filter(r=>num(r.price_range?.spot_quote_per_gns)>0&&num(r.price_range?.lower_quote_per_gns)>0&&num(r.price_range?.upper_quote_per_gns)>0);
+        add('Treasury LP price ranges',positions.length>0&&ready.length===positions.length,ready.length+' / '+positions.length+' tracked GNS positions with pool spot and bounds. Not whole-pool liquidity coverage.');
+    }
     if(route==='distribution'&&!source.some(r=>r.dataset==='GNS holdings'))add('GNS address inventory',false,'Holdings coverage checks not published.');
     if(['overview','sources'].includes(route))for(const r of arr(ag.collection_integrity?.checks))add(r.check,r.status==='pass',r.detail);
     return rows;
