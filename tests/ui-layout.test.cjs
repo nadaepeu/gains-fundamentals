@@ -127,6 +127,20 @@ assert.equal(run(`timelockAction({chain:'megaeth',target:governanceDiamondTarget
 assert.equal(run(`timelockAction({chain:'megaeth',target:'0x'+'1'.repeat(40),selector:'0xac9650d8',calldata:nested,action:'Unknown selector'}).title`),'Unidentified contract call');
 assert.equal(run(`timelockAction({chain:'polygon',target:governanceDiamondTargets.polygon,selector:'0xbe2091dc',action:'Unknown selector'}).title`),'Pair trading-fee overrides');
 assert.equal(run(`timelockAction({chain:'polygon',target:governanceDiamondTargets.polygon,selector:'0xbe2091dc',calldata:nested,action:'Unknown selector'}).title`),'Unidentified contract call');
+// Strict shape decoding and malformed/truncated data rejection.
+ctx.feePayload='0xbe2091dc'+[96,160,224,1,1,1,91,1,0,0,0,0,0,0,0].map(abiWord).join('');
+assert.equal(run('decodeFeeOverrideShape(feePayload)[0].pair'),91);
+assert.equal(run('decodeFeeOverrideShape(feePayload)[0].words.length'),7);
+assert.equal(run('decodeFeeOverrideShape(feePayload.slice(0,-2))'),null);
+ctx.cutPayload='0x1f931c1c'+[96,0,320,1,32,1,1,96,1].map(abiWord).join('')+'be2091dc'.padEnd(64,'0')+abiWord(0);
+assert.equal(run('decodeDiamondCut(cutPayload).cuts[0].action'),'Replace');
+assert.equal(run('decodeDiamondCut(cutPayload).cuts[0].selectors[0]'),'0xbe2091dc');
+assert.equal(run('decodeDiamondCut(cutPayload.slice(0,-2))'),null);
+assert.match(run('liveVaultPanel("overview")'),/Vault accounting reconciliation/);
+assert.match(run('liveVaultPanel("overview")'),/Evolving coverage/);
+// Decode actual retained calls when present, without requiring the same live publication forever.
+assert.equal(run(`(()=>{const o=timelockCalls().find(x=>x.chain==='polygon'&&x.transaction==='0xe82f7935c3b44037ed9b40cb393f6712ba65e4cf1786f042d2c2c4d8ad19a3a5');return !o||decodeFeeOverrideShape(o.calldata)?.length===32})()`),true);
+assert.equal(run(`(()=>{const o=timelockCalls().find(x=>x.chain==='megaeth'&&x.transaction==='0xd9b90cac8ea3bd5db0cd73dfd1a8b9608e985c38fde91f05549e2066026832f4');if(!o)return true;const g=governanceMulticall(o.calldata)?.map(decodeDiamondCut);return g?.length===5&&g.every(Boolean)&&g.flatMap(x=>x.cuts).reduce((n,c)=>n+c.selectors.length,0)===205})()`),true);
 // Explicitly check no-audit, zero-interval, partial-chain and retained-history states.
 const auditHTML=run(`(()=>{const old=governanceReport,origin=governanceOrigin,daily=dailyGovernance,msg=governanceMessage,selected=selectedChain;try{selectedChain='all';governanceOrigin='published';governanceMessage='';const row={pending_changes:[{vault:'gUSDC',before:'1',after:'2',net_change:'1'}],claims:[],treasury_outflows:[],claim_scan_complete:true,configured_treasury:'0x'+'1'.repeat(40),errors:[]};governanceReport={before_utc:'2026-12-01T00:00:00Z',after_utc:'2026-12-01T01:00:00Z',chains:Object.fromEntries(['arbitrum','base','megaeth','polygon'].map(c=>[c,row]))};dailyGovernance={events:[{kind:'claim',role:'governance_claim',chain:'polygon',vault:'gUSDC',claimed_units:'42',timestamp:1796083200,transaction:'0x'+'1'.repeat(64)}]};return governanceMovementPanel();}finally{governanceReport=old;governanceOrigin=origin;dailyGovernance=daily;governanceMessage=msg;selectedChain=selected;}})()`);
 assert.match(auditHTML,/Claim scans complete \(4\/4\)/);assert.match(auditHTML,/No claim events found in this interval/);assert.match(auditHTML,/1 observed claim events/);assert.match(auditHTML,/Retained claim history/);assert.match(auditHTML,/<summary>Audit tools<\/summary>/);assert.doesNotMatch(auditHTML,/Load published audit/);

@@ -24,14 +24,51 @@ function multicallSelectors(calldata){
     const word=offset=>{if(!Number.isSafeInteger(offset)||offset<0||offset+32>size)throw Error('ABI bounds');const n=BigInt('0x'+hex.slice(offset*2,offset*2+64));if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('ABI offset too large');return Number(n);};
     try{const start=word(0);if(start!==32)return null;const n=word(start),head=start+32;if(n<1||n>128||head+n*32>size)return null;let end=head+n*32;const out=[];for(let i=0;i<n;i++){const offset=word(head+i*32),pos=head+offset;if(offset%32||pos!==end)return null;const len=word(pos);if(len<4||pos+32+Math.ceil(len/32)*32>size)return null;out.push('0x'+hex.slice((pos+32)*2,(pos+36)*2).toLowerCase());end=pos+32+Math.ceil(len/32)*32;}return end===size?out:null;}catch{return null;}
 }
+// Strict ABI word readers for retained scheduled calldata; no transaction simulation.
+function governanceABI(payload,selector){
+    if(typeof payload!=='string'||!/^0x[0-9a-f]+$/i.test(payload)||payload.slice(0,10).toLowerCase()!==selector||payload.length>200000)return null;
+    const hex=payload.slice(10).toLowerCase(),size=hex.length/2;
+    if(size%32)return null;
+    const word=p=>{if(!Number.isSafeInteger(p)||p<0||p+32>size)throw Error('ABI bounds');return hex.slice(p*2,p*2+64);};
+    const number=p=>{const n=BigInt('0x'+word(p));if(n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('ABI range');return Number(n);};
+    const address=p=>{const w=word(p);if(!/^0{24}/.test(w))throw Error('ABI address');return '0x'+w.slice(24);};
+    const bytes=(p)=>{const n=number(p),end=p+32+Math.ceil(n/32)*32;if(end>size)throw Error('ABI bytes');if(!/^0*$/.test(hex.slice((p+32+n)*2,end*2)))throw Error('ABI padding');return {value:'0x'+hex.slice((p+32)*2,(p+32+n)*2),end};};
+    return {hex,size,word,number,address,bytes};
+}
+function governanceMulticall(payload){
+    const a=governanceABI(payload,'0xac9650d8');if(!a)return null;
+    try{if(a.number(0)!==32)return null;const n=a.number(32),head=64;if(n<1||n>128||head+n*32>a.size)return null;let end=head+n*32;const out=[];for(let i=0;i<n;i++){const pos=head+a.number(head+32*i);if(pos!==end)return null;const b=a.bytes(pos);if(b.value.length<10)return null;out.push(b.value);end=b.end;}return end===a.size?out:null;}catch{return null;}
+}
+function decodeDiamondCut(payload){
+    const a=governanceABI(payload,'0x1f931c1c');if(!a)return null;
+    try{const head=a.number(0),init=a.address(32),initOffset=a.number(64);if(head!==96)return null;const n=a.number(head),base=head+32;if(n>128||base+n*32>a.size)return null;let end=base+n*32;const cuts=[];for(let i=0;i<n;i++){const p=base+a.number(base+i*32);if(p!==end)return null;const facet=a.address(p),action=a.number(p+32);if(action>2||a.number(p+64)!==96)return null;const count=a.number(p+96);if(count<1||count>2048)return null;end=p+128+count*32;if(end>a.size)return null;const selectors=[];for(let j=0;j<count;j++){const w=a.word(p+128+j*32);if(!/^0{56}$/.test(w.slice(8)))return null;selectors.push('0x'+w.slice(0,8));}cuts.push({facet,action:['Add','Replace','Remove'][action],selectors});}if(initOffset!==end)return null;const b=a.bytes(initOffset);return b.end===a.size?{cuts,init,initData:b.value}:null;}catch{return null;}
+}
+function decodeFeeOverrideShape(payload){
+    // Observed three parallel arrays. The full tuple ABI is not verified; do not assign fee semantics or units to its words.
+    const a=governanceABI(payload,'0xbe2091dc');if(!a)return null;
+    try{const p=a.number(0),q=a.number(32),r=a.number(64);if(p!==96)return null;const n=a.number(p);if(n<1||n>512||q!==p+32*(n+1)||r!==q+32*(n+1)||a.number(q)!==n||a.number(r)!==n||a.size!==r+32*(1+7*n))return null;const out=[];for(let i=0;i<n;i++){const first=a.number(p+32*(i+1)),pair=a.number(q+32*(i+1));if(first>255||pair>65535)return null;const words=Array.from({length:7},(_,j)=>BigInt('0x'+a.word(r+32*(1+7*i+j))).toString());out.push({first,pair,words});}return out;}catch{return null;}
+}
+// Module hints from matching selector sets in the published Polygon Diamond interface;
+// do not identify new implementation bytecode or infer behavior from selector names.
+function diamondModule(cuts){
+    const s=new Set(cuts.flatMap(c=>c.selectors));
+    const groups=[['Pairs, fees & leverage',['0x60283cba','0xbe2091dc','0x46956138']],['Trade storage & collateral',['0x25302af6','0x5c3ed7c3','0x4bfad7c0']],['Order execution & PnL actions',['0x5bfcc4f8','0x36ce736b','0x73c96d13']],['Trade callbacks & treasury fees',['0x36c3dba2','0x0a1cbdba','0x70c4e0c1']],['Oracle & price aggregation',['0xdf5dd1a5','0x09c48942','0x73b0d136']]];
+    return groups.filter(([,ss])=>ss.every(k=>s.has(k))).map(([label])=>label).join(' / ')||'Unclassified selector group';
+}
+function diamondOperationDetails(x){
+    if(x.feeRows){const pairs=new Map();for(const r of x.feeRows){const g=pairs.get(r.pair)||[];g.push(r);pairs.set(r.pair,g);}const registry=arr(a().news?.pair_status?.rows);return `<p class="sub">${x.feeRows.length} entries across ${pairs.size} candidate pair indices. The first array resembles collateral indices; the tuple ABI and meaning of zero are unverified.</p>`+table(['Pair / registry index','Candidate collateral indices','Proposed raw parameter words'],[...pairs],([id,rs])=>[esc((registry.find(r=>r.index===id&&r.registry_match===true)?.pair||'Unknown pair')+' · '+id),esc(rs.map(r=>{const v=arr(data.vaults).find(v=>v.chain===x.o.chain&&v.collateral_index===r.first);return r.first+(v?' ('+v.vault+')':'');}).join(', ')),esc(rs.every(r=>r.words.every(w=>w==='0'))?'All 7 words zero':rs.map(r=>r.first+': '+r.words.join('/')).join('; '))]);}
+    if(x.decodedCuts){const groups=x.decodedCuts;const all=groups.flatMap((g,i)=>g?g.cuts.map(c=>({...c,call:i+1,module:diamondModule(g.cuts)})):[]);return `<p class="sub">${all.length} decoded facet entries; ${all.reduce((n,c)=>n+c.selectors.length,0)} selector assignments (not unique functions). ${groups.filter(g=>!g).length} undecoded inner calls. Module labels are selector matches against the published Polygon interface; implementation behavior is unverified. Add / Replace / Remove are EIP-2535 action codes; not proof of execution.</p>`+table(['Inner call','Likely module','Action','Facet','Selectors'],all,c=>[fmt(c.call,0),esc(c.module),esc(c.action),addressLink(x.o.chain,c.facet),fmt(c.selectors.length,0)])+`<details><summary>Function selectors and initializers</summary>${all.map(c=>'<p>'+esc('Call '+c.call+' · '+c.action+' · '+c.facet)+'</p><p class="sub" style="overflow-wrap:anywhere">'+esc(c.selectors.join(', '))+'</p>').join('')}${groups.map((g,i)=>g?'<p>'+esc('Call '+(i+1)+' initializer: '+g.init+' · '+(g.initData.length-2)/2+' calldata bytes')+'</p>':'').join('')}</details>`;}
+    return '';
+}
+
 function knownDiamondAction(o){
     if(String(o.target||'').toLowerCase()!==governanceDiamondTargets[o.chain])return null;
     const selector=String(o.selector||'').toLowerCase();
     if(typeof o.calldata==='string'&&o.calldata.slice(0,10).toLowerCase()!==selector)return null;
-    if(selector==='0xbe2091dc'&&['polygon','arbitrum','base'].includes(o.chain))return {title:'Pair trading-fee overrides',vault:'Trading Diamond',summary:'Trading fee parameter update',signature:'setPairGlobalTradeFeeParamsOverrides · '+selector,impact:'Updates pair-specific global trading-fee parameters. Exact pair IDs and fee values have not been independently decoded; not a scheduled vault withdrawal.',source:'https://louper.dev/diamond/'+governanceDiamondTargets[o.chain]+'?network='+({'arbitrum':'arbitrum','base':'base','polygon':'polygon','megaeth':'megaeth'}[o.chain])};
+    if(selector==='0xbe2091dc'&&['polygon','arbitrum','base'].includes(o.chain)){const feeRows=decodeFeeOverrideShape(o.calldata);return {feeRows,title:'Pair trading-fee overrides',vault:'Trading Diamond',summary:feeRows?feeRows.length+' entries · '+new Set(feeRows.map(r=>r.pair)).size+' candidate pairs':'Trading fee parameter update',signature:'setPairGlobalTradeFeeParamsOverrides · '+selector,impact:'Updates pair-specific global trading-fee parameters. The retained calldata exposes candidate pair indices and raw parameter words; full tuple ABI and effective fee changes are unverified. Not a scheduled vault withdrawal.',source:'https://louper.dev/diamond/'+governanceDiamondTargets[o.chain]+'?network='+({'arbitrum':'arbitrum','base':'base','polygon':'polygon','megaeth':'megaeth'}[o.chain])};}
     if(selector==='0xac9650d8'){
-        const inner=multicallSelectors(o.calldata),cuts=inner?.filter(x=>x==='0x1f931c1c').length??0;
-        return {title:inner&&cuts===inner.length?'Diamond facet changes ('+cuts+' cuts)':'Trading Diamond multicall',vault:'Trading Diamond',summary:inner?inner.length+' nested call'+(inner.length===1?'':'s'):'Nested calls unverified',signature:'multicall(bytes[]) · '+selector,impact:inner?(cuts===inner.length?'All '+cuts+' inner calls are diamondCut operations; facet additions, replacements or removals may change protocol logic':'Nested selectors: '+inner.join(', '))+'. Scheduled calldata only; execution and final effects are not established.':'Nested calldata unavailable or not fully decoded.',source:'https://docs.gains.trade/what-is-gains-network/contract-addresses/'+o.chain+'-mainnet',inner};
+        const inner=multicallSelectors(o.calldata),cuts=inner?.filter(x=>x==='0x1f931c1c').length??0, decodedCuts=governanceMulticall(o.calldata)?.map(decodeDiamondCut);
+        return {title:inner&&cuts===inner.length?'Diamond facet changes ('+cuts+' cuts)':'Trading Diamond multicall',vault:'Trading Diamond',summary:inner?inner.length+' nested call'+(inner.length===1?'':'s'):'Nested calls unverified',signature:'multicall(bytes[]) · '+selector,impact:inner?(cuts===inner.length?'All '+cuts+' inner calls are diamondCut operations; facet additions, replacements or removals may change protocol logic':'Nested selectors: '+inner.join(', '))+'. Scheduled calldata only; execution and final effects are not established.':'Nested calldata unavailable or not fully decoded.',source:'https://docs.gains.trade/what-is-gains-network/contract-addresses/'+o.chain+'-mainnet',inner,decodedCuts:decodedCuts?.some(Boolean)?decodedCuts:null};
     }
     return null;
 }
@@ -393,8 +430,9 @@ function timelockNewsPanel(){
         const scheduled=[...new Set(rows.map(o=>lockWhen(o.scheduled_at)))].join(' / '),states=[...new Set(rows.map(status))].join(' / '),ready=[...new Set(rows.map(o=>lockWhen(o.ready_at??o.previous_ready_at)))].join(' / ');
         const header=`<div class="gov-operation-header"><div><strong>${esc(chain(first.chain))}${singleFlow?' · '+esc(flows[0].vault):''}</strong><div class="sub">Scheduled ${esc(scheduled)}</div><div class="sub">Executable from ${esc(ready)}</div></div><span class="gov-status">${esc(states)}</span></div>`;
         const body=parameterOnly?parameterTable():singleFlow?`<div class="gov-amount">${amount(flows[0])}</div>${flows[0].receiver?`<p>Recipient: ${addressLink(first.chain,flows[0].receiver)}</p>`:''}${flows[0].owner?`<p>Share owner: ${addressLink(first.chain,flows[0].owner)}</p>`:''}<p class="sub">${esc(items.map(x=>x.title).join(' → '))}</p>`:table(['Vault / target','Action','Amount / change'],items,x=>[addressLink(x.o.chain,x.o.target,x.vault||'Contract'),esc(x.title),x.flow?amount(x):x.field?change(x):esc(x.summary||'—')]);
+        const decoded=items.map(diamondOperationDetails).join('');
         const details=`<details class="holdings-detail" data-pref="news/timelock/${esc(first.chain)}/${esc(first.controller)}/${esc(first.id)}"><summary>Operation details</summary><p>Controller: ${addressLink(first.chain,first.controller,first.controller_label||'Controller')}</p><p>Operation ID: ${esc(first.id)}</p>${items.map(x=>`<p>${esc(x.signature||x.o.selector)} · ${addressLink(x.o.chain,x.o.target)} · ${esc(x.impact||'Scheduled call')}${x.source?' · '+link(x.source,'Selector / deployment source'):''}${x.receiver?' · '+addressLink(x.o.chain,x.receiver,'Receiver'):''}${x.owner?' · '+addressLink(x.o.chain,x.owner,'Share owner'):''}</p>`).join('')}</details>`;
-        return `<article class="gov-operation">${heading}${header}${body}<div class="gov-operation-footer">${txLink(first.chain,first.transaction)}${details}</div></article>`;
+        return `<article class="gov-operation">${heading}${header}${body}${decoded}<div class="gov-operation-footer">${txLink(first.chain,first.transaction)}${details}</div></article>`;
     };
     const count=controllers.reduce((n,r)=>n+Number(r.active_operation_count||0),0),batches=timelockBatches(active).sort((a,b)=>(num(a[0].ready_at)??Infinity)-(num(b[0].ready_at)??Infinity));
     const related=batches.filter(isOc),other=batches.filter(r=>!isOc(r));
