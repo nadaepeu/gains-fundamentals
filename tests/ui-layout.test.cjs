@@ -17,6 +17,10 @@ assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),
 for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
  const html=run(`renderers.${page}()`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
 }
+assert.match(run(`spotDiscoveryPanel({},'cex','all')`),/Market discovery not collected/);
+const marketDiscovery=run(`spotDiscoveryPanel({spot_discovery:[{provider:'CoinGecko',status:'ok',rows:[{venue:'Test Exchange',pair:'GNS/USDT',matched_addresses:0,read_addresses:0}]}],rows:[{chain:'arbitrum',category:'cex',venue:'Test Exchange',address:'0x'+'1'.repeat(40),balance_gns:null,status:'token_balance_unavailable'}]},'cex','all')`);
+assert.match(marketDiscovery,/Test Exchange/);assert.match(marketDiscovery,/token_balance_unavailable/);assert.match(marketDiscovery,/0\/1/);
+assert.match(run(`(()=>{const old=a().legacy_nfts;a().legacy_nfts={rows:[{tier:'Bronze',count_backing_matched:false,pos_escrow_minus_polygon_supply:1,backing_issues:['backing_count_mismatch']}]};const html=legacyNftPanel();a().legacy_nfts=old;return html})()`),/Full NFT exposure is unresolved/);
 assert.match(run('distributionView="delisting";distribution()'),/Delisting watch/);
 assert.match(run('delistingWatch()'),/New Monitor collection required/);
 assert.match(run('mmInventoryPanel()'),/Unverified scenario only/);
