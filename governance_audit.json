@@ -1,8 +1,8 @@
 {
-  "before": "data/20261208T030001Z.json",
-  "after": "data/20261208T040001Z.json",
-  "before_utc": "2026-12-08T03:00:01.245875+00:00",
-  "after_utc": "2026-12-08T04:00:01.423256+00:00",
+  "before": "data/20261208T040001Z.json",
+  "after": "data/20261208T050001Z.json",
+  "before_utc": "2026-12-08T04:00:01.423256+00:00",
+  "after_utc": "2026-12-08T05:00:01.557117+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
@@ -16,9 +16,9 @@
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "12629.58558",
-          "after": "12708.527895",
-          "net_change": "78.942315"
+          "before": "12708.527895",
+          "after": "12732.203271",
+          "net_change": "23.675376"
         },
         {
           "vault": "gETH",
@@ -39,12 +39,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        531296522,
-        531309328
+        531309329,
+        531321279
       ],
       "block_times": [
-        1796698799,
-        1796702399
+        1796702399,
+        1796705999
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -106,9 +106,9 @@
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "814.655412",
-          "after": "817.315329",
-          "net_change": "2.659917"
+          "before": "817.315329",
+          "after": "831.324944",
+          "net_change": "14.009615"
         },
         {
           "vault": "gBTCUSD",
@@ -122,12 +122,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        67542110,
-        67560110
+        67560111,
+        67578111
       ],
       "block_times": [
-        1796698797,
-        1796702397
+        1796702397,
+        1796705997
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -175,37 +175,73 @@
           "vault": "gUSDC",
           "vault_address": "0xad20523a7dc37babc1cc74897e4977232b3d02e5",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "transaction": "0x06c1c3ce55c20b79d107e6417600d1a2cbe4a5699841a84f9fa7e9e519d9020f",
-          "block": 67543510,
-          "log_index": 18,
-          "timestamp": 1796699077,
+          "transaction": "0x03fe1e81c927ec4e7f0fbde1fad610bf367b8fa8028e5a36b2cc8a2b24faa2d2",
+          "block": 67560753,
+          "log_index": 51,
+          "timestamp": 1796702526,
           "caller": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
-          "collateral_raw": "30667500",
-          "collateral_units": "30.6675",
-          "gns_raw": "122196657999122671229",
-          "gns_units": "122.196657999122671229",
-          "link": "https://basescan.org/tx/0x06c1c3ce55c20b79d107e6417600d1a2cbe4a5699841a84f9fa7e9e519d9020f",
+          "collateral_raw": "680035",
+          "collateral_units": "0.680035",
+          "gns_raw": "2769359689070375581",
+          "gns_units": "2.769359689070375581",
+          "link": "https://basescan.org/tx/0x03fe1e81c927ec4e7f0fbde1fad610bf367b8fa8028e5a36b2cc8a2b24faa2d2",
           "recipient": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
           "recipient_evidence": "Unique exact-amount underlying transfer from vault",
-          "transfer_log_index": 17
+          "transfer_log_index": 50
         },
         {
           "vault": "gUSDC",
           "vault_address": "0xad20523a7dc37babc1cc74897e4977232b3d02e5",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "transaction": "0xe5199789ba139bdfafcc7c74ba48d2f98b304991a9b6dd65c75131e004f28290",
-          "block": 67545184,
-          "log_index": 69,
-          "timestamp": 1796699412,
+          "transaction": "0xa5f2543cbf4acb07a6cd9a8190e0e5c3149377cb60b37ba468f322b7f6fb9505",
+          "block": 67569463,
+          "log_index": 19,
+          "timestamp": 1796704268,
           "caller": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
-          "collateral_raw": "826502",
-          "collateral_units": "0.826502",
-          "gns_raw": "3300504000316975405",
-          "gns_units": "3.300504000316975405",
-          "link": "https://basescan.org/tx/0xe5199789ba139bdfafcc7c74ba48d2f98b304991a9b6dd65c75131e004f28290",
+          "collateral_raw": "1043678",
+          "collateral_units": "1.043678",
+          "gns_raw": "4377057473740857183",
+          "gns_units": "4.377057473740857183",
+          "link": "https://basescan.org/tx/0xa5f2543cbf4acb07a6cd9a8190e0e5c3149377cb60b37ba468f322b7f6fb9505",
           "recipient": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
           "recipient_evidence": "Unique exact-amount underlying transfer from vault",
-          "transfer_log_index": 68
+          "transfer_log_index": 18
+        },
+        {
+          "vault": "gUSDC",
+          "vault_address": "0xad20523a7dc37babc1cc74897e4977232b3d02e5",
+          "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "transaction": "0xbb7f4f023017ec3d3c0a41928a59a47e3335c376d59ea4382239247d01140d64",
+          "block": 67573394,
+          "log_index": 24,
+          "timestamp": 1796705054,
+          "caller": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
+          "collateral_raw": "1750840",
+          "collateral_units": "1.75084",
+          "gns_raw": "7523414824963680941",
+          "gns_units": "7.523414824963680941",
+          "link": "https://basescan.org/tx/0xbb7f4f023017ec3d3c0a41928a59a47e3335c376d59ea4382239247d01140d64",
+          "recipient": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
+          "recipient_evidence": "Unique exact-amount underlying transfer from vault",
+          "transfer_log_index": 23
+        },
+        {
+          "vault": "gUSDC",
+          "vault_address": "0xad20523a7dc37babc1cc74897e4977232b3d02e5",
+          "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          "transaction": "0xb522174ba0f615583d684cb3234e07bb83e98170977135d69658a17e235af36f",
+          "block": 67576735,
+          "log_index": 29,
+          "timestamp": 1796705722,
+          "caller": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
+          "collateral_raw": "253021",
+          "collateral_units": "0.253021",
+          "gns_raw": "1115430458128336417",
+          "gns_units": "1.115430458128336417",
+          "link": "https://basescan.org/tx/0xb522174ba0f615583d684cb3234e07bb83e98170977135d69658a17e235af36f",
+          "recipient": "0x33223811be7af775cc319e12c08c6910aa47e0b0",
+          "recipient_evidence": "Unique exact-amount underlying transfer from vault",
+          "transfer_log_index": 28
         }
       ],
       "vault_depletion_scan_complete": true,
@@ -231,12 +267,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        33901786,
-        33905385
+        33905386,
+        33908985
       ],
       "block_times": [
-        1796698796,
-        1796702396
+        1796702396,
+        1796705996
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -306,12 +342,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98662180,
-        98664579
+        98664580,
+        98666979
       ],
       "block_times": [
-        1796698771,
-        1796702371
+        1796702371,
+        1796705971
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -353,26 +389,7 @@
       ],
       "wallet_transfers": [],
       "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
-      "vault_depletions": [
-        {
-          "vault": "gUSDC",
-          "vault_address": "0x29019fe2e72e8d4d2118e8d0318bef389ffe2c81",
-          "token": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
-          "transaction": "0x65af109c62f71b9df4933ca62c5a1063fd0033933acf57355645adb88905c077",
-          "block": 98662363,
-          "log_index": 172,
-          "timestamp": 1796699047,
-          "caller": "0xf08807c1b88751128b1ede0cccba4c22b63745f0",
-          "collateral_raw": "3891360",
-          "collateral_units": "3.89136",
-          "gns_raw": "15325031414018416533",
-          "gns_units": "15.325031414018416533",
-          "link": "https://polygonscan.com/tx/0x65af109c62f71b9df4933ca62c5a1063fd0033933acf57355645adb88905c077",
-          "recipient": "0xf08807c1b88751128b1ede0cccba4c22b63745f0",
-          "recipient_evidence": "Unique exact-amount underlying transfer from vault",
-          "transfer_log_index": 171
-        }
-      ],
+      "vault_depletions": [],
       "vault_depletion_scan_complete": true,
       "wallet_swap_evidence": {
         "receipts": {},
