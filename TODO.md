@@ -202,3 +202,12 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v2.94: expose coherent treasury inventory history and archive recovery evidence in Treasury / Asset history.
 - [ ] Verify live archive recovery and separate actual cash flow from valuation changes.
+
+### v2.95 — Binance delisting watch
+- [x] GNS delisting timeline and overview/news links, CEX/DEX execution sizes, scoped spot volume, identified wallet flows and direct stablecoin recovery candidates, retained history, identified GNS LP inventory, and stress scenarios.
+- [ ] Verify live venue/RPC coverage, pre-announcement archive baseline, MM identity and authenticated inventory/recovery. The illustrative range is not part of treasury valuation.
+- [ ] Extend DEX quote venues beyond verified Uniswap V3 and reconcile actual buybacks/OC funding capacity.
+
+### v2.96 — consolidated Binance monitoring
+- Added exchange service deadlines, public MM evidence, Camelot quote basis, reconciled treasury windows and receipt candidates, archive coverage, vault mint-cap scenarios and rolling claim coverage.
+- Outstanding: authenticated MM inventory, actual recoverability, full cost basis and liabilities, production RPC coverage, cross-venue routes and independently verified ownership. No estimate is included in treasury NAV.
