@@ -146,9 +146,14 @@ async function refreshVaultYield(){
     if(liveYieldSource!==source){liveYieldMarks={};liveYieldMessage={};liveYieldSource=source;}
     liveYieldBusy=true;renderPreservingView();
     try{const results=await Promise.all(chains.map(async c=>{try{
-        const deadline=Date.now()+60000;
-        const rpc=async(method,params)=>{const remaining=deadline-Date.now();if(remaining<=0)throw Error('APY RPC budget exhausted');const response=await fetch(liveVaultRPC[c][1],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(Math.min(10000,remaining))});if(!response.ok)throw Error('RPC HTTP '+response.status);const r=await response.json();if(r.error||r.result==null)throw Error('RPC unavailable');return r.result;};
-        return await readLiveYieldChain(c,vs.filter(v=>v.chain===c),days,rpc);
+        const fallbacks={arbitrum:['https://arbitrum-one-rpc.publicnode.com'],base:['https://base-rpc.publicnode.com'],polygon:['https://polygon.drpc.org'],megaeth:[]};
+        const urls=[liveVaultRPC[c][1],...(fallbacks[c]||[])],marks={};
+        for(const url of urls){const pending=vs.filter(v=>v.chain===c&&!marks[c+'/'+addressKey(v.contract)]);if(!pending.length)break;
+            const deadline=Date.now()+45000;
+            const rpc=async(method,params)=>{const remaining=deadline-Date.now();if(remaining<=0)throw Error('APY RPC budget exhausted');const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(Math.min(8000,remaining))});if(!response.ok)throw Error('RPC HTTP '+response.status);const r=await response.json();if(r.error||r.result==null)throw Error('RPC unavailable');return r.result;};
+            try{Object.assign(marks,await readLiveYieldChain(c,pending,days,rpc));}catch{/* try next public endpoint */}
+        }
+        return marks;
     }catch{return {};}}));if(data===source){const fresh=Object.assign({},...results);liveYieldMarks[p]={...liveYieldMarks[p],...fresh};liveYieldMessage[p]=Object.keys(fresh).length+'/'+vs.length+' refreshed · unavailable RPC readings retain published APY';}}
     finally{liveYieldBusy=false;if(data&&liveVaultRoute())renderPreservingView();}
 }
@@ -313,7 +318,7 @@ function liveVaultPanel(view='all'){
     return readings+aggregate+byVault+accountingPanel+historyPanel+controls+surplus+vaultEpochPanel(rows);
 }
 document.addEventListener('click',e=>{if(e.target.closest?.('#refreshLiveVaults'))refreshLiveVaults();if(e.target.closest?.('#refreshVaultYield'))void refreshVaultYield();});
-document.addEventListener('change',e=>{if(e.target.id==='exchangeMovementMonth'){dailyMovementMonth=e.target.value;loadDailyGovernance();}});
+
 function vaultShareSeries(vault,period='30d',daily=a().vault_coverage_history?.daily,end=data.completed_at||data.observed_at){
     const contract=addressKey(vault.contract),asset=addressKey(vault.asset),last=Date.parse(end),days=({'7d':7,'30d':30,'365d':365})[period]||30;
     if(!contract||!asset||!Number.isFinite(last)||!Number.isInteger(vault.share_decimals)||!Number.isInteger(vault.asset_decimals))return [];
