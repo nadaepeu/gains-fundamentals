@@ -44,8 +44,8 @@ vm.runInContext('delete data.vaults[0].accounting',ctx);
 let current=vm.runInContext('overviewCoverageRows("current",liveVaultRows())[0]',ctx), epoch=vm.runInContext('overviewCoverageRows("epoch",liveVaultRows())[0]',ctx);
 assert.equal(current.collateralization_pct,120);assert.equal(current.coverageNet,200);
 assert.equal(epoch.collateralization_pct,110);assert.ok(Math.abs(epoch.coverageNet-100)<1e-9);
-assert.ok(src.includes("overviewCoverageMode='evolving'"));
-assert.ok(src.includes('data-overview-coverage'));
+assert.ok(src.includes("const mode='evolving';"));
+assert.ok(!src.includes('data-overview-coverage'));
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 6400000, 6400000)',ctx),'1h 0m');
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 9000000, 10000000)',ctx),'Estimate passed; awaiting observation');
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 10000000, 10000000)',ctx),'Estimate passed at observation');
@@ -74,6 +74,6 @@ assert.equal(vm.runInContext('liveVaultBlockFresh(new Date(0).toISOString(),6000
 assert.equal(vm.runInContext('liveVaultBlockFresh(new Date(0).toISOString(),600000)',ctx),true);
 ctx.jobs=[1,2,3,4,5];let active=0,peak=0;ctx.work=async x=>{active++;peak=Math.max(peak,active);await new Promise(r=>setImmediate(r));active--;return x*2;};
 assert.deepEqual(Array.from(await vm.runInContext('liveVaultMapLimited(jobs,3,work)',ctx)),[2,4,6,8,10]);assert.equal(peak,3);
-assert.ok(!src.includes("setInterval(requestAutomaticLiveVaults"));assert.ok(src.includes("+liveVaultPanel('overview')+openPnlPanel(filtered(data.chains))+openPositionCoverage()"));assert.ok(src.includes("+liveVaultPanel('history')+observedEpochHistoryPanel()"));
+assert.ok(!src.includes("setInterval(requestAutomaticLiveVaults"));assert.ok(src.includes("+protocolActivityPanel()+openPositionCoverage()+openPnlPanel(filtered(data.chains))"));assert.ok(src.includes("+liveVaultPanel('history')+observedEpochHistoryPanel()"));
 console.log('Live vault mock RPC, pinned block, ratios, controls, missing inputs and snapshot invalidation passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

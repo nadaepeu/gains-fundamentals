@@ -10,11 +10,11 @@ vm.runInContext('data=validate(JSON.parse(JSON.stringify(snapshot)))',ctx);
 const run=s=>vm.runInContext(s,ctx), count=(s,r)=>(s.match(r)||[]).length;
 const indexMarkup=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 assert.equal(count(indexMarkup,/class="nav-group"/g),4);assert.match(indexMarkup,/id="navToggle" aria-controls="nav" aria-expanded="false"/);
-assert.equal(count(indexMarkup,/<a href="#(?:overview|treasury|supply|distribution|vaults|markets|history|news|timelocks|sources)">/g),10);
+assert.equal(count(indexMarkup,/<a href="#(?:overview|treasury|supply|distribution|vaults|trading|markets|history|news|timelocks|sources)">/g),11);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS')`),/data-point="2026-12-07 · 12 GNS"/);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`),/data-point="2026-12-07 17:00 · 12 GNS"/);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),/data-point="2026-12-07 · CEX wallets · 12 GNS"/);
-for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
+for(const page of ['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources']){
  const html=run(`renderPage('${page}')`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
  assert.equal(count(html,/id="page-data-health"/g),1,page);assert.equal(count(html,/data-page-health>/g),1,page);
  assert.ok(html.indexOf('data-page-health>')<html.indexOf('id="page-data-health"'),page);assert.ok(html.endsWith('</section>'),page);
@@ -107,10 +107,9 @@ assert.doesNotMatch(run(`distributionView='dex';distribution()`),/Treasury LP pr
 assert.match(run(`treasuryView='liquidity';treasury()`),/Treasury LP price ranges/);
 assert.doesNotMatch(run(`historyView='vault';history()`),/<h2>Independent vault event history<\/h2>/);
 assert.match(run(`historyView='wallet';history()`),/Daily wallet movements/);
-for(const [mode,title] of [['balances','Consolidated balances'],['activity','Treasury swaps, liquidity &amp; exchanges'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
+for(const [mode,title] of [['balances','Consolidated balances'],['activity','Daily wallet movements'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
 for(const [mode,title] of [['collection','Collection status'],['history','Historical flow coverage'],['wallets','Known wallets &amp; contracts'],['governance','Controller interface &amp; roles'],['markets','Native volume reconciliation'],['methods','Methodology and qualifications']])assert.ok(run(`sourceView='${mode}';sources()`).includes(title),mode);
 assert.equal(run('collateralScale'),'log');
-assert.equal(run('overviewCoverageMode'),'evolving');
 assert.equal(run('vaultCoverageMode'),'evolving');
 assert.ok(run('vaultCoverageMode="current";liveVaultPanel()').includes('data-vault-coverage="current" aria-pressed="true"'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
@@ -123,8 +122,9 @@ assert.ok(run('liveVaultPanel()').includes('<h2>Epoch collateral surplus / short
 assert.ok(!run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
 assert.ok(run('collateralScale="linear";liveVaultPanel()').includes('Linear axis'));
 run('collateralScale="log";vaultCoverageMode="current"');
-assert.ok(run('overviewCoverageMode="current";overviewVaultCoverage()').includes('data-overview-coverage="current" aria-pressed="true"'));
-assert.ok(run('overviewCoverageMode="epoch";overviewVaultCoverage()').includes('data-overview-coverage="epoch" aria-pressed="true"'));
+assert.match(run('overviewVaultCoverage()'),/Evolving coverage/);
+assert.doesNotMatch(run('overviewVaultCoverage()'),/data-overview-coverage|Cash aggregate coverage|Epoch aggregate coverage/);
+assert.match(run('overview()'),/Open positions/);
 assert.equal(count(run('liveVaultPanel()'),/id="vaultHistoryChoice"/g),1);assert.equal(count(run('vaultCharts()'),/class="panel chart-card"/g),1);
 assert.ok(!run('newsView="news";news()').includes('<h2>Governance operation history</h2>'));
 assert.ok(run('newsView="news";news()').includes('<h1>Changelog</h1>'));
@@ -177,7 +177,7 @@ for(const mode of ['current','epoch','evolving']){
  for(const other of Object.keys(labels).filter(x=>x!==mode))assert.doesNotMatch(first,new RegExp('<th[^>]*>'+labels[other]+'<\/th>'));
 }
 // Each mode has an independent, named information popup on both sets of controls.
-for(const [attr,mode] of [['vault-coverage','evolving'],['overview-coverage','current']]){
+for(const [attr,mode] of [['vault-coverage','evolving']]){
  const html=run(`vaultCoverageTabs('${attr}','${mode}')`);
  assert.equal(count(html,/class="info" data-info=/g),3);
  for(const label of ['Evolving coverage','Cash coverage','Epoch coverage'])assert.ok(html.includes('aria-label="Explanation: '+label+'"'));
@@ -197,7 +197,7 @@ assert.equal(run(`movementTotals(movementFixture,'month').length`),3);
 assert.equal(run(`movementTotals(movementFixture,'period').find(r=>r.activeDays===3).in_raw`),'900719925474102300004');
 assert.equal(run(`movementTotals([movementFixture[0],{...movementFixture[0],decimals:null}],'period')[0].in_units`),null);
 assert.equal(run(`movementTotals([movementFixture[0],{...movementFixture[0],in_raw:null}],'period')[0].in_raw`),null);
-const movementMarkup=run(`(()=>{const old=dailyGovernance;try{dailyGovernance={daily:movementFixture,events:[],intervals:[]};dailyMovementGroup='week';return dailyMovementPanel('treasury')}finally{dailyGovernance=old;dailyMovementGroup='day'}})()`);
+const movementMarkup=run(`(()=>{const old=dailyGovernance;try{dailyGovernance={daily:movementFixture.map(r=>({...r,token:addressKey(data.chains.find(c=>c.chain==='base').token)})),events:[],intervals:[]};dailyMovementGroup='week';return dailyMovementPanel('treasury')}finally{dailyGovernance=old;dailyMovementGroup='day'}})()`);
 assert.match(movementMarkup,/4 active UTC days|3 active UTC days/);assert.match(movementMarkup,/Week starting/);assert.match(movementMarkup,/Selected period total/);assert.match(movementMarkup,/walletMovementRange/);
 assert.equal(run('majorReleaseArchive.length'),12);
 assert.equal(run('new Set(majorReleaseArchive.map(r=>r[3])).size'),12);
@@ -222,7 +222,13 @@ assert.ok(run('timelockView="coverage";timelocks()').includes('<h2>Governance co
 assert.match(run(`(()=>{const old=a().governance_coverage;a().governance_coverage={chains:[{chain:'base',status:'partial',controllers:1,complete_indexes:0,active_operations:null,unindexed_candidates:['0x0000000000000000000000000000000000000001']}]};const html=governanceCoveragePanel();a().governance_coverage=old;return html;})()`),/1 unindexed candidates/);
 
 assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#timelocks">Timelocks</a>'));
-console.log('All ten pages rendered; Changelog and Timelocks separation passed.');
+assert.match(run('trading()'),/Protocol GNS buys &amp; sells/);
+assert.match(run('trading()'),/Open market position coverage/);
+assert.doesNotMatch(run('vaults("overview")'),/Top open PnL gainers|Open market position coverage/);
+assert.doesNotMatch(run('treasuryView="activity";treasury()'),/Protocol GNS buys &amp; sells/);
+assert.match(run('overview()'),/Total vault collateral/);
+assert.equal(run(`(()=>{const token=addressKey(data.chains.find(c=>c.chain==='arbitrum').token),counter='0xaf88d065e77c8cc2239327c5edb3a432268e5831',wallet='0x467fa8933ec756a52b84bdcdd538b581450ba91f',row={chain:'arbitrum',wallet,transaction:'0x'+'b'.repeat(64),incoming:[{token,units:'100',raw:'100000000000000000000'}],outgoing:[{token:counter,units:'20',raw:'20000000'}],router_verification:{status:'verified_router_exchange',router:'0x111111125421ca6dc452d289314280a0f8842a65',wallet,net_raw:{[token]:'100000000000000000000',[counter]:'-20000000'}}};return protocolGnsTrades([row]).length+':'+protocolGnsTrades([{...row,router_verification:{...row.router_verification,net_raw:{}}}]).length;})()`),'1:0');
+console.log('All eleven pages rendered; Changelog and Timelocks separation passed.');
 const flow=run(`exchangeFlowsPanel({exchange_flows:[{chain:'arbitrum',status:'reconciled',inflow_gns:'7',outflow_gns:'2',net_gns:'5'},{chain:'base',status:'balance_mismatch',inflow_gns:'123456789'}]},'all')`);
 assert.ok(flow.includes('Reconciled'));assert.ok(flow.includes('Balance mismatch'));assert.ok(!flow.includes('123,456,789'));assert.ok(run('liveVaultPanel()').includes('USD price sources &amp; timestamps'));
 assert.ok(run(`exchangeFlowsPanel({exchange_flows:[{chain:'base',from_block:1,to_block:2,status:'reconciled',net_gns:'12345'}],exchange_flow_history:[{chain:'base',from_block:1,to_block:2,status:'conflicting_observations'}],exchange_flow_archive:{retained_observations:2,export_limit:672}})`).includes('Conflicting observations'));
@@ -594,8 +600,8 @@ assert.match(run('legacyNftPanel()'),/Missing days are not reconstructed/);
 
 
 // The governance-fee overview retains precise sort keys without adding disclosure elements.
-assert.deepEqual(JSON.parse(run(`(()=>{const cell={children:[],colSpan:1,textContent:'13,930.081234',dataset:{}},headers=[{textContent:'Pending units'}],panel={querySelector:()=>({textContent:'Governance fees by collateral'})},table={querySelectorAll:s=>s==='thead th'?headers:[{cells:[cell]}],closest:()=>panel},root={querySelectorAll:()=>[table]};compactQuantityCells(root);return JSON.stringify([cell.textContent,cell.title,cell.dataset.displayPrecision,cell.children.length]);})()`)),['13,930.08','Full displayed precision: 13,930.081234','13,930.081234',0]);
-assert.deepEqual(JSON.parse(run(`(()=>{const cell={children:[],colSpan:1,textContent:'35,835.407690',dataset:{}},headers=[{textContent:'Contract supply (GFARM2)'}],table={querySelectorAll:s=>s==='thead th'?headers:[{cells:[cell]}]},root={querySelectorAll:()=>[table]};compactQuantityCells(root);return JSON.stringify([cell.textContent,cell.title,cell.dataset.displayPrecision,cell.children.length]);})()`)),['35,835.41','Full displayed precision: 35,835.407690','35,835.407690',0]);
+assert.deepEqual(JSON.parse(run(`(()=>{const cell={children:[],colSpan:1,textContent:'13,930.081234',dataset:{}},headers=[{textContent:'Pending units'}],panel={querySelector:()=>({textContent:'Governance fees by collateral'})},table={querySelectorAll:s=>s==='thead th'?headers:[{cells:[cell]}],closest:()=>panel},root={querySelectorAll:()=>[table]};compactQuantityCells(root);return JSON.stringify([cell.textContent,cell.title,cell.dataset.displayPrecision,cell.children.length]);})()`)),['13.93K','Full displayed precision: 13,930.081234','13,930.081234',0]);
+assert.deepEqual(JSON.parse(run(`(()=>{const cell={children:[],colSpan:1,textContent:'35,835.407690',dataset:{}},headers=[{textContent:'Contract supply (GFARM2)'}],table={querySelectorAll:s=>s==='thead th'?headers:[{cells:[cell]}]},root={querySelectorAll:()=>[table]};compactQuantityCells(root);return JSON.stringify([cell.textContent,cell.title,cell.dataset.displayPrecision,cell.children.length]);})()`)),['35.84K','Full displayed precision: 35,835.407690','35,835.407690',0]);
 assert.doesNotMatch(gfHTML,/&amp;amp;/);
 assert.match(run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/USDC',quote_currency:'USDC',block:1,notional_quotes:[{quote_target:1000,quote_units:'1000',buy_status:'simulated',buy_gns:'5000',sell_status:'unavailable',sell_gns:'999999999'}]}])`),/0\.2/);
 assert.doesNotMatch(run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/USDC',quote_currency:'USDC',notional_quotes:[{quote_target:1000,quote_units:'1000',sell_status:'unavailable',sell_gns:'999999999'}]}])`),/999,999,999/);
@@ -651,7 +657,7 @@ assert.equal(run(`validateLiveVolume({totalVolume:12,totalTrades:2,updatedAt:170
 assert.equal(run(`validateLiveVolume({totalVolume:0,totalTrades:0,updatedAt:1700000000000},'base',1700000000001).volume_usd`),0);
 assert.match(run('overviewVaultCoverage()'),/Refresh from contracts now/);
 console.log('Pool-wide price bands, failed windows, open PnL rankings and live volume validation passed.');
-assert.strictEqual(run('compactQuantityValue("1,234.567891","GNS balance")'), '1,234.57');
+assert.strictEqual(run('compactQuantityValue("1,234.567891","GNS balance")'), '1.23K');
 assert.strictEqual(run('compactQuantityValue("0.000123","GNS balance")'), null);
 assert.strictEqual(run('compactQuantityValue("123.456789","GNS residual")'), null);
 assert.strictEqual(run('compactQuantityValue("123.456789","GNS price")'), null);

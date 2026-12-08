@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.14';
+const DASHBOARD_VERSION='3.15';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -8,18 +8,19 @@ const link=(v,label='Contract')=>typeof v==='string'&&/^https:\/\//i.test(v)?`<a
 const chain=v=>({arbitrum:'Arbitrum',base:'Base',polygon:'Polygon',megaeth:'MegaETH',ethereum:'Ethereum',apechain:'ApeChain'}[v]||v||'—');
 const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toISOString().replace('T',' ').slice(0,16)+' UTC':'—';
 let vaultShareChoice='', vaultSharePeriod='30d';
-let collateralScale='log', vaultCoveragePeriod='7d', overviewCoverageMode='evolving', vaultCoverageMode='evolving';
+let collateralScale='log', vaultCoveragePeriod='7d', vaultCoverageMode='evolving';
 let custodyMetric='staking_exchanges', custodyUnit='gns', vaultHistoryChoice='', distributionHistoryChoice='identified_holdings', distributionHistoryUnit='gns', assetHistoryChoice='conditional_assets_usd', supplyPeriod='all', supplySeries='effective', pairStatusFilter='all', pairAssetFilter='all', newsView='news', pairSearch='', showAllPairs=false;
 let marketHistoryMetric='fees', gainsHistoryMetric='fees';
 let marketView='summary', marketCohort='all', marketPeer='hyperliquid-perps', marketMetric='revenue', relativeBasis='reported', relativeMetric='revenue', relativePeer='';
 let data=null, local=false, selectedChain='all', period='7d', benchmark='perp-fees', assetFilter='all', venueFilter='peers', valuationPeriod='7d', tierAsset='BTC', executionUnit='usd', executionBasis='open', fundingSide='long', fundingHours='24', executionHistoryPeriod='30', executionHistoryVenue='gains', executionCompareVenue='hyperliquid', tierNotional='1000', tierLeverage='10', newsPeriod='7d', ocHistoryPeriod='all', vaultEventKind='all', rewardPeriod='1d', yieldPeriod='7d', distributionPeriod='30d', distributionView='all', assetsPeriod='30d', operatingPeriod='30d', operatingSeries='all', objectUrl=null;
 const cleanText=v=>String(v??'').replace(/\s*;\s*/g,'. ').replace(/\. ([a-z])/g,(_,c)=>'. '+c.toUpperCase()).replace(/\bggns\b/gi,'gGNS');
-const pages=['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources'];
+const pages=['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources'];
 const head=(title,sub)=>`<div class="pagehead"><div><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div></div>`;
 const info=t=>t?`<button type="button" class="info" data-info="${esc(t)}" aria-label="Metric explanation">i</button>`:'';
 const tone=(v,higher=true)=>num(v)===null||Number(v)===0?'':(Number(v)>0)===higher?' metric-good':' metric-bad';
 const colored=(text,v,higher=true)=>`<span class="metric-change${tone(v,higher)}">${esc(text)}</span>`;
 const kpi=(l,v,s='',tip='',change=null,higher=true,sources=[])=>`<div class="kpi${tone(change,higher)}"><div class="label">${esc(l)}${info(tip)}</div><div class="value${/^[−$+\d][\d,.%× GNSMKBT$−+-]*$/i.test(String(v))?' numeric-value':''}" style="--value-len:${Math.max(1,String(v??'—').length)}">${esc(v)}</div><small>${esc(s)}</small>${sources.length?`<div class="kpi-sources">${sources.map(([url,label])=>link(url,label)).join(' · ')}</div>`:''}</div>`;
+const tokenKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);if(n===null)return kpi(label,'—',sub,tip,change,higher,sources);const abs=Math.abs(n),short=abs>=1000?Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n):abs>0&&abs<.001?n.toExponential(2):fmt(n,abs<1?4:2);return kpi(label,short,sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value))+'" class="value');};
 const kpis=(...items)=>`<div class="kpis">${items.join('')}</div>`;
 // Keep source tables and calculations available without putting them in the default view.
 const researchDetails=(key,label,body)=>`<details class="holdings-detail research-details compact-section" data-pref="${esc(key)}"><summary>${esc(label)}</summary><div class="research-details-body">${body}</div></details>`;
@@ -72,7 +73,7 @@ const statusChip=(state,label)=>`<span class="bridge-state status-${['green','re
 const bridgeStatus=r=>{let q=r.operational_status||{};return statusChip(q.state,q.label||'Unverified')+info(q.evidence||'No verified operational evidence in this snapshot.')};
 function legacyRoutePanel(au){let pos=au.ethereum_gfarm2_bridge||{},migration=arr(au.bridge_checks).find(r=>r.name==='GFARM2 to GNS migration'),status=migration?.operational_status||{},policy=au.legacy_migration_policy||{},report=policy.report_source||'https://www.rootdata.com/projects/detail/Gains%20Network?k=NTAyOQ%3D%3D';return panel('GFARM2 migration & bridging','Migration converts GFARM2 to GNS. The Ethereum–Polygon PoS bridge transfers GFARM2 between chains. They are separate mechanisms.',table(['Route / service','Status','Evidence'],[['GFARM2 → GNS (automatic)',bridgeStatus(migration||{}),link(migration?.contract,'Migration contract')],['GFARM2 Ethereum ↔ Polygon',statusChip('grey',pos.mapping_matches===true?'Mapped · delivery unverified':'Unverified'),link(pos.source,'PoS mapping')],['Manual GFARM2 conversion',statusChip('grey','Reported · not confirmed'),link(report,'Report')],['Legacy migration sunset',statusChip('grey','Proposed'),link(policy.proposal_source||'https://gov.gains.trade/t/gfarm2-and-legacy-nft-migration-period/238','Governance proposal')]],r=>[esc(r[0]),r[1],r[2]])+`<p class="sub">A secondary report dated November 30, 2026 says automatic migration was paused on October 19 and manual requests are accepted until December 31, 2026. Confirm eligibility through ${link('https://gov.gains.trade/t/gains-network-official-links/31','official Gains channels')} before taking action. A token mapping does not prove a live bridge.</p>`);}
 const dexAssets=r=>{let assets=arr(r.tokens);return new Set(assets.map(t=>t.token).filter(Boolean)).size||null};
-const dexAmounts=r=>arr(r.tokens).map(t=>`<div class="dex-asset-amount"><b>${esc(String(t.symbol||'Token').replace(/^ggns$/i,'gGNS').toUpperCase().replace(/^GGNS$/,'gGNS'))}</b> <span>${fmt(t.principal,6)}</span><small>Collectible ${fmt(t.collectible,6)}</small></div>`).join('')||'—';
+const dexAmounts=r=>arr(r.tokens).map(t=>`<div class="dex-asset-amount"><b>${esc(String(t.symbol||'Token').replace(/^ggns$/i,'gGNS').toUpperCase().replace(/^GGNS$/,'gGNS'))}</b> <span>${vaultAmount(t.principal)}</span><small>Collectible ${vaultAmount(t.collectible)}</small></div>`).join('')||'—';
 const shares=(v,t)=>num(v)!==null&&num(t)>0?pct(Number(v)/Number(t)*100):'—';
 const mul=v=>num(v)===null?'—':fmt(v,2)+'×';
 const vaultLink=r=>link(r.contract,chain(r.chain)+' / '+r.vault);
