@@ -29,10 +29,24 @@ def main():
                 page.goto(origin + '/#overview', wait_until='domcontentloaded')
                 expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#overview', timeout=30000)
                 page.locator('#autoRefresh').click()
-                for section in ['treasury','supply','distribution','vaults','history','markets','news','timelocks','sources','overview']:
+                for section in ['treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources','overview']:
                     page.locator(f'#nav a[href="#{section}"]').click()
                     expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#' + section)
                     assert page.locator('#content').inner_text().strip(), section
+                    health = page.locator('#page-data-health')
+                    indicator = page.locator('[data-page-health]')
+                    summary = health.locator(':scope > summary')
+                    expect(health.locator('.page-health-body')).not_to_be_visible()
+                    expect(indicator).to_have_attribute('aria-expanded', 'false')
+                    indicator.click()
+                    expect(health.locator('.page-health-body')).to_be_visible()
+                    expect(indicator).to_have_attribute('aria-expanded', 'true')
+                    summary.click()
+                    expect(health.locator('.page-health-body')).not_to_be_visible()
+                    expect(indicator).to_have_attribute('aria-expanded', 'false')
+                    summary.click()
+                    expect(health.locator('.page-health-body')).to_be_visible()
+                    # Leave open: navigating to the next page must collapse it.
                     if section == 'treasury':
                         page.locator('[data-treasury-view="fees"]').click()
                         expect(page.locator('.audit-status')).to_contain_text('Published audit', timeout=30000)

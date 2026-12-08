@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.15';
+const DASHBOARD_VERSION='3.16';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);

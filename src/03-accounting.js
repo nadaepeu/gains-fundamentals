@@ -52,7 +52,7 @@ function supplyCharts(section="main"){
     const draw=k=>chart(extra[k]||'Effective GNS supply history',stocks,k==='effective'?effective:k,k==='market_cap'?compact:k==='gns_price_usd'?v=>'$'+fmt(v,6):fmt);
     if(section==='scenario')return chartGroup(chart('Effective GNS + theoretical GFARM2 equivalent',stocks,historicalLegacyScenario,fmt));
     if(section==='gross')return chartGroup(draw('gross_reconstructed_gns'));
-    if(section==='legacy')return chartGroup(draw('legacy_gns_equivalent'));
+    if(section==='legacy')return '<div class="chart-grid-layout legacy-supply-pair">'+draw('legacy_gns_equivalent')+chart('Effective GNS + theoretical GFARM2 equivalent',stocks,historicalLegacyScenario,fmt)+'</div>';
     if(section==='contract')return chartGroup(draw('contract_supply_four_chain'),draw('burn_sink_gns'));
     const options=[['effective','Effective GNS supply history'],...Object.entries(extra).filter(([k])=>!['legacy_gns_equivalent','gross_reconstructed_gns'].includes(k))];const selected=options.some(([k])=>k===supplySeries)?supplySeries:'effective';return panel('Token supply history','Latest daily snapshots. Effective supply uses a consistent scope.',selector('supplySeries',options,selected)+draw(selected));
 }
