@@ -626,6 +626,21 @@ assert.strictEqual(run('compactQuantityValue("0.000123","GNS balance")'), null);
 assert.strictEqual(run('compactQuantityValue("123.456789","GNS residual")'), null);
 assert.strictEqual(run('compactQuantityValue("123.456789","GNS price")'), null);
 
+// Cross-page valuation, explicit health marker and compact vault amounts.
+run(`valuationPeriod='7d'; marketMetric='p_revenue'; marketCohort='all';`);
+assert.equal(run(`overviewRevenueMultiple(gains(),'7d')`),run(`peerRankValue(gains(),'p_revenue','7d',7)`));
+assert.match(run(`overview()`),/P \/ revenue · Week/);
+run(`valuationPeriod='1d'`);assert.match(run(`overview()`),/P \/ revenue · Day/);
+assert.match(run(`renderPage('markets')`),/<h1>Market benchmarks<a[^>]+data-page-health>/);
+assert.match(run(`registeredMarketSummary()`),/Listed base assets/);
+assert.match(run(`vaultAmount('2352882.801412252015999548','GNS')`),/2.35M GNS/);
+assert.match(run(`vaultAmount('2352882.801412252015999548','GNS')`),/title="2352882.801412252015999548 GNS"/);
+assert.match(run(`vaultAmount('-0.00000001','WETH',true)`),/−1.00e-8 WETH/);
+assert.equal(run(`rawVaultNet({live:{claims:'1000',cash:'2345.67'}},'current')`),'1345.67');
+assert.match(run(`overviewVaultCoverage()`),/id="refreshVaultYield"/);
+assert.match(run(`yieldPeriod='all';vaultYieldControls([])`),/id="refreshVaultYield" disabled/);
+run(`yieldPeriod='7d'`);
+
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]).slice(-3),["news","timelocks","sources"]);

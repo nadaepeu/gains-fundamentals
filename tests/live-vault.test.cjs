@@ -16,6 +16,23 @@ assert.equal(vm.runInContext(`browserVaultAccounting(100n*10n**18n,1000n,1000n,0
 assert.equal(vm.runInContext(`browserVaultAccounting(100n*10n**18n,1000n,1000n,0,[10n**18n,0n,0n,2n**256n-10n**16n,10n**18n]).evolving_net_units`,ctx),'10');
 assert.equal(vm.runInContext(`browserVaultAccounting(99n*10n**18n,1000n,1000n,0,[10n**18n,0n,0n,0n,10n**18n]).status`,ctx),'formula_mismatch');
 assert.equal(vm.runInContext(`browserVaultAccounting(100n*10n**18n,1000n,1000n,0,[10n**18n,0n,0n,null,10n**18n]).status`,ctx),'missing_inputs');
+// Direct APY reads: search one historical block, validate both pins and identity.
+const day=86400, blocks=10000, seconds=100;
+ctx.yieldNow=now;ctx.yieldVault={...v,share_decimals:18,asset_decimals:18};
+ctx.yieldRPC=async(method,params)=>{
+ if(method==='eth_chainId')return '0xa4b1';
+ if(method==='eth_getBlockByNumber'){const n=params[0]==='latest'?blocks:Number(BigInt(params[0]));return {number:'0x'+n.toString(16),hash:'hash'+n,timestamp:'0x'+(now-(blocks-n)*seconds).toString(16)};}
+ const selector=params[0].data.slice(0,10),b=Number(BigInt(params[1]));
+ if(selector==='0x38d52e0f')return word(asset);
+ if(selector==='0x313ce567')return word(18);
+ if(selector==='0x07a2d13a')return word(b===blocks?101n*10n**16n:100n*10n**16n);
+ throw Error('unexpected selector');
+};
+let ym=await vm.runInContext(`readLiveYieldChain('arbitrum',[yieldVault],7,yieldRPC)`,ctx);
+assert.equal(Object.keys(ym).length,1);const mark=Object.values(ym)[0];assert.equal(mark.source,'browser_historical_rpc');assert.ok(Math.abs(mark.return_pct-1)<1e-8);assert.ok(mark.elapsed_days>=7&&mark.elapsed_days<7.01);assert.ok(mark.apy_pct>0);
+ctx.badYieldRPC=async(method,params)=>method==='eth_call'&&params[1]!=='0x'+blocks.toString(16)?Promise.reject(Error('Archive unavailable')):ctx.yieldRPC(method,params);
+assert.equal(Object.keys(await vm.runInContext(`readLiveYieldChain('arbitrum',[yieldVault],7,badYieldRPC)`,ctx)).length,0);
+assert.equal(vm.runInContext(`browserYieldComparison({identity:'a',block:1,share:'1',utc:'2026-12-01T00:00:00Z'},{identity:'b',block:2,share:'2',utc:'2026-12-08T00:00:00Z'},7)`,ctx),null);
 let calls=[];ctx.rpc=async(method,params)=>{calls.push([method,params]);if(method==='eth_chainId')return '0xa4b1';if(method==='eth_getBlockByNumber')return {hash:'0xabc',number:'0x100',timestamp:'0x'+Math.floor(Date.now()/1000).toString(16)};const {to,data}=params[0];assert.equal(params[1],'0x100');let selector=data.slice(0,10);if(selector==='0x38d52e0f')return word(asset);if(selector==='0x313ce567')return word(18);if(selector==='0x70a08231')return word(1200n*10n**18n);if(selector==='0xc63384ab')return word(110n*10n**18n);if(selector==='0x18160ddd')return word(1000n*10n**18n);if(selector==='0x07a2d13a')return word(BigInt('0x'+data.slice(10)));if(selector==='0x3cc77527')return word(5n*10n**16n);if(selector==='0x75cd9da9')return word(25n*10n**18n);if(selector==='0xd8bdfd48')return word(2);if(selector==='0x66d8ecf1')return word(0);if(selector==='0x76671808')return word(42);if(selector==='0x61a8c8c4')return word(now-3600);if(selector==='0x1f91f287')return word(feed);if(selector==='0x2eb64ec4'){assert.equal(to,feed);return word(86400);}if(selector==='0xa90d67a1')return word(3600);if(selector==='0xfbfa4b7f')return word(4);if(selector==='0xb8feee64')return word(1);throw Error('unsupported');};
 await vm.runInContext(`(async()=>{liveVaultResults.arbitrum=await readLiveVaultChain('arbitrum',data.vaults,rpc);liveVaultSource=data;})()`,ctx);
 let r=vm.runInContext('liveVaultRows()[0]',ctx);assert.equal(r.cash,1200);assert.equal(r.lp_claims,1000);assert.equal(r.cashRatio,120);assert.equal(r.collateralization_pct,110);assert.equal(Number(r.live.mint),0.05);assert.equal(Number(r.live.share),1);assert.equal(Number(r.live.burn),25);assert.equal(r.live.withdraw,'2');assert.equal(r.live.epoch.epoch,42);assert.equal(r.live.epoch.nominal_next_timestamp,now-3600+86400+4*3600);assert.equal(r.group.source,'Direct RPC');
