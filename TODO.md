@@ -199,3 +199,6 @@ Maintain with each release; distinguish implementation from live verification.
 ### Dashboard UI cleanup — v2.93
 - [x] Compact eligible quantity cells with expandable original displayed precision, retain sort values, group unavailable charts, improve keyboard focus and mobile overflow. Extend Chromium CI checks.
 - [ ] Verify desktop and mobile rendering on deployed Pages; local Chromium navigation blocked by environment.
+
+- [x] v2.94: expose coherent treasury inventory history and archive recovery evidence in Treasury / Asset history.
+- [ ] Verify live archive recovery and separate actual cash flow from valuation changes.
