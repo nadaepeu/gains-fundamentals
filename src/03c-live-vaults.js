@@ -1,5 +1,7 @@
 const liveVaultRPC={arbitrum:[42161,'https://arb1.arbitrum.io/rpc'],base:[8453,'https://mainnet.base.org'],polygon:[137,'https://polygon-bor-rpc.publicnode.com'],megaeth:[4326,'https://mainnet.megaeth.com/rpc']};
-let liveVaultResults={},liveVaultBusy=false,liveVaultSource=null;
+let liveVaultResults={},liveVaultBusy=false,liveVaultSource=null,lastAutomaticLiveVaultAttempt=0;
+function liveVaultRoute(){return ['', '#overview','#vaults'].includes(location.hash);}
+function maybeRefreshLiveVaults(){if(!data||local||!autoRefresh||document.hidden||!liveVaultRoute()||liveVaultBusy||Date.now()-lastAutomaticLiveVaultAttempt<180000)return;lastAutomaticLiveVaultAttempt=Date.now();void refreshLiveVaults();}
 const LIVE_VAULT_MAX_AGE_MS=600000, PUBLISHED_VAULT_MAX_AGE_MS=7200000;
 function liveVaultBlockFresh(utc,now=Date.now()){const age=now-Date.parse(utc);return Number.isFinite(age)&&age>=-300000&&age<=LIVE_VAULT_MAX_AGE_MS;}
 async function liveVaultMapLimited(items,limit,fn){
@@ -95,6 +97,7 @@ async function readLiveVaultChain(c,vs,rpc){
         const share=sd!==null&&sd<=36n?await optional(addr,'0x07a2d13a'+(10n**sd).toString(16).padStart(64,'0')):null;
         const epoch=await readLiveEpoch(addr,optional,Number(BigInt(b.timestamp)));
         const accounting=browserVaultAccounting(oc,claims,cash,d,await liveVaultMapLimited(['0xbe216e83','0x7fcff2af','0xddd65e31','0x4ea0ddf7','0xea5f2bba'],3,k=>optional(addr,k)));
+        const epochPnl=await optional(addr,'0xfaf33f29');if(epochPnl!==null)accounting.raw={...accounting.raw,currentEpochPositiveOpenPnl:String(epochPnl)};
         rows.push({accounting,vault:v.vault,chain:c,contract:v.contract,unit:vaultCollateralUnit(v),epoch,oc:liveVaultUnits(oc,18),cash:liveVaultUnits(cash,d),claims:liveVaultUnits(claims,d),deplete:liveVaultUnits(deplete,d),share:liveVaultUnits(share,d),mint:liveVaultUnits(mint,18),burn:liveVaultUnits(burn,18),withdraw:withdraw?.toString()??null});
     }catch(e){rows.push({vault:v.vault,chain:c,contract:v.contract,error:String(e.message||e)});}}
     const check=await rpc('eth_getBlockByNumber',[b.number,false]);if(check?.hash!==b.hash)throw Error('Block reorganized during reads');
@@ -103,11 +106,11 @@ async function readLiveVaultChain(c,vs,rpc){
 async function refreshLiveVaults(){
     if(liveVaultBusy||!data)return;
     const source=data, vs=arr(source.vaults), chains=[...new Set(vs.map(v=>v.chain))], results={};
-    liveVaultBusy=true;
+    liveVaultBusy=true;lastAutomaticLiveVaultAttempt=Date.now();
     if(liveVaultSource!==source){liveVaultResults={};liveVaultSource=source;}
-    if(location.hash==='#vaults')renderPreservingView();
+    if(liveVaultRoute())renderPreservingView();
     try{
-        await Promise.all(chains.map(async c=>{try{
+        await Promise.all([refreshLiveVolume(source),...chains.map(async c=>{try{
             if(!liveVaultRPC[c])throw Error('No public RPC configured');
             // Bound the total time spent on a chain, including repeated optional reads.
             const deadline=Date.now()+45000;
@@ -115,12 +118,12 @@ async function refreshLiveVaults(){
             const group=await readLiveVaultChain(c,vs.filter(v=>v.chain===c),rpc);
             if(!liveVaultBlockFresh(group.utc))throw Error('RPC returned an old or future block');
             results[c]=group;
-        }catch(e){results[c]={error:String(e.message||e)};}}));
+        }catch(e){results[c]={error:String(e.message||e)};}})]);
         // Never publish results for a superseded snapshot (or uploaded file).
         if(data===source){liveVaultResults=results;liveVaultSource=source;}
     }finally{
         liveVaultBusy=false;
-        if(location.hash==='#vaults')renderPreservingView();
+        if(liveVaultRoute())renderPreservingView();
     }
 }
 // Keep each vault observation coherent; prefer a newer successful browser read only.
@@ -168,11 +171,11 @@ function overviewVaultCoverage(){
     const total=fn=>rows.length?sum(...rows.map(r=>r.coverageNet===null?null:fn(r.coverageNet))):null;
     const stale=rows.filter(r=>r.group&&Date.now()-Date.parse(r.group.utc)>PUBLISHED_VAULT_MAX_AGE_MS).length;
     const observed=rows.filter(r=>r.collateralization_pct!==null).length;
-    const tabs=vaultCoverageTabs('overview-coverage',overviewCoverageMode);
+    const tabs=vaultCoverageTabs('overview-coverage',overviewCoverageMode)+`<p class="sub">${local?'Local snapshot · manual refresh only':autoRefresh?'Direct RPC refresh every 3 minutes while this page is visible':'Automatic refresh paused'} · USD marks from snapshot.</p><button id="refreshLiveVaults" type="button" ${liveVaultBusy?'disabled':''}>${liveVaultBusy?'Reading contracts…':'Refresh from contracts now'}</button>`;
     return panel('Vault collateralization','Evolving coverage uses the current PnL accumulator and reward-inclusive capital; cash uses token balance / current LP claims; epoch uses the epoch-accounted accumulator. Accounting OC is not confirmed recoverable cash. USD aggregates are weighted by the selected capital basis.',tabs+
-        `<p class="sub">${observed} / ${rows.length} vaults with coverage · Hourly on-chain observations${stale?' · '+stale+' stale vault reading(s)':''}</p>`+
+        `<p class="sub">${observed} / ${rows.length} vaults with coverage · ${rows.filter(r=>r.group?.source==='Direct RPC').length} direct RPC readings${stale?' · '+stale+' stale vault reading(s)':''}</p>`+
         kpis(kpi(basis+' coverage',pct(ratio),'Aggregate'),kpi('Collateral surplus',usd(total(x=>Math.max(0,x)))),kpi('Collateral shortfall',usd(total(x=>Math.max(0,-x)))))+
-        collateralBars(rows)+'<details class="holdings-detail" data-pref="overview/coverage-table"><summary>Per-vault amounts &amp; observation times</summary>'+table(['Vault','Ratio','Surplus (USD)','Shortfall (USD)','Observation (UTC)'],rows,r=>[vaultLink(r),colored(pct(r.collateralization_pct),r.collateralization_pct===null?null:r.collateralization_pct-100),usd(r.coverageNet===null?null:Math.max(0,r.coverageNet)),usd(r.coverageNet===null?null:Math.max(0,-r.coverageNet)),esc(dt(r.group?.utc))])+'</details>');
+        table(['Network / vault','Ratio','OC / UC (token)','OC / UC (USD)','Source / UTC'],rows,r=>[link(r.contract,chain(r.chain)+' / '+r.vault),colored(pct(r.collateralization_pct),r.collateralization_pct===null?null:r.collateralization_pct-100),vaultNetFor(r,overviewCoverageMode)===null?'—':colored(signed(vaultNetFor(r,overviewCoverageMode))+' '+esc(r.asset_symbol),vaultNetFor(r,overviewCoverageMode)),colored(usd(r.coverageNet),r.coverageNet),esc(r.group?.source||'Unavailable')+'<br>'+esc(dt(r.group?.utc))])+'<details class="holdings-detail" data-pref="overview/coverage-table"><summary>Coverage chart</summary>'+collateralBars(rows)+'</details>');
 }
 function currentCoverageSeries(row,period=vaultCoveragePeriod,mode="current"){
     const epoch=mode==='epoch', evolving=mode==='evolving', field=evolving?'evolving_coverage_pct':epoch?'epoch_coverage_pct':'current_coverage_pct';
@@ -227,7 +230,7 @@ function liveVaultPanel(view='all'){
     const groups=[...new Set(rows.map(r=>r.chain))].map(c=>({chain:c,rows:rows.filter(r=>r.chain===c)}));
     if(groups.length>1)groups.push({chain:'Selected chain sum',rows});
     const readings=panel('Vault health','Evolving = 100 × (1 − current accumulated PnL per token / reward-inclusive value per token). Cash = actual token balance / current LP claims. Epoch = contract collateralizationP. Accounting OC is not cash or full mark-to-market solvency.',
-        `<p class="sub" role="status">${liveVaultBusy?'Reading contracts; latest published values remain visible.':'Latest published contract readings load immediately.'} ${local?'Local file; use manual RPC refresh for newer readings.':autoRefresh?'Hourly Monitor snapshots update automatically when published.':'Automatic snapshot updates paused.'} USD values use published collateral prices (${esc(dt(data.observed_at))}).</p><button type="button" id="refreshLiveVaults" ${liveVaultBusy?'disabled':''}>${liveVaultBusy?'Reading contracts…':'Refresh from contracts now'}</button>`+
+        `<p class="sub" role="status">${liveVaultBusy?'Reading contracts; latest published values remain visible.':'Latest published contract readings load immediately.'} ${local?'Local file; use manual RPC refresh for newer readings.':autoRefresh?'Direct RPC refresh every 3 minutes while this page is visible; hourly snapshots update when published.':'Automatic snapshot updates paused.'} USD values use published collateral prices (${esc(dt(data.observed_at))}).</p><button type="button" id="refreshLiveVaults" ${liveVaultBusy?'disabled':''}>${liveVaultBusy?'Reading contracts…':'Refresh from contracts now'}</button>`+
         vaultCoverageTabs('vault-coverage',vaultCoverageMode)+
         table(['Network / vault',basis+' coverage',vaultCoverageMode==='current'?'LP claims':'Capital basis',basis+' OC / UC','Collateral balance','Source / block / UTC'],rows,r=>[link(r.contract,chain(r.chain)+' / '+r.vault),ratio(coverage(r)),vaultCapitalFor(r,vaultCoverageMode)===null?'—':fmt(vaultCapitalFor(r,vaultCoverageMode),6)+' '+esc(r.asset_symbol),net(r)===null?'—':colored(signed(net(r))+' '+esc(r.asset_symbol),net(r)),amount(r,'cash'),observed(r)])+vaultPriceDetails(rows));
     const accountingPanel=panel('Vault accounting reconciliation','Reward-inclusive capital and evolving PnL are shown only when the on-chain share-price and epoch-ratio identities match. The evolving accumulator is not a fresh mark of all open positions. Cash remains a separate observation.',table(['Network / vault','Cash coverage','Epoch coverage','Evolving coverage','Capital basis','Epoch reduction','Epoch net OC / UC','Evolving net OC / UC','Evolving implied assets minus cash','Formula check'],rows,r=>{const q=r.accounting||{},f=k=>num(q[k])===null?'—':fmt(q[k],6)+' '+esc(r.asset_symbol);return [link(r.contract,chain(r.chain)+' / '+r.vault),ratio(r.cashRatio),ratio(r.collateralization_pct),ratio(r.evolvingRatio??null),f('capital_basis_units'),f('epoch_accounted_reduction_units'),f('epoch_net_units'),f('evolving_net_units'),f('evolving_minus_cash_units'),esc(({formula_matched:'Matched',formula_mismatch:'Mismatch',missing_inputs:'Missing inputs'})[q.status]||'New Monitor reading required')];})+`<details class="holdings-detail"><summary>Raw contract accounting readings</summary>${table(['Network / vault','Getter','Raw ABI value'],rows.flatMap(r=>Object.entries(r.accounting?.raw||{}).map(([k,v])=>({r,k,v}))),x=>[esc(chain(x.r.chain)+' · '+x.r.vault),esc(x.k),esc(x.v??'—')])}<p class="sub">Signed accumulators and liability fields are retained with their ABI signs; raw values are not automatically treated as available collateral.</p></details>`);
@@ -271,5 +274,5 @@ function vaults(view=vaultView){
     if(view==='rewards')return heading+rewardPanel();
     if(view==='controls')return heading+liveVaultPanel('controls')+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
     if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+vaultCoverageTabs('vault-coverage',vaultCoverageMode)+liveVaultPanel('history')+observedEpochHistoryPanel()+vaultOCMonitoringPanel();
-    return heading+liveVaultPanel('overview')+openPositionCoverage();
+    return heading+liveVaultPanel('overview')+openPnlPanel(filtered(data.chains))+openPositionCoverage();
 }

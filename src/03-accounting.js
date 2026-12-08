@@ -261,10 +261,39 @@ function protocolAssetsPanel(){
         `<details><summary>Calculation, ownership and exclusions</summary><p>${esc(pa.scope||'Wallet balances + DEX principal and collectibles + pending governance fees + positive standard-vault OC. gBTCUSD and gUSDm OC excluded because ownership is not established. Address-held LP positions are reported separately.')}</p><p>Pending governance fees are receivables, not cash. Missing components are not assumed to be zero. The total includes priced ERC-20 holdings of the operating wallet, assuming no overlap with assets already included. Unpriced native currencies and other DeFi positions are excluded. Operating wallet role confirmed on Arbitrum; other network roles are not independently verified.</p></details>`+
         `<p class="sub"><a href="#treasury">Treasury balances &amp; asset history</a> · <a href="#vaults">Vault collateralization</a> · <a href="#sources">Pinned block &amp; pricing evidence</a> · ${link('https://gains.trade/vaults','Official vaults')}</p>`);
 }
+function openPnlPanel(chains=arr(data.chains)){
+    const records=chains.map(c=>({chain:c.chain,...arr(a().gns_distribution?.trader_staking).find(r=>r.chain===c.chain)})), estimates=records.filter(r=>r.open_pnl_estimate), groups=estimates.flatMap(r=>arr(r.open_pnl_estimate.rows).map(x=>({...x,chain:r.chain}))), covered=estimates.reduce((n,r)=>n+(num(r.open_pnl_estimate.included_rows)||0),0), returned=estimates.reduce((n,r)=>n+(num(r.open_pnl_estimate.observed_rows)||0),0);
+    const top=(key,sign)=>estimates.flatMap(r=>arr(r.open_pnl_estimate[key]).map(x=>({...x,chain:r.chain}))).filter(x=>num(x.gross_pnl_usd)!==null&&sign*x.gross_pnl_usd>0).sort((a,b)=>sign*(b.gross_pnl_usd-a.gross_pnl_usd)).slice(0,10);
+    const rows=(key,sign)=>table(['Network','Market','Side','Nominal exposure','Gross PnL'],top(key,sign),r=>[esc(chain(r.chain)),esc(r.pair),esc(r.side),usd(r.notional_usd),colored(usd(r.gross_pnl_usd),r.gross_pnl_usd)]);
+    const vs=arr(data.vaults).filter(v=>chains.some(c=>c.chain===v.chain)), vaultGroups=estimates.flatMap(r=>arr(r.open_pnl_estimate.vaults).map(x=>({...x,chain:r.chain})));
+    const help='Indicative gross unrealized trader PnL on covered USD crypto positions from the Gains backend, marked with timestamped external prices. Not actual net PnL: funding, borrowing, closing fees, realized adjustments and liquidation are excluded. Unpriced positions and duplicate identities are excluded. Rankings are positions, not wallets.';
+    const values=covered?groups.map(x=>num(x.gross_net_usd)):[], total=values.length&&values.every(x=>x!==null)?values.reduce((n,x)=>n+x,0):null;
+    return panel('Open PnL · indicative trader marks',help,kpis(kpi('Covered positions',estimates.length?fmt(covered,0)+' / '+fmt(returned,0):'—','Returned rows on '+estimates.length+'/'+records.length+' networks'),kpi('Gross net PnL · priced subset',usd(total),'Not protocol PnL or liabilities'),kpi('Data source','Hourly','Backend positions and external marks'))+table(['Network','Priced / returned','Observation UTC','Coverage'],records,r=>[esc(chain(r.chain)),r.open_pnl_estimate?fmt(r.open_pnl_estimate.included_rows,0)+' / '+fmt(r.open_pnl_estimate.observed_rows,0):'—',esc(dt(r.open_pnl_estimate?.observed_at)),esc(r.open_pnl_estimate?.status||'Awaiting new Monitor data')])+table(['Network / vault','Priced positions','Gross gains','Gross losses','Gross net'],vs,v=>{const r=vaultGroups.find(x=>x.chain===v.chain&&x.collateral_index===v.collateral_index);return [link(v.contract,chain(v.chain)+' / '+v.vault),fmt(r?.positions,0),usd(r?.gross_gains_usd),usd(r?.gross_losses_usd),colored(usd(r?.gross_net_usd),r?.gross_net_usd)];})+`<h3>Top open PnL gainers · priced positions</h3>${rows('top_gainers',1)}<h3>Top open PnL losers · priced positions</h3>${rows('top_losers',-1)}`+'<details class="holdings-detail"><summary>Open PnL by market and chain</summary>'+table(['Network','Market','Positions','Gross gains','Gross losses','Gross net'],groups.sort((a,b)=>Math.abs(b.gross_net_usd)-Math.abs(a.gross_net_usd)),r=>[esc(chain(r.chain)),esc(r.pair),fmt(r.positions,0),usd(r.gross_gains_usd),usd(r.gross_losses_usd),colored(usd(r.gross_net_usd),r.gross_net_usd)])+'</details>');
+}
+let liveVolumeRows=[],liveVolumeSource=null;
+function validateLiveVolume(payload,chainName,now=Date.now()){
+    const v=num(payload?.totalVolume),t=payload?.updatedAt,n=payload?.totalTrades;
+    if(v===null||v<0||!Number.isSafeInteger(t)||t<=0||!Number.isSafeInteger(n)||n<0)return null;
+    const ts=t>=1e12?t:t*1000;if(now-ts>7200000||now-ts< -300000)return null;
+    return {chain:chainName,volume_usd:v,trades:n,updated_at_raw:t,utc:new Date(ts).toISOString(),retrieved_at:now};
+}
+async function refreshLiveVolume(source){
+    const ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326};
+    const rows=await Promise.all(Object.entries(ids).map(async([c,id])=>{try{const r=await fetch('https://backend-global.gains.trade/api/trading-history/24h/stats?chainId='+id,{signal:AbortSignal.timeout(10000),cache:'no-store'});return r.ok?validateLiveVolume(await r.json(),c):null;}catch{return null;}}));
+    if(data===source){liveVolumeRows=rows.filter(Boolean);liveVolumeSource=source;}
+}
+function currentNativeVolume(){
+    const rows=liveVolumeSource===data?liveVolumeRows.filter(r=>Date.now()-r.retrieved_at<=600000&&Date.now()-Date.parse(r.utc)<=7200000):[];
+    if(rows.length===4)return {volume_usd:sum(...rows.map(r=>r.volume_usd)),trades:sum(...rows.map(r=>r.trades)),covered_chains:4,rows,live:true};
+    return {...nativeVolume(),live:false,rows:[]};
+}
+function protocolActivityPanel(){
+    const g=gains(),n=currentNativeVolume();return panel('Protocol activity · fees, revenue and volume','Fees and revenue use completed UTC periods from the published provider. Native volume and trades use rolling Gains API observations. Pending governance fees are not realized revenue.',kpis(kpi('Rolling 24h volume',usd(n.volume_usd),n.covered_chains+'/4 chains · '+(n.live?'Direct Gains API':'Hourly snapshot')),kpi('Rolling 24h trades',fmt(n.trades,0),n.live?'Direct Gains API':'Hourly snapshot'))+table(['Completed UTC period','Fees','Revenue'],[['1 day','1d'],['7 days','7d'],['30 days','30d'],['365 days','365d']],r=>[r[0],usd(g['fees_'+r[1]]),usd(g['revenue_'+r[1]])])+table(['Network','Rolling 24h volume','Trades','Volume source UTC','7d fees','7d revenue'],arr(data.chains),c=>{const rows=arr(a().native_volume).filter(r=>r.chain===c.chain&&r.window==='24h'),r=n.live?n.rows.find(x=>x.chain===c.chain):rows.length===1?rows[0]:{},t=num(r?.updated_at_raw),age=t===null?Infinity:(n.live?Date.now():Date.parse(data.observed_at))-(t>=1e12?t:t*1000),ok=age>=-300000&&age<=7200000,f=arr(a().fee_flows_by_chain).find(r=>r.chain===c.chain);return [esc(chain(c.chain)),usd(ok?r.volume_usd:null),fmt(ok?r.trades:null,0),ok?esc(dt(new Date(t>=1e12?t:t*1000).toISOString())):'—',usd(f?.fees_7d),usd(f?.revenue_7d)];}));
+}
 function overview(){
-    const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=nativeVolume();
+    const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume();
     const summary=kpis(
-        kpi('Trading volume · 24h',compact(n.volume_usd),'Rolling · '+n.covered_chains+'/4 chains','Native rolling volume. Missing or stale chain data leaves total unavailable.'),
+        kpi('Trading volume · 24h',compact(n.volume_usd),'Rolling · '+n.covered_chains+'/4 chains · '+(n.live?'Direct API':'Snapshot'),'Native rolling volume. Missing or stale chain data leaves total unavailable.'),
         kpi('Trading fees · 7d',compact(g.fees_7d),'Completed UTC days'),
         kpi('Revenue · 7d',compact(g.revenue_7d),'Completed UTC days'),
         kpi('GNS market cap',compact(m.market_cap_usd),m.apechain_included?'Escrow-adjusted 5-chain estimate':'4-chain effective supply estimate'),
@@ -278,7 +307,7 @@ function overview(){
         `<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`+
         `<div class="research-links" aria-label="Explore related research"><a href="#treasury">Treasury &amp; asset history</a><a href="#markets">Financials &amp; benchmarks</a><a href="#supply">Token supply &amp; valuation</a><a href="#vaults">Vault health</a><a href="#timelocks">Governance operations</a></div>`+
         pair(panel('Revenue & fees · 7d','Completed UTC days; provider fallback. On-chain fee accrual is separately reported in Vaults.',bars([['Fees',g.fees_7d],['Revenue',g.revenue_7d,'accent'],['Verified holder revenue',g.holder_revenue_7d]],usd)+kpis(kpi('Revenue / fees',pct(revenueCapture(g,'7d')),'Not profit margin',captureHelp),kpi('Revenue vs prior week',num(g.revenue_wow_pct)===null?'—':signed(g.revenue_wow_pct)+'%','Completed UTC weeks','',g.revenue_wow_pct))),overviewVaultCoverage())+
-        researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence);
+        protocolActivityPanel()+openPnlPanel()+researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence);
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.

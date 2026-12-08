@@ -538,6 +538,27 @@ assert.match(run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/US
 assert.doesNotMatch(run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/USDC',quote_currency:'USDC',notional_quotes:[{quote_target:1000,quote_units:'1000',sell_status:'unavailable',sell_gns:'999999999'}]}])`),/999,999,999/);
 assert.match(run(`dexPositionRanges([{chain:'base',dex:'Uniswap V3',id:'1',tokens:[{native_gns:true},{symbol:'USDC'}],price_range:{lower_quote_per_gns:'0.1',upper_quote_per_gns:'0.3',spot_quote_per_gns:'0.2',quote_price_usd:'1',range_status:'in_range'}}])`),/In range/);
 assert.match(run(`dexPositionRanges([{chain:'base',dex:'Uniswap V3',id:'1',tokens:[{native_gns:true}]}])`),/Not collected/);
+// Pool-wide bands preserve empty intervals, native units and selected pool failures.
+run(`selectedChain='all'; distributionView='dex'; a().gns_distribution.dex_liquidity_ranges={rows:[{chain:'base',address:'0xpool',pair:'GNS/USDC',venue:'Uniswap',status:'observed_window',spot_quote_per_gns:'0.2',quote_price_usd:'1',quote_currency:'USDC',block:1,initialized_ticks_read:2,bands:[{lower_quote_per_gns:'0.1',upper_quote_per_gns:'0.15',liquidity_raw:'0',gns_in_band:'0',quote_in_band:'0'},{lower_quote_per_gns:'0.15',upper_quote_per_gns:'0.25',liquidity_raw:'100',gns_in_band:'10',quote_in_band:'2'},{lower_quote_per_gns:'0.25',upper_quote_per_gns:'0.3',liquidity_raw:'0',gns_in_band:'0',quote_in_band:'0'}]},{chain:'polygon',address:'0xother',status:'read_or_validation_failed',bands:[]}]};poolLiquidityChoice='base/0xpool'`);
+assert.match(run('dexPoolLiquidity()'),/pool-liquidity-chart/);
+assert.match(run('dexPoolLiquidity()'),/Spot \$0\.2/);
+assert.match(run('dexPoolLiquidity()'),/height="0"/);
+assert.match(run('renderPage("distribution")'),/Pool-wide liquidity by price/);
+run(`poolLiquidityChoice='polygon/0xother'`);
+assert.match(run('dexPoolLiquidity()'),/No validated curve/);
+assert.doesNotMatch(run('dexPoolLiquidity()'),/pool-liquidity-chart/);
+run(`poolLiquidityChoice='base/0xpool';a().gns_distribution.dex_liquidity_ranges.rows[0].bands[1].lower_quote_per_gns='0.16'`);
+assert.doesNotMatch(run('dexPoolLiquidity()'),/pool-liquidity-chart/);
+run(`a().gns_distribution.trader_staking=[{chain:'base',open_pnl_estimate:{status:'partial_returned_rows',observed_rows:3,included_rows:2,rows:[{pair:'BTC/USD',positions:2,gross_gains_usd:120,gross_losses_usd:-20,gross_net_usd:100}],top_gainers:[{pair:'BTC/USD',side:'long',gross_pnl_usd:120,notional_usd:1000}],top_losers:[{pair:'BTC/USD',side:'short',gross_pnl_usd:-20,notional_usd:200}],vaults:[]}}]`);
+assert.match(run('openPnlPanel()'),/Top open PnL gainers/);
+assert.match(run('openPnlPanel()'),/Top open PnL losers/);
+assert.match(run('openPnlPanel()'),/2 \/ 3/);
+assert.match(run('openPnlPanel()'),/−\$20/);
+assert.equal(run(`validateLiveVolume({totalVolume:'12',totalTrades:2,updatedAt:1700000000000},'base',1700000000001).volume_usd`),12);
+assert.equal(run(`validateLiveVolume({totalVolume:12,totalTrades:2,updatedAt:1700000000000},'base',1700010000000)`),null);
+assert.equal(run(`validateLiveVolume({totalVolume:0,totalTrades:0,updatedAt:1700000000000},'base',1700000000001).volume_usd`),0);
+assert.match(run('overviewVaultCoverage()'),/Refresh from contracts now/);
+console.log('Pool-wide price bands, failed windows, open PnL rankings and live volume validation passed.');
 assert.strictEqual(run('compactQuantityValue("1,234.567891","GNS balance")'), '1,234.57');
 assert.strictEqual(run('compactQuantityValue("0.000123","GNS balance")'), null);
 assert.strictEqual(run('compactQuantityValue("123.456789","GNS residual")'), null);
