@@ -169,7 +169,7 @@ assert.match(run('liveVaultPanel("overview")'),/Evolving coverage/);
 assert.match(run('overviewVaultCoverage()'),/<th[^>]*>Historical APY<\/th>/);
 assert.match(run('liveVaultPanel("overview")'),/<th[^>]*>Historical APY<\/th>/);
 for(const page of ['overview','vaults'])assert.equal(count(run(`renderPage('${page}')`),/id="yieldPeriod"/g),1);
-assert.match(run('vaults("performance")'),/All retained history/);
+assert.match(run('vaults("performance")'),/Since first observation/);
 assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
  const v=data.vaults[0],m={apy_pct:0,return_pct:0,elapsed_days:7,from_assets_per_share:'1',to_assets_per_share:'1',from_utc:new Date(Date.parse(data.observed_at)-7*86400000).toISOString(),to_utc:data.observed_at,source:'local_pinned_snapshots'};
  a().vault_yields={rows:[{chain:v.chain,vault:v.vault,address:addressKey(v.contract),periods:{'7d':m,'30d':{...m,apy_pct:-2}}}]};yieldPeriod='7d';
