@@ -512,7 +512,7 @@ function overview(){
         kpi('Trading fees · 7d',compact(g.fees_7d),'Completed UTC days'),
         kpi('Revenue · 7d',compact(g.revenue_7d),'Completed UTC days'),
         kpi('GNS market cap',compact(m.market_cap_usd),m.apechain_included?'Escrow-adjusted 5-chain estimate':'4-chain effective supply estimate'),
-        kpi('Estimated gross assets',compact(sum(oc.total,operatingSubtotal())),'Not net assets or cash','Includes estimated protocol-owned positive standard vault OC and identified operating wallet. Excludes ownership-unknown OC. Missing component coverage suppresses the total.'),
+        kpi('Est. gross assets',compact(sum(oc.total,operatingSubtotal())),'Not net assets or cash','Includes estimated protocol-owned positive standard vault OC and identified operating wallet. Excludes ownership-unknown OC. Missing component coverage suppresses the total.'),
         kpi('Total vault collateral',compact(vaultCashTotal()),'Physical token balances · LP capital included','USD-marked collateral physically held across all configured vaults; not protocol-owned assets or LP claims.').replace('<div class="value','<div title="'+esc(vaultCashTotal()==null?'Unavailable':'$'+String(vaultCashTotal()))+'" class="value'),
         kpi('P / revenue · '+valuationLabel,mul(multiple),vp==='all'?'Lifetime · not annualized':'Annualized · selected period','Same completed-period valuation and scope checks as Peer ranking. Not P/E.'),
         kpi('GNS price',num(priceMark())===null?'—':'$'+fmt(priceMark(),6),'Arbitrum price mark')
