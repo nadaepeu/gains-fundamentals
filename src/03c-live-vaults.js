@@ -53,6 +53,32 @@ async function readLiveEpoch(addr,optional,stamp){
     if(result.start_timestamp!==null&&duration!==null&&b>0&&c>0&&duration>0&&duration<=366*86400)result.nominal_next_timestamp=result.start_timestamp+duration;
     return result;
 }
+// Read the same pinned accumulator identities as Monitor. Keep unavailable inputs unavailable.
+function browserVaultAccounting(oc,claims,cash,d,values){
+    const [max,rewards,usedWord,liveWord,share]=values;
+    if([oc,claims,max,rewards,usedWord,liveWord,share].some(x=>x==null))return {status:'missing_inputs'};
+    const signedWord=x=>x>=2n**255n?x-2n**256n:x, used=signedWord(usedWord), live=signedWord(liveWord), one=10n**18n;
+    const abs=x=>x<0n?-x:x;
+    if(max<=0n||share<=0n||max!==one+rewards||share!==max-(used>0n?used:0n)||abs(oc*max-(max-used)*100n*one)>max)return {status:'formula_mismatch'};
+    const unit=x=>x==null?null:(x<0n?'-':'')+liveVaultUnits(abs(x),d);
+    // Raw asset units, rounded toward zero at the token's precision.
+    const base=claims*max/share, epochNet=-used*claims/share, evolvingNet=-live*claims/share;
+    return {status:'formula_matched',capital_basis_units:unit(base),epoch_net_units:unit(epochNet),epoch_accounted_reduction_units:unit(base-claims),cash_minus_capital_units:cash==null?null:unit(cash-base),evolving_coverage_pct:live<=max?Number(max-live)/Number(max)*100:null,evolving_net_units:live<=max?unit(evolvingNet):null,evolving_implied_assets_units:live<=max?unit(base+evolvingNet):null,evolving_minus_cash_units:live<=max&&cash!=null?unit(base+evolvingNet-cash):null,raw:{collateralizationP:String(oc),maxAccPnlPerToken:String(max),accRewardsPerToken:String(rewards),accPnlPerTokenUsed:String(used),accPnlPerToken:String(live),shareToAssetsPrice:String(share)}};
+}
+const vaultCoverageModes=[['evolving','Evolving coverage'],['current','Cash coverage'],['epoch','Epoch coverage']];
+const vaultCoverageHelp={
+    evolving:'Evolving coverage = 100 × (1 − accPnlPerToken / maxAccPnlPerToken). Uses the current accumulated PnL and reward-inclusive capital basis. Above 100% indicates accounting surplus; below 100% indicates accounting shortfall. This reproduces the reference Arbitrum USDC OC ratio in the supplied snapshot, but is not a full live mark-to-market of open trades or proof of withdrawable collateral.',
+    current:'Cash coverage = 100 × underlying token balance of the vault / convertToAssets(totalSupply()). Compares physical cash with current LP redemption value, which may already reflect epoch losses. Above 100% means cash exceeds those LP claims, not necessarily that the vault has recovered its original capital or that surplus is withdrawable.',
+    epoch:'Epoch coverage = collateralizationP() = 100 × (1 − accPnlPerTokenUsed / maxAccPnlPerToken), using the epoch-accounted PnL accumulator and reward-inclusive capital. Changes when the contract updates its epoch accounting and capital basis. This is not the physical cash ratio or a full live mark-to-market.'
+};
+function vaultCoverageTabs(attribute,selected){
+    return `<div class="market-tabs coverage-tabs" role="group" aria-label="Vault coverage basis">${vaultCoverageModes.map(([v,label])=>`<div class="coverage-choice"><button type="button" data-${attribute}="${v}" aria-pressed="${selected===v}">${esc(label)}</button>${info(vaultCoverageHelp[v]).replace('aria-label="Metric explanation"','aria-label="Explanation: '+esc(label)+'"')}</div>`).join('')}</div>`;
+}
+
+const vaultBasisLabel=mode=>mode==='evolving'?'Evolving':mode==='epoch'?'Epoch':'Cash';
+const vaultRatioFor=(r,mode)=>mode==='evolving'?(r.evolvingRatio??null):mode==='epoch'?r.collateralization_pct:r.cashRatio;
+const vaultNetFor=(r,mode)=>mode==='evolving'?(r.evolvingNet??null):mode==='epoch'?r.epochNet:r.net;
+const vaultCapitalFor=(r,mode)=>mode==='evolving'?r.capital:mode==='epoch'?(r.capital??r.lp_claims):r.lp_claims;
 async function readLiveVaultChain(c,vs,rpc){
     const [id]=liveVaultRPC[c];if(BigInt(await rpc('eth_chainId',[]))!==BigInt(id))throw Error('Wrong network');
     const b=await rpc('eth_getBlockByNumber',['latest',false]);if(!b?.hash||!b.number||!b.timestamp)throw Error('Missing block');
@@ -68,7 +94,8 @@ async function readLiveVaultChain(c,vs,rpc){
         const claims=supply==null?null:await optional(addr,'0x07a2d13a'+supply.toString(16).padStart(64,'0'));
         const share=sd!==null&&sd<=36n?await optional(addr,'0x07a2d13a'+(10n**sd).toString(16).padStart(64,'0')):null;
         const epoch=await readLiveEpoch(addr,optional,Number(BigInt(b.timestamp)));
-        rows.push({vault:v.vault,chain:c,contract:v.contract,unit:vaultCollateralUnit(v),epoch,oc:liveVaultUnits(oc,18),cash:liveVaultUnits(cash,d),claims:liveVaultUnits(claims,d),deplete:liveVaultUnits(deplete,d),share:liveVaultUnits(share,d),mint:liveVaultUnits(mint,18),burn:liveVaultUnits(burn,18),withdraw:withdraw?.toString()??null});
+        const accounting=browserVaultAccounting(oc,claims,cash,d,await liveVaultMapLimited(['0xbe216e83','0x7fcff2af','0xddd65e31','0x4ea0ddf7','0xea5f2bba'],3,k=>optional(addr,k)));
+        rows.push({accounting,vault:v.vault,chain:c,contract:v.contract,unit:vaultCollateralUnit(v),epoch,oc:liveVaultUnits(oc,18),cash:liveVaultUnits(cash,d),claims:liveVaultUnits(claims,d),deplete:liveVaultUnits(deplete,d),share:liveVaultUnits(share,d),mint:liveVaultUnits(mint,18),burn:liveVaultUnits(burn,18),withdraw:withdraw?.toString()??null});
     }catch(e){rows.push({vault:v.vault,chain:c,contract:v.contract,error:String(e.message||e)});}}
     const check=await rpc('eth_getBlockByNumber',[b.number,false]);if(check?.hash!==b.hash)throw Error('Block reorganized during reads');
     return {block:Number(BigInt(b.number)),utc:new Date(Number(BigInt(b.timestamp))*1000).toISOString(),rows};
@@ -102,18 +129,21 @@ function publishedVaultObservation(v){
     if(!Number.isSafeInteger(block)||block<0||!hash||!Number.isFinite(Date.parse(utc))||Date.parse(utc)>Date.parse(data.completed_at||data.observed_at)+300000)return null;
     return {group:{block,utc,source:'Hourly snapshot'},row:{vault:v.vault,contract:v.contract,cash:v.cash,claims:v.lp_claims,oc:v.collateralization_pct,deplete:v.assets_to_deplete_units,share:v.assets_per_share,mint:v.mint_limit_pct,burn:v.losses_burn_pct,withdraw:v.withdraw_epochs,epoch:v.epoch_timing,accounting:v.accounting,oc_basis:v.oc_basis}};
 }
-function liveVaultRows(vaults=filtered(data.vaults)){
+function liveVaultRows(vaults=filtered(data.vaults),mode='current'){
     return vaults.map(v=>{
         const published=publishedVaultObservation(v), browser=liveVaultSource===data?liveVaultResults[v.chain]:null;
         const br=arr(browser?.rows).find(r=>r.vault===v.vault&&addressKey(r.contract)===addressKey(v.contract));
-        const useBrowser=br&&!br.error&&liveVaultBlockFresh(browser.utc)&&(!published||Date.parse(browser.utc)>=Date.parse(published.group.utc)&&browser.block>=published.group.block);
+        const coherentAccounting=br?.accounting?.status==='formula_matched'&&num(br.accounting.evolving_coverage_pct)!==null;
+        const retainedAccounting=published?.row.accounting?.status==='formula_matched'&&num(published.row.accounting.evolving_coverage_pct)!==null;
+        const incompleteRefresh=mode==='evolving'&&br&&!br.error&&!coherentAccounting&&retainedAccounting;
+        const useBrowser=br&&!br.error&&!incompleteRefresh&&liveVaultBlockFresh(browser.utc)&&(!published||Date.parse(browser.utc)>=Date.parse(published.group.utc)&&browser.block>=published.group.block);
         const group=useBrowser?{...browser,source:'Direct RPC'}:published?.group, r=useBrowser?br:published?.row;
         const cash=num(r?.cash), claims=num(r?.claims), oc=num(r?.oc), price=num(v.price_usd);
         const valid=cash!==null&&cash>=0&&claims!==null&&claims>=0;
         const cashRatio=valid&&claims>0?100*cash/claims:null;
         const net=valid?cash-claims:null;
         const accounting=r?.accounting, capital=accounting?.status==='formula_matched'?num(accounting.capital_basis_units):null, epochNet=capital!==null?num(accounting.epoch_net_units):oc!==null&&oc>=0&&claims!==null&&claims>=0?(oc/100-1)*claims:null;
-        return {chain:v.chain,vault:v.vault,contract:v.contract,asset:v.asset,asset_symbol:vaultCollateralUnit(v),group,live:r,cash,lp_claims:claims,collateralization_pct:oc,cashRatio,net,epochNet,capital,accounting,evolvingRatio:accounting?.status==='formula_matched'?num(accounting.evolving_coverage_pct):null,price:price!==null&&price>0?price:null,price_timestamp:v.price_timestamp,price_source:v.price_source||arr(data.chains).find(c=>c.chain===v.chain)?.price_source,browserError:browser?.error||br?.error};
+        return {chain:v.chain,vault:v.vault,contract:v.contract,asset:v.asset,asset_symbol:vaultCollateralUnit(v),group,live:r,cash,lp_claims:claims,collateralization_pct:oc,cashRatio,net,epochNet,capital,accounting,evolvingRatio:accounting?.status==='formula_matched'?num(accounting.evolving_coverage_pct):null,evolvingNet:accounting?.status==='formula_matched'?num(accounting.evolving_net_units):null,price:price!==null&&price>0?price:null,price_timestamp:v.price_timestamp,price_source:v.price_source||arr(data.chains).find(c=>c.chain===v.chain)?.price_source,browserError:browser?.error||br?.error||(incompleteRefresh?'RPC accounting incomplete; retained published reading':null)};
     });
 }
 function liveVaultTotals(rows){
@@ -122,26 +152,26 @@ function liveVaultTotals(rows){
     const cash=total('cash'),claims=total('lp_claims'),epochNet=total('epochNet'),epochBase=rows.length?sum(...rows.map(r=>mark(r,r.capital??r.lp_claims))):null;
     const oc=rows.length?sum(...rows.map(r=>mark(r,r.net===null?null:Math.max(0,r.net)))):null;
     const uc=rows.length?sum(...rows.map(r=>mark(r,r.net===null?null:Math.max(0,-r.net)))):null;
-    return {cash,claims,oc,uc,contract:epochBase>0&&epochNet!==null?100*(1+epochNet/epochBase):null,cashRatio:claims>0&&cash!==null?100*cash/claims:null};
+    const evolvingBase=total('capital'),evolvingNet=total('evolvingNet');
+    return {cash,claims,oc,uc,contract:epochBase>0&&epochNet!==null?100*(1+epochNet/epochBase):null,evolving:evolvingBase>0&&evolvingNet!==null?100*(1+evolvingNet/evolvingBase):null,cashRatio:claims>0&&cash!==null?100*cash/claims:null};
 }
 // Overview always covers all configured vaults, independently of other page filters.
 function overviewCoverageRows(mode,rows){
-    const epoch=mode==='epoch';
     return rows.map(r=>{
-        const ratio=epoch?r.collateralization_pct:r.cashRatio, net=epoch?r.epochNet:r.net;
+        const ratio=vaultRatioFor(r,mode), net=vaultNetFor(r,mode);
         return {...r,collateralization_pct:ratio!==null&&ratio>=0?ratio:null,coverageNet:net===null||r.price===null?null:net*r.price};
     });
 }
 function overviewVaultCoverage(){
-    const rows=overviewCoverageRows(overviewCoverageMode,liveVaultRows(arr(data.vaults))), epoch=overviewCoverageMode==='epoch';
-    const totals=liveVaultTotals(rows.map(r=>({...r,collateralization_pct:r.live?num(r.live.oc):null}))), ratio=epoch?totals.contract:totals.cashRatio;
+    const rows=overviewCoverageRows(overviewCoverageMode,liveVaultRows(arr(data.vaults),overviewCoverageMode)), basis=vaultBasisLabel(overviewCoverageMode);
+    const totals=liveVaultTotals(rows.map(r=>({...r,collateralization_pct:r.live?num(r.live.oc):null}))), ratio=overviewCoverageMode==='evolving'?totals.evolving:overviewCoverageMode==='epoch'?totals.contract:totals.cashRatio;
     const total=fn=>rows.length?sum(...rows.map(r=>r.coverageNet===null?null:fn(r.coverageNet))):null;
     const stale=rows.filter(r=>r.group&&Date.now()-Date.parse(r.group.utc)>PUBLISHED_VAULT_MAX_AGE_MS).length;
     const observed=rows.filter(r=>r.collateralization_pct!==null).length;
-    const tabs=`<div class="market-tabs" role="group" aria-label="Vault coverage basis">${[['current','Current coverage'],['epoch','Epoch coverage']].map(([v,label])=>`<button type="button" data-overview-coverage="${v}" aria-pressed="${overviewCoverageMode===v}">${label}</button>`).join('')}</div>`;
-    return panel('Vault collateralization','Current coverage uses underlying collateral balance / LP claims. Epoch coverage uses contract-defined collateralization. Aggregate ratios are USD claim-weighted; USD amounts use published price marks. Neither basis proves ownership of surplus or full economic solvency.',tabs+
+    const tabs=vaultCoverageTabs('overview-coverage',overviewCoverageMode);
+    return panel('Vault collateralization','Evolving coverage uses the current PnL accumulator and reward-inclusive capital; cash uses token balance / current LP claims; epoch uses the epoch-accounted accumulator. Accounting OC is not confirmed recoverable cash. USD aggregates are weighted by the selected capital basis.',tabs+
         `<p class="sub">${observed} / ${rows.length} vaults with coverage · Hourly on-chain observations${stale?' · '+stale+' stale vault reading(s)':''}</p>`+
-        kpis(kpi(epoch?'Epoch coverage':'Current coverage',pct(ratio),'Aggregate'),kpi('Collateral surplus',usd(total(x=>Math.max(0,x)))),kpi('Collateral shortfall',usd(total(x=>Math.max(0,-x)))))+
+        kpis(kpi(basis+' coverage',pct(ratio),'Aggregate'),kpi('Collateral surplus',usd(total(x=>Math.max(0,x)))),kpi('Collateral shortfall',usd(total(x=>Math.max(0,-x)))))+
         collateralBars(rows)+'<details class="holdings-detail" data-pref="overview/coverage-table"><summary>Per-vault amounts &amp; observation times</summary>'+table(['Vault','Ratio','Surplus (USD)','Shortfall (USD)','Observation (UTC)'],rows,r=>[vaultLink(r),colored(pct(r.collateralization_pct),r.collateralization_pct===null?null:r.collateralization_pct-100),usd(r.coverageNet===null?null:Math.max(0,r.coverageNet)),usd(r.coverageNet===null?null:Math.max(0,-r.coverageNet)),esc(dt(r.group?.utc))])+'</details>');
 }
 function currentCoverageSeries(row,period=vaultCoveragePeriod,mode="current"){
@@ -191,21 +221,21 @@ function observedEpochHistoryPanel(){
 }
 function selectedHistoryVault(rows){return rows.find(r=>r.chain+'/'+r.contract===vaultHistoryChoice)||rows[0];}
 function liveVaultPanel(view='all'){
-    const rows=liveVaultRows(), historyVault=selectedHistoryVault(rows), epoch=vaultCoverageMode==='epoch', basis=epoch?'Epoch':'Current', coverage=r=>{const x=epoch?r.collateralization_pct:r.cashRatio;return x!==null&&x>=0?x:null;}, net=r=>epoch?r.epochNet:r.net, amount=(r,k)=>num(r.live?.[k])===null?'Unknown':fmt(r.live[k],6)+' '+esc(r.asset_symbol);
+    const rows=liveVaultRows(filtered(data.vaults),vaultCoverageMode), historyVault=selectedHistoryVault(rows), basis=vaultBasisLabel(vaultCoverageMode), coverage=r=>{const x=vaultRatioFor(r,vaultCoverageMode);return x!==null&&x>=0?x:null;}, net=r=>vaultNetFor(r,vaultCoverageMode), amount=(r,k)=>num(r.live?.[k])===null?'Unknown':fmt(r.live[k],6)+' '+esc(r.asset_symbol);
     const ratio=x=>x===null?'Unknown':colored(pct(x),x-100);
-    const observed=r=>r.group?esc(r.group.source)+' · '+esc(r.group.block)+'<br>'+esc(dt(r.group.utc))+(Date.now()-Date.parse(r.group.utc)>PUBLISHED_VAULT_MAX_AGE_MS?'<br><small>Stale reading</small>':'')+(r.browserError&&r.group.source!=='Direct RPC'?'<br><small>RPC refresh failed</small>':''):r.browserError?esc(r.browserError):'Unavailable';
+    const observed=r=>r.group?esc(r.group.source)+' · '+esc(r.group.block)+'<br>'+esc(dt(r.group.utc))+(Date.now()-Date.parse(r.group.utc)>PUBLISHED_VAULT_MAX_AGE_MS?'<br><small>Stale reading</small>':'')+(r.browserError&&r.group.source!=='Direct RPC'?'<br><small>RPC refresh incomplete; published reading retained</small>':''):r.browserError?esc(r.browserError):'Unavailable';
     const groups=[...new Set(rows.map(r=>r.chain))].map(c=>({chain:c,rows:rows.filter(r=>r.chain===c)}));
     if(groups.length>1)groups.push({chain:'Selected chain sum',rows});
-    const readings=panel('Vault health','Current coverage = actual collateral token balance / current LP claims. Epoch coverage = contract collateralizationP, which can reflect epoch accounting. Neither is a full mark-to-market solvency estimate.',
+    const readings=panel('Vault health','Evolving = 100 × (1 − current accumulated PnL per token / reward-inclusive value per token). Cash = actual token balance / current LP claims. Epoch = contract collateralizationP. Accounting OC is not cash or full mark-to-market solvency.',
         `<p class="sub" role="status">${liveVaultBusy?'Reading contracts; latest published values remain visible.':'Latest published contract readings load immediately.'} ${local?'Local file; use manual RPC refresh for newer readings.':autoRefresh?'Hourly Monitor snapshots update automatically when published.':'Automatic snapshot updates paused.'} USD values use published collateral prices (${esc(dt(data.observed_at))}).</p><button type="button" id="refreshLiveVaults" ${liveVaultBusy?'disabled':''}>${liveVaultBusy?'Reading contracts…':'Refresh from contracts now'}</button>`+
-        `<div class="market-tabs" role="group" aria-label="Vault coverage basis">${[['current','Current coverage'],['epoch','Epoch coverage']].map(([v,label])=>`<button type="button" data-vault-coverage="${v}" aria-pressed="${vaultCoverageMode===v}">${label}</button>`).join('')}</div>`+
-        table(['Network / vault',basis+' coverage','Collateral balance','LP claims','Cash surplus / shortfall','Assets to deplete','Source / block / UTC'],rows,r=>[link(r.contract,chain(r.chain)+' / '+r.vault),ratio(coverage(r)),amount(r,'cash'),amount(r,'claims'),r.net===null?'—':colored(signed(r.net)+' '+esc(r.asset_symbol),r.net),amount(r,'deplete'),observed(r)])+vaultPriceDetails(rows));
+        vaultCoverageTabs('vault-coverage',vaultCoverageMode)+
+        table(['Network / vault',basis+' coverage',vaultCoverageMode==='current'?'LP claims':'Capital basis',basis+' OC / UC','Collateral balance','Source / block / UTC'],rows,r=>[link(r.contract,chain(r.chain)+' / '+r.vault),ratio(coverage(r)),vaultCapitalFor(r,vaultCoverageMode)===null?'—':fmt(vaultCapitalFor(r,vaultCoverageMode),6)+' '+esc(r.asset_symbol),net(r)===null?'—':colored(signed(net(r))+' '+esc(r.asset_symbol),net(r)),amount(r,'cash'),observed(r)])+vaultPriceDetails(rows));
     const accountingPanel=panel('Vault accounting reconciliation','Reward-inclusive capital and evolving PnL are shown only when the on-chain share-price and epoch-ratio identities match. The evolving accumulator is not a fresh mark of all open positions. Cash remains a separate observation.',table(['Network / vault','Cash coverage','Epoch coverage','Evolving coverage','Capital basis','Epoch reduction','Epoch net OC / UC','Evolving net OC / UC','Evolving implied assets minus cash','Formula check'],rows,r=>{const q=r.accounting||{},f=k=>num(q[k])===null?'—':fmt(q[k],6)+' '+esc(r.asset_symbol);return [link(r.contract,chain(r.chain)+' / '+r.vault),ratio(r.cashRatio),ratio(r.collateralization_pct),ratio(r.evolvingRatio??null),f('capital_basis_units'),f('epoch_accounted_reduction_units'),f('epoch_net_units'),f('evolving_net_units'),f('evolving_minus_cash_units'),esc(({formula_matched:'Matched',formula_mismatch:'Mismatch',missing_inputs:'Missing inputs'})[q.status]||'New Monitor reading required')];})+`<details class="holdings-detail"><summary>Raw contract accounting readings</summary>${table(['Network / vault','Getter','Raw ABI value'],rows.flatMap(r=>Object.entries(r.accounting?.raw||{}).map(([k,v])=>({r,k,v}))),x=>[esc(chain(x.r.chain)+' · '+x.r.vault),esc(x.k),esc(x.v??'—')])}<p class="sub">Signed accumulators and liability fields are retained with their ABI signs; raw values are not automatically treated as available collateral.</p></details>`);
-    const aggregate=panel(basis+' aggregate coverage','Cash coverage is claim-weighted; epoch coverage uses validated reward-inclusive capital where available, otherwise the legacy LP-claims approximation. USD marks are published. Missing inputs suppress totals. Surplus and shortfall are calculated using the selected basis.',table(['Chain','Vaults read','Balance · USD','LP claims · USD',basis+' coverage','Surplus · USD','Shortfall · USD'],groups,g=>{const t=liveVaultTotals(g.rows), total=f=>sum(...g.rows.map(r=>net(r)===null||r.price===null?null:f(net(r))*r.price));return [esc(chain(g.chain)),g.rows.filter(r=>coverage(r)!==null).length+' / '+g.rows.length,usd(t.cash),usd(t.claims),ratio(epoch?t.contract:t.cashRatio),usd(total(x=>Math.max(0,x))),usd(total(x=>Math.max(0,-x)))];}));
+    const aggregate=panel(basis+' aggregate coverage','Cash is claim-weighted; evolving accounting uses validated reward-inclusive capital. Epoch uses validated capital where available, otherwise the legacy LP-claims approximation. Missing inputs suppress totals; USD marks are published.',table(['Chain','Vaults read','Balance · USD',vaultCoverageMode==='current'?'LP claims · USD':'Capital basis · USD',basis+' coverage','Surplus · USD','Shortfall · USD'],groups,g=>{const t=liveVaultTotals(g.rows), total=f=>sum(...g.rows.map(r=>net(r)===null||r.price===null?null:f(net(r))*r.price));return [esc(chain(g.chain)),g.rows.filter(r=>coverage(r)!==null).length+' / '+g.rows.length,usd(t.cash),usd(sum(...g.rows.map(r=>vaultCapitalFor(r,vaultCoverageMode)===null||r.price===null?null:vaultCapitalFor(r,vaultCoverageMode)*r.price))),ratio(vaultCoverageMode==='evolving'?t.evolving:vaultCoverageMode==='epoch'?t.contract:t.cashRatio),usd(total(x=>Math.max(0,x))),usd(total(x=>Math.max(0,-x)))];}));
     const byVault=panel(basis+' coverage by vault','Selected coverage basis at the latest observed block.',collateralBars(rows.map(r=>({...r,collateralization_pct:coverage(r)}))));
     const historyPanel=panel(basis+' coverage history','Hourly observations for 24h and 7d; daily observations for longer periods. Retained history: '+fmt(data.aggregates?.vault_coverage_history?.retained_marks,0)+' vault observations. Optional direct RPC readings are session-only.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+selector('vaultHistoryChoice',rows.map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),historyVault?historyVault.chain+'/'+historyVault.contract:'')+(historyVault?chart(chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,vaultCoverageMode),'value',pct,collateralScale,['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000):'<p class="empty">No vault observations available.</p>'));
     const controls=panel('Current vault accounting & controls','Read at the same pinned block as the balances.',table(['Vault','Assets/share','Mint limit','Loss-burn','Withdrawal epochs','Contract'],rows,r=>[vaultLink(r),amount(r,'share'),pct(r.live?.mint),pct(r.live?.burn),fmt(r.live?.withdraw,0),link(r.contract)]));
-    const surplus=panel(basis+' collateral surplus / shortfall','Cash basis uses LP claims; epoch basis uses validated reward-inclusive capital where available, otherwise a legacy approximation. This is a diagnostic, not confirmed economic OC or recoverable assets.',table(['Vault','Surplus','Shortfall','Surplus · USD','Shortfall · USD'],rows,r=>{const n=net(r),o=n===null?null:Math.max(0,n),u=n===null?null:Math.max(0,-n);return [vaultLink(r),o===null?'Unknown':fmt(o,6)+' '+esc(r.asset_symbol),u===null?'Unknown':fmt(u,6)+' '+esc(r.asset_symbol),usd(o===null||r.price===null?null:o*r.price),usd(u===null||r.price===null?null:u*r.price)];}));
+    const surplus=panel(basis+' collateral surplus / shortfall','Cash uses LP claims; evolving uses validated reward-inclusive capital; epoch uses validated capital where available, otherwise a legacy approximation. Accounting OC is not confirmed recoverable assets.',table(['Vault','Surplus','Shortfall','Surplus · USD','Shortfall · USD'],rows,r=>{const n=net(r),o=n===null?null:Math.max(0,n),u=n===null?null:Math.max(0,-n);return [vaultLink(r),o===null?'Unknown':fmt(o,6)+' '+esc(r.asset_symbol),u===null?'Unknown':fmt(u,6)+' '+esc(r.asset_symbol),usd(o===null||r.price===null?null:o*r.price),usd(u===null||r.price===null?null:u*r.price)];}));
     if(view==='overview')return readings+accountingPanel+aggregate+byVault+surplus;
     if(view==='history')return historyPanel+(historyVault?chartGroup(...['current','epoch','evolving'].map((m,i)=>chart(['Cash coverage','Epoch coverage','Evolving accounting coverage'][i]+' · '+chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,m),'value',pct,collateralScale,['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000))):'')+vaultEpochPanel(rows);
     if(view==='controls')return controls;
@@ -240,6 +270,6 @@ function vaults(view=vaultView){
     if(view==='performance')return heading+vaultYieldPanel()+vaultShareHistoryPanel();
     if(view==='rewards')return heading+rewardPanel();
     if(view==='controls')return heading+liveVaultPanel('controls')+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
-    if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+sectionTabs('vault-coverage',vaultCoverageMode,[['current','Current coverage'],['epoch','Epoch coverage']])+liveVaultPanel('history')+observedEpochHistoryPanel()+vaultOCMonitoringPanel();
+    if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+vaultCoverageTabs('vault-coverage',vaultCoverageMode)+liveVaultPanel('history')+observedEpochHistoryPanel()+vaultOCMonitoringPanel();
     return heading+liveVaultPanel('overview')+openPositionCoverage();
 }

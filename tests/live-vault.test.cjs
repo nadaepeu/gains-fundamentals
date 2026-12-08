@@ -11,13 +11,23 @@ ctx.data={vaults:[v],observed_at:new Date((now-3600)*1000).toISOString(),complet
 assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),9999);
 assert.equal(vm.runInContext('liveVaultRows()[0].group.source',ctx),'Hourly snapshot');
 const word=x=>'0x'+BigInt(x).toString(16).padStart(64,'0');
+// Match signed PnL and the share-price identity using exact raw ABI words.
+assert.equal(vm.runInContext(`browserVaultAccounting(100n*10n**18n,1000n,1000n,0,[10n**18n,0n,0n,2n**256n-10n**16n,10n**18n]).evolving_coverage_pct`,ctx),101);
+assert.equal(vm.runInContext(`browserVaultAccounting(100n*10n**18n,1000n,1000n,0,[10n**18n,0n,0n,2n**256n-10n**16n,10n**18n]).evolving_net_units`,ctx),'10');
+assert.equal(vm.runInContext(`browserVaultAccounting(99n*10n**18n,1000n,1000n,0,[10n**18n,0n,0n,0n,10n**18n]).status`,ctx),'formula_mismatch');
+assert.equal(vm.runInContext(`browserVaultAccounting(100n*10n**18n,1000n,1000n,0,[10n**18n,0n,0n,null,10n**18n]).status`,ctx),'missing_inputs');
 let calls=[];ctx.rpc=async(method,params)=>{calls.push([method,params]);if(method==='eth_chainId')return '0xa4b1';if(method==='eth_getBlockByNumber')return {hash:'0xabc',number:'0x100',timestamp:'0x'+Math.floor(Date.now()/1000).toString(16)};const {to,data}=params[0];assert.equal(params[1],'0x100');let selector=data.slice(0,10);if(selector==='0x38d52e0f')return word(asset);if(selector==='0x313ce567')return word(18);if(selector==='0x70a08231')return word(1200n*10n**18n);if(selector==='0xc63384ab')return word(110n*10n**18n);if(selector==='0x18160ddd')return word(1000n*10n**18n);if(selector==='0x07a2d13a')return word(BigInt('0x'+data.slice(10)));if(selector==='0x3cc77527')return word(5n*10n**16n);if(selector==='0x75cd9da9')return word(25n*10n**18n);if(selector==='0xd8bdfd48')return word(2);if(selector==='0x66d8ecf1')return word(0);if(selector==='0x76671808')return word(42);if(selector==='0x61a8c8c4')return word(now-3600);if(selector==='0x1f91f287')return word(feed);if(selector==='0x2eb64ec4'){assert.equal(to,feed);return word(86400);}if(selector==='0xa90d67a1')return word(3600);if(selector==='0xfbfa4b7f')return word(4);if(selector==='0xb8feee64')return word(1);throw Error('unsupported');};
 await vm.runInContext(`(async()=>{liveVaultResults.arbitrum=await readLiveVaultChain('arbitrum',data.vaults,rpc);liveVaultSource=data;})()`,ctx);
 let r=vm.runInContext('liveVaultRows()[0]',ctx);assert.equal(r.cash,1200);assert.equal(r.lp_claims,1000);assert.equal(r.cashRatio,120);assert.equal(r.collateralization_pct,110);assert.equal(Number(r.live.mint),0.05);assert.equal(Number(r.live.share),1);assert.equal(Number(r.live.burn),25);assert.equal(r.live.withdraw,'2');assert.equal(r.live.epoch.epoch,42);assert.equal(r.live.epoch.nominal_next_timestamp,now-3600+86400+4*3600);assert.equal(r.group.source,'Direct RPC');
+vm.runInContext(`data.vaults[0].accounting={status:'formula_matched',capital_basis_units:'1000',evolving_coverage_pct:'100.04',evolving_net_units:'0.4'}`,ctx);
+assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'evolving')[0].group.source`,ctx),'Hourly snapshot');
+assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'evolving')[0].evolvingRatio`,ctx),100.04);
+assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'current')[0].group.source`,ctx),'Direct RPC');
+vm.runInContext('delete data.vaults[0].accounting',ctx);
 let current=vm.runInContext('overviewCoverageRows("current",liveVaultRows())[0]',ctx), epoch=vm.runInContext('overviewCoverageRows("epoch",liveVaultRows())[0]',ctx);
 assert.equal(current.collateralization_pct,120);assert.equal(current.coverageNet,200);
 assert.equal(epoch.collateralization_pct,110);assert.ok(Math.abs(epoch.coverageNet-100)<1e-9);
-assert.ok(src.includes("overviewCoverageMode='current'"));
+assert.ok(src.includes("overviewCoverageMode='evolving'"));
 assert.ok(src.includes('data-overview-coverage'));
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 6400000, 6400000)',ctx),'1h 0m');
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 9000000, 10000000)',ctx),'Estimate passed; awaiting observation');

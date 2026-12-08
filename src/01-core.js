@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.03';
+const DASHBOARD_VERSION='3.04';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -8,7 +8,7 @@ const link=(v,label='Contract')=>typeof v==='string'&&/^https:\/\//i.test(v)?`<a
 const chain=v=>({arbitrum:'Arbitrum',base:'Base',polygon:'Polygon',megaeth:'MegaETH',ethereum:'Ethereum',apechain:'ApeChain'}[v]||v||'—');
 const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toISOString().replace('T',' ').slice(0,16)+' UTC':'—';
 let vaultShareChoice='', vaultSharePeriod='30d';
-let collateralScale='log', vaultCoveragePeriod='7d', overviewCoverageMode='current', vaultCoverageMode='current';
+let collateralScale='log', vaultCoveragePeriod='7d', overviewCoverageMode='evolving', vaultCoverageMode='evolving';
 let custodyMetric='staking_exchanges', custodyUnit='gns', vaultHistoryChoice='', distributionHistoryChoice='identified_holdings', distributionHistoryUnit='gns', assetHistoryChoice='conditional_assets_usd', supplyPeriod='all', supplySeries='effective', pairStatusFilter='all', pairAssetFilter='all', newsView='news', pairSearch='', showAllPairs=false;
 let marketHistoryMetric='fees', gainsHistoryMetric='fees';
 let marketView='summary', marketCohort='all', marketPeer='hyperliquid-perps', marketMetric='revenue', relativeBasis='reported', relativeMetric='revenue', relativePeer='';

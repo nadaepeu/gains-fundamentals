@@ -15,8 +15,16 @@ assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS')`),/dat
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`),/data-point="2026-12-07 17:00 · 12 GNS"/);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),/data-point="2026-12-07 · CEX wallets · 12 GNS"/);
 for(const page of ['overview','treasury','supply','distribution','vaults','history','markets','news','timelocks','sources']){
- const html=run(`renderers.${page}()`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
+ const html=run(`renderPage('${page}')`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
+ assert.equal(count(html,/id="page-data-health"/g),1,page);assert.equal(count(html,/data-page-health>/g),1,page);
+ assert.ok(html.indexOf('data-page-health>')<html.indexOf('id="page-data-health"'),page);assert.ok(html.endsWith('</section>'),page);
 }
+assert.equal(run(`pageHealthStatus([{coverage:'available',freshness:'Fresh'}])`),true);
+assert.equal(run(`pageHealthStatus([{coverage:'partial',freshness:'Fresh'}])`),false);
+assert.equal(run(`pageHealthStatus([{coverage:'available',freshness:'Stale'}])`),false);
+assert.equal(run(`pageHealthStatus([])`),false);
+assert.match(run(`chart('Receipt history',[{day:'2026-12-01',v:2},{day:'2026-12-04',v:4}],'v',fmt,null,86400000,true)`),/2 receipt dates/);
+assert.doesNotMatch(run(`chart('Receipt history',[{day:'2026-12-01',v:2},{day:'2026-12-04',v:4}],'v',fmt,null,86400000,true)`),/missing days/);
 assert.match(run(`spotDiscoveryPanel({},'cex','all')`),/Market discovery not collected/);
 const marketDiscovery=run(`spotDiscoveryPanel({spot_discovery:[{provider:'CoinGecko',status:'ok',rows:[{venue:'Test Exchange',pair:'GNS/USDT',matched_addresses:0,read_addresses:0}]}],rows:[{chain:'arbitrum',category:'cex',venue:'Test Exchange',address:'0x'+'1'.repeat(40),balance_gns:null,status:'token_balance_unavailable'}]},'cex','all')`);
 assert.match(marketDiscovery,/Test Exchange/);assert.match(marketDiscovery,/token_balance_unavailable/);assert.match(marketDiscovery,/0\/1/);
@@ -57,7 +65,7 @@ assert.match(run(`(()=>{const old=a().valuation_backfill;a().valuation_backfill=
 assert.match(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999},'7d':{status:'comparable_identified_marks',change_usd:0,change_pct:0}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/Reported inventory changed/);
 assert.doesNotMatch(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/999,999,999/);
 assert.match(run('vaultShareHistoryPanel()'),/Historical vault share performance/);
-for(const [view,title] of [['overview','Current aggregate coverage'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['controls','Current vault accounting &amp; controls'],['history','Current coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
+for(const [view,title] of [['overview','Evolving aggregate coverage'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['controls','Current vault accounting &amp; controls'],['history','Evolving coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
 assert.doesNotMatch(run('vaults("overview")'),/Historical vault share performance/);assert.match(run('vaults("history")'),/id="vaultOCSeries"/);assert.equal(count(run('vaults("history")'),/id="vaultHistoryChoice"/g),1);
 
 assert.equal(run(`(()=>{const v={chain:'base',contract:'0x'+'1'.repeat(40),asset:'0x'+'2'.repeat(40),share_decimals:18,asset_decimals:6},k='base/'+v.contract+'/'+v.asset,m={assets_per_share:'1.01',share_decimals:18,asset_decimals:6,daily_share_return_pct:'0'};const rows=[{day:'2026-12-01',vaults:{[k]:m}},{day:'2026-12-02',vaults:{[k]:{...m,share_decimals:6}}},{day:'2026-12-03',vaults:{[k]:{...m,assets_per_share:null}}},{day:'2026-12-07',vaults:{[k]:{...m,assets_per_share:'1.02',daily_share_return_pct:null}}},{day:'2026-12-08',vaults:{[k]:m}}];return JSON.stringify(vaultShareSeries(v,'7d',rows,'2026-12-07T12:00:00Z'));})()`),JSON.stringify([{day:'2026-12-01',share:1.01,return_pct:0},{day:'2026-12-07',share:1.02,return_pct:null}]));
@@ -93,17 +101,17 @@ for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Go
 for(const [mode,title] of [['balances','Consolidated balances'],['activity','Treasury swaps, liquidity &amp; exchanges'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
 for(const [mode,title] of [['collection','Collection status'],['history','Historical flow coverage'],['wallets','Known wallets &amp; contracts'],['governance','Controller interface &amp; roles'],['markets','Native volume reconciliation'],['methods','Methodology and qualifications']])assert.ok(run(`sourceView='${mode}';sources()`).includes(title),mode);
 assert.equal(run('collateralScale'),'log');
-assert.equal(run('overviewCoverageMode'),'current');
-assert.equal(run('vaultCoverageMode'),'current');
+assert.equal(run('overviewCoverageMode'),'evolving');
+assert.equal(run('vaultCoverageMode'),'evolving');
 assert.ok(run('vaultCoverageMode="current";liveVaultPanel()').includes('data-vault-coverage="current" aria-pressed="true"'));
-assert.ok(run('liveVaultPanel()').includes('<h2>Current aggregate coverage</h2>'));
-assert.ok(run('liveVaultPanel()').includes('<h2>Current coverage history</h2>'));
+assert.ok(run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
+assert.ok(run('liveVaultPanel()').includes('<h2>Cash coverage history</h2>'));
 assert.ok(run('liveVaultPanel()').includes('Logarithmic axis'));
 assert.ok(run('vaultCoverageMode="epoch";liveVaultPanel()').includes('data-vault-coverage="epoch" aria-pressed="true"'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch aggregate coverage</h2>'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch coverage history</h2>'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch collateral surplus / shortfall</h2>'));
-assert.ok(!run('liveVaultPanel()').includes('<h2>Current aggregate coverage</h2>'));
+assert.ok(!run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
 assert.ok(run('collateralScale="linear";liveVaultPanel()').includes('Linear axis'));
 run('collateralScale="log";vaultCoverageMode="current"');
 assert.ok(run('overviewCoverageMode="current";overviewVaultCoverage()').includes('data-overview-coverage="current" aria-pressed="true"'));
@@ -139,12 +147,21 @@ assert.equal(run('decodeDiamondCut(cutPayload.slice(0,-2))'),null);
 assert.match(run('liveVaultPanel("overview")'),/Vault accounting reconciliation/);
 assert.match(run('liveVaultPanel("overview")'),/Evolving coverage/);
 // First vault table follows the toggle; detailed reconciliation keeps all three ratios.
-for(const mode of ['current','epoch']){
+for(const mode of ['current','epoch','evolving']){
  const html=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`),first=html.slice(0,html.indexOf('Vault accounting reconciliation'));
- assert.match(first,new RegExp(mode==='current'?'Current coverage':'Epoch coverage'));
- assert.doesNotMatch(first,/<th[^>]*>Evolving coverage<\/th>/);
- assert.doesNotMatch(first,new RegExp('<th[^>]*>'+(mode==='current'?'Epoch coverage':'Cash coverage')+'<\/th>'));
+ const labels={current:'Cash coverage',epoch:'Epoch coverage',evolving:'Evolving coverage'};
+ assert.match(first,new RegExp('<th[^>]*>'+labels[mode]+'<\/th>'));
+ for(const other of Object.keys(labels).filter(x=>x!==mode))assert.doesNotMatch(first,new RegExp('<th[^>]*>'+labels[other]+'<\/th>'));
 }
+// Each mode has an independent, named information popup on both sets of controls.
+for(const [attr,mode] of [['vault-coverage','evolving'],['overview-coverage','current']]){
+ const html=run(`vaultCoverageTabs('${attr}','${mode}')`);
+ assert.equal(count(html,/class="info" data-info=/g),3);
+ for(const label of ['Evolving coverage','Cash coverage','Epoch coverage'])assert.ok(html.includes('aria-label="Explanation: '+label+'"'));
+ assert.match(html,/accPnlPerTokenUsed/);assert.match(html,/convertToAssets/);assert.match(html,/accPnlPerToken \/ maxAccPnlPerToken/);
+ assert.equal(count(html,/aria-pressed="true"/g),1);
+}
+assert.match(run('vaults("history")'),/Explanation: Evolving coverage/);
 run('vaultCoverageMode="current"');
 // Aggregate exact raw quantities within a UTC bucket, not across wallets or tokens.
 ctx.movementFixture=[{day:'2026-11-30',chain:'base',role:'treasury',wallet:'0x'+'1'.repeat(40),token:'0x'+'2'.repeat(40),decimals:6,in_raw:'1000001',out_raw:'0',claim_raw:'0',internal_in_raw:'0',internal_out_raw:'0',transfers:1,claims:0}];
