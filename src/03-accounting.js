@@ -290,6 +290,26 @@ function currentNativeVolume(){
 function protocolActivityPanel(){
     const g=gains(),n=currentNativeVolume();return panel('Protocol activity · fees, revenue and volume','Fees and revenue use completed UTC periods from the published provider. Native volume and trades use rolling Gains API observations. Pending governance fees are not realized revenue.',kpis(kpi('Rolling 24h volume',usd(n.volume_usd),n.covered_chains+'/4 chains · '+(n.live?'Direct Gains API':'Hourly snapshot')),kpi('Rolling 24h trades',fmt(n.trades,0),n.live?'Direct Gains API':'Hourly snapshot'))+table(['Completed UTC period','Fees','Revenue'],[['1 day','1d'],['7 days','7d'],['30 days','30d'],['365 days','365d']],r=>[r[0],usd(g['fees_'+r[1]]),usd(g['revenue_'+r[1]])])+table(['Network','Rolling 24h volume','Trades','Volume source UTC','7d fees','7d revenue'],arr(data.chains),c=>{const rows=arr(a().native_volume).filter(r=>r.chain===c.chain&&r.window==='24h'),r=n.live?n.rows.find(x=>x.chain===c.chain):rows.length===1?rows[0]:{},t=num(r?.updated_at_raw),age=t===null?Infinity:(n.live?Date.now():Date.parse(data.observed_at))-(t>=1e12?t:t*1000),ok=age>=-300000&&age<=7200000,f=arr(a().fee_flows_by_chain).find(r=>r.chain===c.chain);return [esc(chain(c.chain)),usd(ok?r.volume_usd:null),fmt(ok?r.trades:null,0),ok?esc(dt(new Date(t>=1e12?t:t*1000).toISOString())):'—',usd(f?.fees_7d),usd(f?.revenue_7d)];}));
 }
+// Overview owns the combined identified-holdings trend. Detail tabs retain balances and evidence.
+function overviewHoldingsHistory(){
+    const d=a().gns_distribution||{}, held=d.identified_holdings||{}, history=arr(d.history), totals=arr(d.totals).filter(r=>r.scope==='four_chains'), observed=d.observed_at||data.observed_at;
+    const metrics=[['identified_holdings','Total GNS in staking and exchanges'],['staking','Official staked GNS'],['legacy_staking','Legacy staking'],['vault','GNS backing gGNS'],['cex','CEX wallets'],['dex','DEX pools']];
+    const current=k=>k==='identified_holdings'?held:totals.find(r=>r.category===k)||{};
+    const selected=metrics.find(([k])=>k===distributionHistoryChoice)||metrics[0], [key,label]=selected, cur=current(key), unit=distributionHistoryUnit==='usd'?'usd':'gns';
+    const end=Date.parse(String(observed).slice(0,10)), stamp=Date.parse(observed), days=({'1d':1,'7d':7,'30d':30,'365d':365})[distributionPeriod], cutoff=days?end-days*86400000:-Infinity;
+    const pointValue=r=>{const q=num(r.totals?.[key]?.gns), price=num(r.price_usd)??num(arr(a().daily_history?.stocks).find(x=>x.observed_at===r.observed_at)?.gns_price_usd);return unit==='usd'?(q!==null&&price!==null&&price>0?q*price:null):q;};
+    const complete=!!cur.coverage_key&&(key!=='identified_holdings'||held.complete_identified===true);
+    const daily=new Map();
+    if(complete)for(const r of history){const t=Date.parse(r.day), at=Date.parse(r.observed_at), v=pointValue(r);if(r.totals?.[key]?.coverage_key!==cur.coverage_key||!Number.isFinite(t)||!Number.isFinite(at)||t<cutoff||t>end||at>stamp||v===null||v<0)continue;const old=daily.get(r.day);if(!old||at>=Date.parse(old.observed_at))daily.set(r.day,r);}
+    const comparable=[...daily.values()].sort((a,b)=>a.day.localeCompare(b.day));
+    const chartTitle=label+' history ('+(unit==='usd'?'USD':'GNS')+')';
+    const trend=comparable.length>=2?chart(chartTitle,comparable,pointValue,unit==='usd'?compact:fmt):`<p class="sub">${!complete?'Comparable trend unavailable: current address coverage is incomplete or unverified.':comparable.length+' comparable daily observation'+(comparable.length===1?'':'s')+'; at least two are required for a trend.'}</p>`;
+    const coverage=r=>r.expected_count!=null?esc((r.read_count??'?')+' / '+r.expected_count):'—';
+    return panel('GNS holdings history','Four core chains. Identified address balances, not total exchange reserves or transfer flows. History requires matching complete address sets and valid historical price marks for USD.',
+        kpis(kpi('Total GNS in staking and exchanges',fmt(held.gns,2),held.complete_identified===true?'All identified addresses read':num(held.gns)!==null?'Partial observed balance':'Not collected'),kpi('Address coverage',coverage(held),'Four core chains'))+
+        table(['Category','Current GNS','Addresses read','1D %','7D %','30D %','365D %'],metrics,([k,l])=>{const r=current(k),ok=!!r.coverage_key&&(k!=='identified_holdings'||held.complete_identified===true);return [esc(l),fmt(r.gns,2),coverage(r),...(ok?custodyPercentChanges(history,'totals',k,r,observed).map(v=>v===null?'—':esc(signed(v)+'%')):['—','—','—','—'])];})+
+        `<div class="dashboard-filter-row">${selector('distributionHistoryChoice',metrics,key)}${selector('distributionHistoryUnit',[['gns','GNS'],['usd','USD']],unit)}${selector('distributionPeriod',periodOptions,distributionPeriod)}</div>`+trend+`<p class="sub">Holdings snapshot: ${esc(dt(observed))} · <a href="#distribution">Staking, exchange wallets &amp; pool details →</a></p>`);
+}
 function overview(){
     const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume();
     const summary=kpis(
@@ -307,7 +327,7 @@ function overview(){
         `<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`+
         `<div class="research-links" aria-label="Explore related research"><a href="#treasury">Treasury &amp; asset history</a><a href="#markets">Financials &amp; benchmarks</a><a href="#supply">Token supply &amp; valuation</a><a href="#vaults">Vault health</a><a href="#timelocks">Governance operations</a></div>`+
         pair(panel('Revenue & fees · 7d','Completed UTC days; provider fallback. On-chain fee accrual is separately reported in Vaults.',bars([['Fees',g.fees_7d],['Revenue',g.revenue_7d,'accent'],['Verified holder revenue',g.holder_revenue_7d]],usd)+kpis(kpi('Revenue / fees',pct(revenueCapture(g,'7d')),'Not profit margin',captureHelp),kpi('Revenue vs prior week',num(g.revenue_wow_pct)===null?'—':signed(g.revenue_wow_pct)+'%','Completed UTC weeks','',g.revenue_wow_pct))),overviewVaultCoverage())+
-        protocolActivityPanel()+openPnlPanel()+researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence);
+        protocolActivityPanel()+openPnlPanel()+overviewHoldingsHistory()+researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence);
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.

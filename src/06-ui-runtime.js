@@ -109,6 +109,7 @@ function pageHealthRows(route,now=Date.now()){
         add('Treasury LP price ranges',positions.length>0&&ready.length===positions.length,ready.length+' / '+positions.length+' tracked GNS positions with pool spot and bounds. Not whole-pool liquidity coverage.');
     }
     if(route==='distribution'&&distributionView==='dex'){const ps=filtered(ag.gns_distribution?.dex_liquidity_ranges?.rows||[]),excluded=filtered(ag.gns_distribution?.dex_liquidity_ranges?.excluded||[]);add('Pool-wide liquidity windows',ps.length>0&&ps.every(r=>r.status==='observed_window')&&!excluded.length,ps.filter(r=>r.status==='observed_window').length+' / '+ps.length+' candidate pools with bounded tick windows; '+excluded.length+' excluded pools. Not full price-range coverage.');}
+    if(route==='overview'){const h=ag.gns_distribution?.identified_holdings;add('GNS holdings inventory',h?.complete_identified===true&&!!h.coverage_key,(h?.read_count??'?')+' / '+(h?.expected_count??'?')+' identified addresses read.',ag.gns_distribution?.observed_at||data.observed_at);}
     if(route==='distribution'&&!source.some(r=>r.dataset==='GNS holdings'))add('GNS address inventory',false,'Holdings coverage checks not published.');
     if(['overview','sources'].includes(route))for(const r of arr(ag.collection_integrity?.checks))add(r.check,r.status==='pass',r.detail);
     return rows;

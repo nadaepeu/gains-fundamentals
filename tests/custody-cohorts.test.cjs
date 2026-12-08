@@ -33,5 +33,5 @@ const composition=(day,key,complete=true,values=[10,0,20,30,40],total=100)=>({da
 ctx.composition=[composition('2026-12-01','same'),composition('2026-12-02','changed'),composition('2026-12-03','same',false),composition('2026-12-04','same',true,[10,0,20,30,39]),composition('2026-12-05','same',true,[10,null,20,30,40]),composition('2026-12-06','same')];
 assert.deepEqual(Array.from(vm.runInContext('holdingsCompositionSeries(composition,"same")',ctx),r=>r.day),['2026-12-01','2026-12-06']);
 assert.equal(vm.runInContext('holdingsCompositionSeries(composition,null)',ctx).length,0);
-assert.ok(src.includes('holdingsCompositionChart(observedHistory,held.coverage_key,heldNames)'));
+assert.ok(!src.includes('holdingsCompositionChart(observedHistory,held.coverage_key,heldNames)')); // No duplicate composition graph in holdings detail tabs.
 console.log('Holdings composition: coverage changes, partial observations, missing values, reconciliation and legitimate zero passed.');
