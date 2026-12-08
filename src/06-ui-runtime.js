@@ -50,7 +50,7 @@ function sortValue(cell){
     if(!raw||/^(—|–|-|N\/A|Unavailable|Not collected|Unknown)$/i.test(raw))return null;
     if(/^\d{4}-\d{2}-\d{2}(?:$|[ T])/.test(raw)){let n=Date.parse(raw);if(Number.isFinite(n))return {type:0,value:n};}
     let plain=raw.replace(/,/g,'').replace(/−/g,'-').replace(/\u00a0/g,' ');
-    let m=plain.match(/^([+-]?)\$?([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s*([KMBT]))?\s*(?:%|×|x|GNS|USD|bps|d|h)?$/i);
+    let m=plain.match(/^([+-]?)\$?([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s*([KMBT]))?\s*(?:%|×|x|GNS|USD|WETH|ETH|USDC(?:\.e)?|USDT0?|DAI|BTCUSD|USDm|GFARM2|gGNS|bps|d|h)?$/i);
     if(m){let n=Number((m[1]||'')+m[2])*({K:1e3,M:1e6,B:1e9,T:1e12}[m[3]?.toUpperCase()]||1);if(Number.isFinite(n))return {type:0,value:n};}
     if(/^\d+\s*\/\s*\d+(?: reads)?$/.test(plain)){let [a,b]=plain.match(/\d+/g).map(Number);return b?{type:0,value:a/b}:null;}
     if(raw==='Details'&&cell.querySelector('[data-details]')){let m=cell.querySelector('[data-details]').dataset.details.match(/0x[0-9a-f]{40}/i);if(m)raw=m[0];}
@@ -58,13 +58,19 @@ function sortValue(cell){
 }
 // Only compact large plain quantity values; never round prices, percentages, residuals or tiny amounts.
 function compactQuantityValue(raw,heading){
-    if(!/\b(?:gns|balance|supply|units|amount|collateral|principal|collectible|minted|burned|claimed|shares|bought|sold|in|out)\b/i.test(heading)||/price|residual|change|return|ratio|%|rate|address|token id|block|usd|\/ nft|rank|count|events|days/i.test(heading)||!/^[−+-]?\d[\d,]*(?:\.\d+)?$/.test(raw))return null;
-    const n=Number(raw.replace(/,/g,'').replace(/−/g,'-'));if(!Number.isFinite(n)||Math.abs(n)<1)return null;
-    const short=Math.abs(n)>=1000?Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n):n.toLocaleString('en-US',{maximumFractionDigits:2});
+    // Do not abbreviate identifiers, rates, audit residuals or per-unit values.
+    if(/price|residual|return|ratio|%|rate|address|token id|block|\/ nft|rank|count|events|days|leverage|raw ABI|timestamp|fee bps|per share|assets\/share/i.test(heading))return null;
+    const m=String(raw).match(/^([−+-]?)(\$?)(\d[\d,]*(?:\.\d+)?)(?: (GNS|WETH|ETH|USDC(?:\.e)?|USDT0?|DAI|BTCUSD|USDm|GFARM2|gGNS))?$/i);
+    if(!m)return null;
+    const [,sign,currency,digits,unit]=m;
+    if(!currency&&!unit&&!/\b(?:gns|balance|supply|units|amount|collateral|principal|collectible|minted|burned|claimed|shares|bought|sold|in|out|underlying|total|volume|revenue|fees|assets|notional|pnl|liquidity|reserve|net)\b/i.test(heading))return null;
+    const n=Number(digits.replace(/,/g,''));if(!Number.isFinite(n)||n<1)return null;
+    const short=sign+currency+(n>=1000?Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n):n.toLocaleString('en-US',{maximumFractionDigits:2}))+(unit?' '+unit:'');
     return short===raw?null:short;
 }
 function compactQuantityCells(root){
     for(const table of root.querySelectorAll('table')){const headers=[...table.querySelectorAll('thead th')];for(const row of table.querySelectorAll('tbody tr')){for(const [i,cell] of [...row.cells].entries()){if(cell.children.length||!headers[i]||cell.colSpan!==1)continue;const raw=cell.textContent.trim(),short=compactQuantityValue(raw,headers[i].textContent);if(short===null)continue;cell.textContent=short;cell.title='Full displayed precision: '+raw;cell.dataset.displayPrecision=raw;}}}
+    for(const node of root.querySelectorAll('.kpi .value,.valuehero,.account-summary strong')){if(!node.closest||!node.children||node.children.length||node.title)continue;const label=node.closest('.kpi')?.querySelector('.label')?.textContent||'Total assets';const raw=node.textContent.trim(),short=compactQuantityValue(raw,label);if(short===null)continue;node.textContent=short;node.title='Full displayed precision: '+raw;node.style.setProperty('--value-len',String(short.length));}
 }
 function sortableTables(root,route){
     [...root.querySelectorAll('table')].forEach((table,index)=>{

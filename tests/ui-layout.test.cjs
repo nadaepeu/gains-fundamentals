@@ -179,6 +179,12 @@ assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
  yieldPeriod='7d';a().vault_yields.rows.push(a().vault_yields.rows[0]);return vaultYieldCell(v)==='—';
  }finally{a().vault_yields=old;yieldPeriod=prev;}})()`),true);
 assert.match(run(`pageHealthRows('overview').find(r=>r.dataset==='Vault historical APY').detail`),/vaults with comparable pinned share returns/);
+assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
+ const v=data.vaults[0],m={apy_pct:5,return_pct:0.03,elapsed_days:2.15,from_assets_per_share:'1',to_assets_per_share:'1.0003',from_utc:new Date(Date.parse(data.observed_at)-2.15*86400000).toISOString(),to_utc:data.observed_at,source:'local_pinned_snapshots'};
+ a().vault_yields={rows:[{chain:v.chain,vault:v.vault,address:addressKey(v.contract),periods:{all:m}}]};yieldPeriod='7d';
+ return vaultYieldMark(v)===null&&vaultYieldCell(v).includes('2.15d retained')&&!vaultYieldCell(v).includes('>5%<');
+ }finally{a().vault_yields=old;yieldPeriod=prev;}})()`),true);
+
 // First vault table follows the toggle; detailed reconciliation keeps all three ratios.
 for(const mode of ['current','epoch','evolving']){
  const html=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`),first=html.slice(0,html.indexOf('Vault accounting reconciliation'));
@@ -232,10 +238,11 @@ assert.ok(run('timelockView="coverage";timelocks()').includes('<h2>Governance co
 assert.match(run(`(()=>{const old=a().governance_coverage;a().governance_coverage={chains:[{chain:'base',status:'partial',controllers:1,complete_indexes:0,active_operations:null,unindexed_candidates:['0x0000000000000000000000000000000000000001']}]};const html=governanceCoveragePanel();a().governance_coverage=old;return html;})()`),/1 unindexed candidates/);
 
 assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#timelocks">Timelocks</a>'));
-assert.match(run('trading()'),/Protocol GNS buys &amp; sells/);
+assert.doesNotMatch(run('trading()'),/Protocol GNS buys &amp; sells|Swap and liquidity transaction evidence|GNS trading flows/);
 assert.match(run('trading()'),/Open market position coverage/);
 assert.doesNotMatch(run('vaults("overview")'),/Top open PnL gainers|Open market position coverage/);
-assert.doesNotMatch(run('treasuryView="activity";treasury()'),/Protocol GNS buys &amp; sells/);
+assert.match(run('treasuryView="activity";treasury()'),/Swap and liquidity transaction evidence/);
+assert.ok(run(`(()=>{const old=dailyGovernance;try{dailyGovernance={daily:[],events:[],intervals:[],wallet_exchange_candidates:[]};const h=dailyMovementPanel('treasury');return h.includes('Protocol GNS buys &amp; sells')&&h.indexOf('Protocol GNS buys &amp; sells')<h.indexOf('<h3>Daily wallet movements</h3>');}finally{dailyGovernance=old;}})()`));
 assert.match(run('overview()'),/Total vault collateral/);
 assert.equal(run(`(()=>{const token=addressKey(data.chains.find(c=>c.chain==='arbitrum').token),counter='0xaf88d065e77c8cc2239327c5edb3a432268e5831',wallet='0x467fa8933ec756a52b84bdcdd538b581450ba91f',row={chain:'arbitrum',wallet,transaction:'0x'+'b'.repeat(64),incoming:[{token,units:'100',raw:'100000000000000000000'}],outgoing:[{token:counter,units:'20',raw:'20000000'}],router_verification:{status:'verified_router_exchange',router:'0x111111125421ca6dc452d289314280a0f8842a65',wallet,net_raw:{[token]:'100000000000000000000',[counter]:'-20000000'}}};return protocolGnsTrades([row]).length+':'+protocolGnsTrades([{...row,router_verification:{...row.router_verification,net_raw:{}}}]).length;})()`),'1:0');
 console.log('All eleven pages rendered; Changelog and Timelocks separation passed.');
@@ -477,6 +484,7 @@ assert.equal(run(`protocolGnsTradeRaw('1E-18').toString()`),'1');
 assert.equal(run(`protocolGnsTradeRaw('1E-19')`),null);
 assert.equal(run(`(()=>{const h=protocolGnsTradeHistory([{chain:'arbitrum',transaction:'a',day:'2026-12-01',side:'Buy',gns:'100.000000000000000001'},{chain:'arbitrum',transaction:'b',day:'2026-12-03',side:'Sell',gns:'40'},{chain:'base',transaction:'c',day:'2026-12-03',side:'Buy',gns:'1E-18'},{chain:'base',transaction:'d',day:'2026-12-03',side:'Buy',gns:'10'},{chain:'base',transaction:'d',day:'2026-12-03',side:'Sell',gns:'10'},{chain:'base',transaction:'e',day:'2026-02-30',side:'Buy',gns:'10'}]);return JSON.stringify([h.net.toString(),h.count,h.excluded,h.rows.map(x=>x.day),h.rows.at(-1).cumulative.toString()]);})()`),'["60000000000000000002",3,3,["2026-12-01","2026-12-03"],"60000000000000000002"]');
 assert.match(run(`protocolGnsTradeHistoryPanel([{chain:'arbitrum',transaction:'a',day:'2026-12-01',side:'Sell',gns:'20'}])`),/Cumulative observed net GNS acquired/);
+assert.doesNotMatch(run(`protocolGnsTradeHistoryPanel([{chain:'arbitrum',transaction:'a',day:'2026-12-01',side:'Sell',gns:'20'}])`),/Observed daily net GNS traded/);
 console.log('Protocol GNS trade totals, signed net, date gaps, exact token arithmetic and ambiguous transaction exclusion passed.');
 assert.deepEqual(JSON.parse(run(`(()=>{const token='0xaf88d065e77c8cc2239327c5edb3a432268e5831',wallet='0x467fa8933ec756a52b84bdcdd538b581450ba91f',row={chain:'arbitrum',wallet,day:'2026-12-07',side:'Buy',gns:'100.000000000000000001',counter:{token,units:'1000.123456'},transaction:'a'},sale={...row,transaction:'b',day:'2026-12-08',side:'Sell',gns:'40',counter:{token,units:'200.000001'}},other={...row,transaction:'c',counter:{token:'0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9',units:'1'}},invalid={...row,transaction:'d',counter:{token:'0x'+'9'.repeat(40),units:'1000'}};const h=protocolGnsWalletFlows([row,sale,other,invalid],'week'),usdc=h.rows.find(r=>r.token===token);return JSON.stringify({count:h.count,excluded:h.excluded,rows:h.rows.length,bought:h.bought.toString(),sold:h.sold.toString(),net:signedWalletRawUnits(usdc.counterIn-usdc.counterOut,36).replace(/0+$/,'')})})()`)),{count:3,excluded:1,rows:2,bought:'200000000000000000002',sold:'40000000000000000000',net:'-800.123455'});
 assert.match(run(`walletGnsCashFlowPanel([],'day','UTC day')`),/Missing evidence is not zero activity/);
@@ -663,12 +671,13 @@ run(`Object.assign(a().gns_distribution.trader_staking[0].open_pnl_estimate.top_
 const pnlDetail=run('openPnlPanel()');for(const h of ['Collateral asset','Collateral size','Collateral USD','Leverage','Position size','250.5','4×','USDC'])assert.ok(pnlDetail.includes(h),h);
 const oldQuote=run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/USDC',quote_currency:'USDC',notional_quotes:[{quote_target:1000,buy_status:'simulated',buy_gns:'5000'}]}])`);assert.match(oldQuote,/0\.2/);
 const lb=run(`joeLiquidityChart({status:'observed_window',profile_kind:'liquidity_book',spot_quote_per_gns:'0.2',quote_price_usd:'1',bins:[{bin_id:1,price_quote_per_gns:'0.19',gns:'0',quote:'10'},{bin_id:2,price_quote_per_gns:'0.2',gns:'1',quote:'2',active:true},{bin_id:3,price_quote_per_gns:'0.21',gns:'0',quote:'0'}]})`);assert.match(lb,/Liquidity Book actual reserve bins/);assert.match(lb,/2 nonempty/);assert.match(lb,/height="0"/);
+assert.match(run(`joeLiquidityChart({status:'observed_window',profile_kind:'liquidity_book',window_only:false,spot_quote_per_gns:'0.2',bins:[{bin_id:1,price_quote_per_gns:'0.01',gns:'0',quote:'10'},{bin_id:2,price_quote_per_gns:'0.2',gns:'0',quote:'0',active:true},{bin_id:3,price_quote_per_gns:'5',gns:'10',quote:'0'}]})`),/Total GNS reserves/);
 const poolStatuses=run(`(()=>{const d=a().gns_distribution,old=d.dex_liquidity_ranges;try{d.dex_liquidity_ranges={rows:[{chain:'base',address:'0xpool',status:'observed_window',active_liquidity_raw:'0',bands:[{liquidity_raw:'0'}]}],excluded:[{chain:'arbitrum',address:'0xunsupported',venue:'traderjoe',reason:'unsupported_venue_or_chain'}]};return dexPoolProfiles().map(r=>dexPoolStatus(r))}finally{d.dex_liquidity_ranges=old}})()`);assert.ok(poolStatuses.includes('Unsupported pool interface'));assert.ok(poolStatuses.includes('Zero liquidity in scanned window'));
 
 assert.equal(run(`validateLiveVolume({totalVolume:'12',totalTrades:2,updatedAt:1700000000000},'base',1700000000001).volume_usd`),12);
 assert.equal(run(`validateLiveVolume({totalVolume:12,totalTrades:2,updatedAt:1700000000000},'base',1700010000000)`),null);
 assert.equal(run(`validateLiveVolume({totalVolume:0,totalTrades:0,updatedAt:1700000000000},'base',1700000000001).volume_usd`),0);
-assert.match(run('overviewVaultCoverage()'),/Refresh from contracts now/);
+assert.match(run('overviewVaultCoverage()'),/Refresh from contracts/);
 console.log('Pool-wide price bands, failed windows, open PnL rankings and live volume validation passed.');
 assert.strictEqual(run('compactQuantityValue("1,234.567891","GNS balance")'), '1.23K');
 assert.strictEqual(run('compactQuantityValue("0.000123","GNS balance")'), null);
@@ -686,8 +695,13 @@ assert.match(run(`vaultAmount('2352882.801412252015999548','GNS')`),/2.35M GNS/)
 assert.match(run(`vaultAmount('2352882.801412252015999548','GNS')`),/title="2352882.801412252015999548 GNS"/);
 assert.match(run(`vaultAmount('-0.00000001','WETH',true)`),/−1.00e-8 WETH/);
 assert.equal(run(`rawVaultNet({live:{claims:'1000',cash:'2345.67'}},'current')`),'1345.67');
-assert.match(run(`overviewVaultCoverage()`),/id="refreshVaultYield"/);
-assert.match(run(`yieldPeriod='all';vaultYieldControls([])`),/id="refreshVaultYield" disabled/);
+assert.equal((run(`overviewVaultCoverage()`).match(/id="refreshLiveVaults"/g)||[]).length,1);
+assert.doesNotMatch(run(`overviewVaultCoverage()`),/id="refreshVaultYield"/);
+assert.match(run(`overviewVaultCoverage()`),/id="yieldPeriod"[\s\S]*id="refreshLiveVaults"/);
+assert.match(run(`yieldPeriod='all';vaultYieldControls([])`),/id="refreshLiveVaults" >/);
+assert.equal(run(`compactQuantityValue("$1,234,567.89","Total assets")`),"$1.23M");
+assert.equal(run(`compactQuantityValue("12,345.678 USDC","Collateral balance")`),"12.35K USDC");
+assert.equal(run(`compactQuantityValue("531465114","Pinned block")`),null);
 run(`yieldPeriod='7d'`);
 
 })().catch(e=>{console.error(e);process.exitCode=1});
