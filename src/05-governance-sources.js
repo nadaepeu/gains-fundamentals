@@ -1,4 +1,81 @@
-function officialReleases(n){const [from,to]=newsRange();return arr(n.official_releases).filter(r=>{const t=Date.parse(r.published_date);return Number.isFinite(t)&&t>=from&&t<to;}).sort((a,b)=>String(b.published_date).localeCompare(String(a.published_date)));}
+// All 12 historical major-release links listed on the official changelog, checked 2026-12-08. Dates are article publication, not deployment.
+const majorReleaseArchive=[
+  [
+    "v10",
+    "2025-08-04",
+    "Funding fees, counter trades and price discovery",
+    "https://medium.com/gains-network/gtrade-v10-is-live-built-to-scale-22dbd635de20"
+  ],
+  [
+    "v9.4",
+    "2024-10-10",
+    "Trading costs and leverage changes",
+    "https://medium.com/gains-network/v9-4-new-innovations-returning-classics-37d3e105dcbf"
+  ],
+  [
+    "v9.2",
+    "2024-08-30",
+    "Spread calculation and liquidation changes",
+    "https://medium.com/gains-network/v9-2-enhanced-spread-formula-and-competitive-liquidations-9cd99ea3497e"
+  ],
+  [
+    "v9.1",
+    "2024-07-12",
+    "Buyback and distribute tokenomics",
+    "https://medium.com/gains-network/evolving-gains-network-tokenomics-introducing-buyback-and-distribute-c15ce1fa8fdb"
+  ],
+  [
+    "v9",
+    "2024-07-01",
+    "Position size and collateral management",
+    "https://medium.com/gains-network/v9-elevating-trade-management-19d9cd123f82"
+  ],
+  [
+    "v8",
+    "2024-05-24",
+    "Diamond architecture and contract integration",
+    "https://medium.com/gains-network/introducing-gtrade-v8-diamond-refactor-and-smart-contract-integration-a175b96ccb82"
+  ],
+  [
+    "v7",
+    "2024-01-27",
+    "ETH and USDC collateral and vaults",
+    "https://medium.com/gains-network/introducing-gtrade-v7-geth-gusdc-and-multi-collateral-deposits-b4dabcf9b991"
+  ],
+  [
+    "v6.4.2",
+    "2023-11-29",
+    "Price impact expiration",
+    "https://medium.com/gains-network/price-impact-expiration-v6-4-2-enhancing-altcoin-trading-8d84b039dcce"
+  ],
+  [
+    "v6.4",
+    "2023-08-07",
+    "Guaranteed execution and holding fee changes",
+    "https://medium.com/gains-network/gtrade-v6-4-lookbacks-guaranteed-order-execution-and-borrowing-fee-updates-a6fda8fbc4f8"
+  ],
+  [
+    "v6.3",
+    "2022-12-07",
+    "Introduction of gToken vaults",
+    "https://medium.com/gains-network/introducing-gtoken-vaults-ea98f10a49d5"
+  ],
+  [
+    "v6.2",
+    "2022-08-01",
+    "GNS staking and referral system",
+    "https://gainsnetwork-io.medium.com/gns-staking-a-new-referral-system-and-much-more-v6-1-1-b6c8166ad210"
+  ],
+  [
+    "v6.1",
+    "2022-06-25",
+    "Price impact and trading fee methodology",
+    "https://medium.com/gains-network/gtrade-v6-1-in-depth-b06c0b93fad1"
+  ]
+];
+function officialReleases(n){const [from,to]=newsRange(),seen=new Set();return arr(n.official_releases).filter(r=>{const t=Date.parse(r.published_date),key=JSON.stringify([r.published_date,String(r.title||'').trim().toLowerCase()]);if(!Number.isFinite(t)||t<from||t>=to||seen.has(key))return false;seen.add(key);return true;}).sort((a,b)=>String(b.published_date).localeCompare(String(a.published_date)));}
+function majorReleasePanel(){return panel('Historical major releases','Official archive · article publication dates, not confirmed activation dates.',table(['Version','Published (UTC)','Main change','Official announcement'],majorReleaseArchive,r=>[esc(r[0]),esc(r[1]),esc(r[2]),link(r[3],'Read announcement')])+`<p class="sub">${link('https://docs.gains.trade/changelog#historical-major-releases','Official historical release index')} · All 12 entries listed there as checked 8 Dec 2026. Other announcements may exist outside that index.</p>`+researchDetails('news/technical','Technical contract changelogs',table(['Version','Technical documentation'],['v10.2','v10.1','v10','v9.2.1','v9.1.1','v9.1','v9'].map(v=>({v,source:'https://docs.gains.trade/developer/technical-reference/contracts/changelogs/'+v+'-update'})),r=>[esc(r.v),link(r.source,'Contract changes')])+ '<p class="sub">Technical documentation is not proof of deployment or activation on a particular chain.</p>'));}
+
 function pairStatusPanel(n){
     const q=n.pair_status||{},rows=arr(q.rows),labels={available:'Listed',delisted:'Not listed / delisted',inactive:'Inactive / possible pause',unknown:'Unverified'},colors={available:'green',delisted:'red',inactive:'grey',unknown:'grey'},counts=q.counts||{},classes=[...new Set(rows.map(r=>r.asset_class).filter(Boolean))].sort(),query=pairSearch.trim().toLowerCase(),chosen=showAllPairs||query||pairStatusFilter!=='all'||pairAssetFilter!=='all',visible=chosen?rows.filter(r=>(pairStatusFilter==='all'||r.status===pairStatusFilter)&&(pairAssetFilter==='all'||r.asset_class===pairAssetFilter)&&(!query||[r.pair,r.index].some(v=>String(v??'').toLowerCase().includes(query)))):[];
     return panel('Pair registry','Documented listing status, not live tradability. Inactive with leverage may indicate a pause; the reason is not verified.',kpis(...Object.keys(labels).map(k=>kpi(labels[k],rows.length?fmt(counts[k],0):'—')))+`<p class="sub">${q.refresh_ok===true?'Documentation refreshed':q.refresh_ok===false&&q.retrieved_at?'Cached · refresh failed':'Awaiting documented status'} · ${dt(q.retrieved_at)} · ${link(q.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Registry API')}</p>`+selector('pairStatusFilter',[['all','All statuses'],...Object.entries(labels)],pairStatusFilter)+selector('pairAssetFilter',[['all','All asset classes'],...classes.map(c=>[c,c])],pairAssetFilter)+`<form id="pairSearchForm" class="filters"><label for="pairSearch">Pair or index</label><input id="pairSearch" type="search" value="${esc(pairSearch)}" placeholder="BTC/USD"><button type="submit">Find</button><button type="button" id="showAllPairs">${showAllPairs?'Hide full list':'Show all pairs'}</button><button type="button" id="resetPairs">Clear</button></form>`+(chosen?`<p class="sub">${visible.length} of ${rows.length} entries</p>`+table(['Pair','Index','Asset class','Max leverage','Status','Registry match'],visible,r=>[esc(r.pair),fmt(r.index,0),esc(r.asset_class),r.max_leverage!=null?fmt(r.max_leverage,0)+'×':'—',statusChip(colors[r.status],labels[r.status]||'Unverified'),yes(r.registry_match)]):'<p class="sub">Select a status or asset class, search for a pair, or choose Show all pairs.</p>'));
@@ -450,10 +527,14 @@ function governanceCoveragePanel(){
 let timelockView='active';
 function timelocks(){const heading=head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+sectionTabs('timelock-view',timelockView,[['active','Active operations'],['history','History'],['collateral','Collateral movements'],['coverage','Coverage']]);if(timelockView==='history')return heading+timelockLifecyclePanel()+governanceDailyPanel();if(timelockView==='collateral')return heading+ocQueueCoveragePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();if(timelockView==='coverage')return heading+governanceCoveragePanel()+ocQueueCoveragePanel();return heading+timelockNewsPanel();}
 function news(){
-    const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n),items=[...releases.map(r=>({date:r.published_date,kind:'Product release',title:r.title,source:r.source||url})),...pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source}))];
-    const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Changelog'],['releases','Product releases'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
+    const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
+    const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['releases','Major releases'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
     const coverage=`<details class="holdings-detail" data-pref="news/coverage"><summary>Sources &amp; coverage</summary><p class="sub">Changelog: ${n.docs_refresh_ok===true?'refreshed':'not confirmed current'} · Pair registry: ${n.pairs_refresh_ok===true?'refreshed':'not confirmed current'} · Listed statuses: ${n.pair_status?.refresh_ok===true?'refreshed':'not confirmed current'}. Pair changes are first observations, not necessarily effective dates.</p><p>${link(n.changelog_source||url,'Official changelog')} · ${link(n.pair_status?.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Pair registry API')}</p></details>`;
-    return head('Changelog','Product updates and market changes.')+tabs+(newsView==='news'?delistingBanner():'')+marketHealthPanel(['news'])+(newsView==='pairs'?pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(items.filter(r=>r.kind!=='Product release'))+coverage):panel('Product & market updates','Completed UTC days by default. Choose Today to include current-day updates. Product releases first; observed market changes are available separately.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.length} releases · ${pairEvents.length} observed pair changes</strong><span>As of ${esc(newsDate(data.observed_at))}</span></div>`+(newsView==='releases'?newsTimeline(items.filter(r=>r.kind==='Product release')):newsTimeline(items.filter(r=>r.kind==='Product release'))+researchDetails('news/pair-changes','Observed market & pair changes',newsTimeline(items.filter(r=>r.kind!=='Product release'))))+coverage));
+    const heading=head('Changelog','Product updates, major upgrades and observed market changes.')+tabs;
+    if(newsView==='releases')return heading+majorReleasePanel();
+    if(newsView==='pairs')return heading+marketHealthPanel(['news'])+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
+    const retained=arr(n.official_releases).map(r=>r.published_date).filter(t=>Number.isFinite(Date.parse(t))).sort();
+    return heading+delistingBanner()+marketHealthPanel(['news'])+panel('Official product updates','Dated entries from the official day-to-day changelog. Major version announcements and observed registry changes have their own tabs.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.length} updates in selected period</strong><span>${retained.length?'Retained: '+esc(newsDate(retained[0]))+' – '+esc(newsDate(retained.at(-1))):'No dated entries retained'}</span></div>`+newsTimeline(releases.map(r=>({date:r.published_date,kind:'Product update',title:r.title,source:r.source||url})))+coverage);
 }
 
 function sourceAgeState(stamp, now=Date.now()){

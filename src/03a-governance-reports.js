@@ -8,7 +8,7 @@ function validateGovernanceReport(report){
 }
 const auditAddr=(c,v)=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?addressLink(c,v,v):'—';
 // Day-bucketed transfer evidence is independent of the latest interval report.
-let dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
+let dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
 async function loadDailyGovernance(background=false,inspectOnly=false){
     if(background&&local)return false;
     const before=dailyGovernance, beforeMessage=dailyGovernanceMessage, oldLatest=dailyLatestInterval, oldMonth=dailyMovementMonth;
@@ -32,17 +32,41 @@ async function loadDailyGovernance(background=false,inspectOnly=false){
     return changed;
 }
 
+// Calendar buckets in UTC. Never synthesize empty days or combine unlike assets/wallets.
+const movementFields=['in','out','claim','internal_in','internal_out'];
+function movementBucket(day,mode){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day||'')||!Number.isFinite(Date.parse(day)))return null;
+    if(mode==='period')return 'Selected archive';
+    if(mode==='month')return day.slice(0,7);
+    if(mode==='week'){const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10);}
+    return day;
+}
+function activeMovement(r){return (num(r.transfers)||0)+(num(r.claims)||0)>0;}
+function movementTotals(rows,mode){
+    const groups=new Map();
+    for(const r of rows){const bucket=movementBucket(r.day,mode);if(!bucket||!activeMovement(r))continue;
+        const key=JSON.stringify([bucket,r.chain,r.role,r.wallet||null,r.token]);let g=groups.get(key);
+        if(!g){g={...r,day:bucket,days:new Set(),transfers:0,claims:0,parts:[],decimals:null};groups.set(key,g);}
+        g.days.add(r.day);g.parts.push(r);g.transfers+=num(r.transfers)||0;g.claims+=num(r.claims)||0;
+    }
+    return [...groups.values()].map(g=>{const decimals=new Set(g.parts.map(r=>r.decimals));const d=decimals.size===1?[...decimals][0]:null;g.decimals=Number.isInteger(d)&&d>=0&&d<=36?d:null;
+        for(const f of movementFields){const values=g.parts.map(r=>r[f+'_raw']);const valid=values.every(v=>typeof v==='string'&&/^\d+$/.test(v));const raw=valid?values.reduce((a,v)=>a+BigInt(v),0n):null;g[f+'_raw']=raw===null?null:String(raw);g[f+'_units']=raw===null||g.decimals===null?null:(()=>{const v=String(raw).padStart(g.decimals+1,'0');return g.decimals?v.slice(0,-g.decimals)+'.'+v.slice(-g.decimals):v;})();}
+        g.activeDays=g.days.size;delete g.parts;delete g.days;return g;
+    }).sort((a,b)=>b.day.localeCompare(a.day)||a.chain.localeCompare(b.chain)||String(a.role).localeCompare(String(b.role))||String(a.token).localeCompare(String(b.token)));
+}
 function dailyMovementPanel(role){
-    const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements by UTC day':'Daily wallet movements';
+    const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':'Daily wallet movements';
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
     const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">Daily archive JSON ↗</a></p>`;
     const desc=staking?'Staking custody is separate from DAO assets.':'ERC-20 movements by wallet. Transfers between the treasury and operating wallet appear in both ledgers; claims are not additive.';
     if(!report)return panel(title,desc,source+callout(dailyGovernanceMessage||'Loading daily archive…'));
     const scope=r=>(r.role===role||!staking&&['governance_claim','operating'].includes(r.role))&&(selectedChain==='all'||r.chain===selectedChain);
-    const days=[...new Set(report.daily.filter(scope).map(r=>r.day))].sort().reverse();
-    const day=days.includes(dailyMovementDay)?dailyMovementDay:'all', choose=r=>day==='all'||r.day===day;
-    const rows=report.daily.filter(r=>scope(r)&&choose(r));
-    const events=report.events.filter(r=>scope(r)&&choose(r)).slice(0,200);
+    const inRange=r=>(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo);
+    const active=report.daily.filter(r=>scope(r)&&inRange(r)&&activeMovement(r)&&movementBucket(r.day,dailyMovementGroup));
+    const days=[...new Set(active.map(r=>movementBucket(r.day,dailyMovementGroup)))].sort().reverse();
+    const day=days.includes(dailyMovementDay)?dailyMovementDay:'all', choose=r=>day==='all'||movementBucket(r.day,dailyMovementGroup)===day;
+    const dailyRows=active.filter(choose),rows=movementTotals(dailyRows,dailyMovementGroup),periodLabel=({day:'UTC day',week:'Week starting (UTC Monday)',month:'UTC month',period:'Selected period'})[dailyMovementGroup];
+    const events=report.events.filter(r=>scope(r)&&inRange(r)&&choose(r)).slice(0,200);
     const scans=report.intervals.filter(scope);
     const roleLabel=r=>r.role==='governance_claim'?'Governance claim':r.role==='operating'?'Operating wallet':staking?'Staking custody':'DAO treasury';
     const transferAmount=(r,k)=>r[k+'_units']==null?(r[k+'_raw']!=null?esc(r[k+'_raw']+' raw'):'—'):fmt(r[k+'_units'],8);
@@ -50,20 +74,21 @@ function dailyMovementPanel(role){
     const tokenLabel=r=>{const known=arr(data.wallet_tokens).find(t=>t.chain===r.chain&&String(t.token||'').split('/').pop().toLowerCase()===String(r.token||'').toLowerCase());const v=arr(data.vaults).find(t=>t.chain===r.chain&&String(t.asset||'').split('/').pop().toLowerCase()===String(r.token||'').toLowerCase());return addressLink(r.chain,r.token,known?.symbol||v?.vault||String(r.token||'').slice(0,8)+'…');};
     return panel(title,desc,'<span class="daily-wallet-ledger"></span>'+source+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+
         (dailyArchiveMonths.length?selector('dailyMovementMonth',[['recent','Recent 90 calendar days'],...dailyArchiveMonths.map(m=>[m,m])],dailyMovementMonth):'')+
-        selector('dailyMovementDay',[['all','All days in selected archive'],...days.map(d=>[d,d])],day)+
-        '<p class="sub">Dates use actual block timestamps. These are observed totals, not guaranteed complete calendar days. Zero in a row means no event of that direction was retained, not proof of no movement. No USD sum across unlike tokens; unknown tokens are not valued.</p>'+
-        (rows.length?table(['UTC day','Chain / wallet','Token','In','Out','Between wallets in','Between wallets out','Claimed','Events'],rows,r=>[esc(r.day),esc(chain(r.chain)+' / '+roleLabel(r)),tokenLabel(r),r.role==='governance_claim'?'—':transferAmount(r,'in'),r.role==='governance_claim'?'—':transferAmount(r,'out'),r.role==='governance_claim'?'—':transferAmount(r,'internal_in'),r.role==='governance_claim'?'—':transferAmount(r,'internal_out'),r.role==='governance_claim'?transferAmount(r,'claim'):'—',fmt(r.transfers+r.claims,0)]):callout('No dated events retained for this selection. Check scan coverage; this is not evidence of zero movements.'))+
-        (!staking&&rows.length&&report.usd_scope?dailyUsdFlows(rows,report):!staking&&rows.some(r=>num(r.price_usd)!==null)?dailyUsdFlows(rows,report):'')+
+        `<form id="walletMovementRange" class="filters"><label for="walletMovementFrom">From (UTC)</label><input id="walletMovementFrom" type="date" value="${esc(dailyMovementFrom)}"><label for="walletMovementTo">To (UTC)</label><input id="walletMovementTo" type="date" value="${esc(dailyMovementTo)}"><button type="submit">Apply dates</button><button type="button" id="walletMovementClear">Clear dates</button></form>`+
+        selector('dailyMovementGroup',[['day','Daily'],['week','Weekly'],['month','Monthly'],['period','Selected period total']],dailyMovementGroup)+(dailyMovementGroup==='period'?'':selector('dailyMovementDay',[['all','All active '+({day:'days',week:'weeks',month:'months'})[dailyMovementGroup]],...days.map(d=>[d,d])],day))+`<p class="sub"><strong>${new Set(dailyRows.map(r=>r.day)).size} active UTC days · ${rows.length} aggregated token / wallet rows</strong> · Only days with retained events. Weekly and monthly totals are limited to the selected archive, including partial boundary periods.</p>`+
+        '<p class="sub">Dates use actual block timestamps. These are observed totals, not guaranteed complete calendar days. Zero in a row means no event of that direction was retained, not proof of no movement. Token units are never added across assets. USD summaries use retained daily marks; unknown tokens are not valued.</p>'+
+        (rows.length?table([periodLabel,'Chain / wallet','Token','In','Out','Between wallets in','Between wallets out','Claimed','Events','Active days'],rows,r=>[esc(r.day),esc(chain(r.chain)+' / '+roleLabel(r))+(r.wallet?' · '+auditAddr(r.chain,r.wallet):''),tokenLabel(r),r.role==='governance_claim'?'—':transferAmount(r,'in'),r.role==='governance_claim'?'—':transferAmount(r,'out'),r.role==='governance_claim'?'—':transferAmount(r,'internal_in'),r.role==='governance_claim'?'—':transferAmount(r,'internal_out'),r.role==='governance_claim'?transferAmount(r,'claim'):'—',fmt(r.transfers+r.claims,0),fmt(r.activeDays,0)]):callout('No dated events retained for this selection. Check scan coverage; this is not evidence of zero movements.'))+
+        (!staking&&dailyRows.length&&(report.usd_scope||dailyRows.some(r=>num(r.price_usd)!==null))?dailyUsdFlows(dailyRows,report,dailyMovementGroup,periodLabel):'')+
         `<details class="holdings-detail"><summary>Transaction evidence (${events.length} shown, newest first; up to 200)</summary>${table(['UTC time','Chain / wallet','Token','Amount','From','To / recipient','Classification','Transaction'],events,r=>[esc(dt(new Date(r.timestamp*1000).toISOString())),esc(chain(r.chain)+' / '+roleLabel(r)),tokenLabel(r),eventAmount(r),auditAddr(r.chain,r.from),auditAddr(r.chain,r.to||r.recipient),esc(r.kind==='claim'?'Claim':r.movement_scope==='treasury_operating'?'Treasury ↔ operating':'Other transfer'),txLink(r.chain,r.transaction)])}</details>`+
-        `<details class="holdings-detail"><summary>Scan coverage (${scans.length} intervals; latest 100)</summary><p class="sub">Wallet-wide ERC-20 log queries are bounded and may fail. Native transfers, older unobserved tokens and DeFi positions are not covered by this archive. Intervals may overlap or leave gaps.</p>${table(['Chain / wallet','Snapshot interval (UTC)','Incoming scan','Outgoing scan','Errors'],scans.slice(0,100),r=>[esc(chain(r.chain))+' '+auditAddr(r.chain,r.wallet),esc(dt(r.before_utc)+' → '+dt(r.after_utc)),esc(r.incoming_complete===true?'Complete as reported':'Incomplete'),esc(r.outgoing_complete===true?'Complete as reported':'Incomplete'),esc(arr(r.errors).join('; ')||'—')])}<p class="sub">Undated or unidentified claim/transfer rows excluded across archive: ${esc(report.undated_or_unidentified_rows??'—')}. Invalid reports: ${esc(report.invalid_reports??'—')}.</p></details>`);
+        `<details class="holdings-detail"><summary>Archive scan coverage (${scans.length} intervals; latest 100)</summary><p class="sub">Wallet-wide ERC-20 log queries are bounded and may fail. Native transfers, older unobserved tokens and DeFi positions are not covered by this archive. Intervals may overlap or leave gaps.</p>${table(['Chain / wallet','Snapshot interval (UTC)','Incoming scan','Outgoing scan','Errors'],scans.slice(0,100),r=>[esc(chain(r.chain))+' '+auditAddr(r.chain,r.wallet),esc(dt(r.before_utc)+' → '+dt(r.after_utc)),esc(r.incoming_complete===true?'Complete as reported':'Incomplete'),esc(r.outgoing_complete===true?'Complete as reported':'Incomplete'),esc(arr(r.errors).join('; ')||'—')])}<p class="sub">Undated or unidentified claim/transfer rows excluded across archive: ${esc(report.undated_or_unidentified_rows??'—')}. Invalid reports: ${esc(report.invalid_reports??'—')}.</p></details>`);
 }
-function dailyUsdFlows(rows,report){
+function dailyUsdFlows(rows,report,mode='day',periodLabel='UTC day'){
     const groups=new Map();
-    for(const r of rows){const key=r.day+'|'+r.chain+'|'+r.role;let g=groups.get(key);if(!g){g={day:r.day,chain:r.chain,role:r.role,priced:0,count:0,fields:{},quotes:[]};groups.set(key,g);}g.count++;
+    for(const r of rows){const bucket=movementBucket(r.day,mode);if(!bucket)continue;const key=JSON.stringify([bucket,r.chain,r.role,r.wallet||null]);let g=groups.get(key);if(!g){g={day:bucket,chain:r.chain,role:r.role,wallet:r.wallet,priced:0,count:0,fields:{},quotes:[]};groups.set(key,g);}g.count++;
         if(num(r.price_usd)===null)continue;g.priced++;g.quotes.push(r);
         for(const f of ['in','out','claim','internal_in','internal_out','external_in','external_out']){const v=num(r[f+'_usd']);if(v!==null)g.fields[f]=(g.fields[f]??0)+v;}}
     const groupsArray=[...groups.values()];
-    return `<details class="holdings-detail" data-pref="treasury/daily-usd"><summary>USD movements by day</summary><p class="sub">${esc(report.usd_scope||'Indicative same-day price marks.')} Claims and mirrored internal transfers must not be added across accounts.</p>${table(['UTC day','Network / account','In · USD','Out · USD','Internal in','Internal out','External out','Claimed','Priced tokens'],groupsArray,g=>[esc(g.day),esc(chain(g.chain)+' / '+(g.role==='governance_claim'?'Claims':g.role==='operating'?'Operating':'Treasury')),g.role==='governance_claim'?'—':usd(g.fields.in),g.role==='governance_claim'?'—':usd(g.fields.out),g.role==='governance_claim'?'—':usd(g.fields.internal_in),g.role==='governance_claim'?'—':usd(g.fields.internal_out),g.role==='governance_claim'?'—':usd(g.fields.external_out),g.role==='governance_claim'?usd(g.fields.claim):'—',esc(g.priced+'/'+g.count)])}<details><summary>Historical price evidence</summary>${table(['UTC day','Network','Token','USD mark','Quote UTC','Source'],rows.filter(r=>num(r.price_usd)!==null),r=>[esc(r.day),esc(chain(r.chain)),addressLink(r.chain,r.token,r.token),usd(r.price_usd),esc(dt(new Date(r.price_timestamp*1000).toISOString())),link(r.price_source,'Price quote')])}</details></details>`;
+    return `<details class="holdings-detail" data-pref="treasury/daily-usd"><summary>USD movements · selected grouping</summary><p class="sub">${esc(report.usd_scope||'Indicative same-day price marks.')} Claims and mirrored internal transfers must not be added across accounts. USD sums use available original daily price marks only; incomplete pricing is partial, not zero.</p>${table([periodLabel,'Network / account','In · USD','Out · USD','Internal in','Internal out','External out','Claimed','Priced daily rows'],groupsArray,g=>[esc(g.day),esc(chain(g.chain)+' / '+(g.role==='governance_claim'?'Claims':g.role==='operating'?'Operating':'Treasury'))+(g.wallet?' · '+auditAddr(g.chain,g.wallet):''),g.role==='governance_claim'?'—':usd(g.fields.in),g.role==='governance_claim'?'—':usd(g.fields.out),g.role==='governance_claim'?'—':usd(g.fields.internal_in),g.role==='governance_claim'?'—':usd(g.fields.internal_out),g.role==='governance_claim'?'—':usd(g.fields.external_out),g.role==='governance_claim'?usd(g.fields.claim):'—',esc(g.priced+'/'+g.count)])}<details><summary>Historical price evidence</summary>${table(['UTC day','Network','Token','USD mark','Quote UTC','Source'],rows.filter(r=>num(r.price_usd)!==null),r=>[esc(r.day),esc(chain(r.chain)),addressLink(r.chain,r.token,r.token),usd(r.price_usd),num(r.price_timestamp)===null?'—':esc(dt(new Date(r.price_timestamp*1000).toISOString())),link(r.price_source,'Price quote')])}</details></details>`;
 }
 // The latest audit is one snapshot interval, not the retained claims history.
 function auditClaimTime(r){const t=num(r.timestamp),d=t===null?null:new Date(t*1000);return d&&Number.isFinite(d.getTime())?dt(d.toISOString()):r.day||'—';}

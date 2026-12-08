@@ -138,6 +138,35 @@ assert.equal(run('decodeDiamondCut(cutPayload).cuts[0].selectors[0]'),'0xbe2091d
 assert.equal(run('decodeDiamondCut(cutPayload.slice(0,-2))'),null);
 assert.match(run('liveVaultPanel("overview")'),/Vault accounting reconciliation/);
 assert.match(run('liveVaultPanel("overview")'),/Evolving coverage/);
+// First vault table follows the toggle; detailed reconciliation keeps all three ratios.
+for(const mode of ['current','epoch']){
+ const html=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`),first=html.slice(0,html.indexOf('Vault accounting reconciliation'));
+ assert.match(first,new RegExp(mode==='current'?'Current coverage':'Epoch coverage'));
+ assert.doesNotMatch(first,/<th[^>]*>Evolving coverage<\/th>/);
+ assert.doesNotMatch(first,new RegExp('<th[^>]*>'+(mode==='current'?'Epoch coverage':'Cash coverage')+'<\/th>'));
+}
+run('vaultCoverageMode="current"');
+// Aggregate exact raw quantities within a UTC bucket, not across wallets or tokens.
+ctx.movementFixture=[{day:'2026-11-30',chain:'base',role:'treasury',wallet:'0x'+'1'.repeat(40),token:'0x'+'2'.repeat(40),decimals:6,in_raw:'1000001',out_raw:'0',claim_raw:'0',internal_in_raw:'0',internal_out_raw:'0',transfers:1,claims:0}];
+ctx.movementFixture.push({...ctx.movementFixture[0],day:'2026-12-01',in_raw:'2000002'}, {...ctx.movementFixture[0],day:'2026-12-02',transfers:0}, {...ctx.movementFixture[0],day:'2026-12-01',wallet:'0x'+'3'.repeat(40)}, {...ctx.movementFixture[0],day:'2026-12-07',in_raw:'900719925474099300001'});
+assert.equal(run(`movementBucket('2026-12-06','week')`),'2026-11-30');
+assert.equal(run(`movementBucket('2026-12-07','week')`),'2026-12-07');
+assert.equal(run(`movementTotals(movementFixture,'week').length`),3);
+assert.equal(run(`movementTotals(movementFixture,'week').find(r=>r.activeDays===2).in_raw`),'3000003');
+assert.equal(run(`movementTotals(movementFixture,'month').length`),3);
+assert.equal(run(`movementTotals(movementFixture,'period').find(r=>r.activeDays===3).in_raw`),'900719925474102300004');
+assert.equal(run(`movementTotals([movementFixture[0],{...movementFixture[0],decimals:null}],'period')[0].in_units`),null);
+assert.equal(run(`movementTotals([movementFixture[0],{...movementFixture[0],in_raw:null}],'period')[0].in_raw`),null);
+const movementMarkup=run(`(()=>{const old=dailyGovernance;try{dailyGovernance={daily:movementFixture,events:[],intervals:[]};dailyMovementGroup='week';return dailyMovementPanel('treasury')}finally{dailyGovernance=old;dailyMovementGroup='day'}})()`);
+assert.match(movementMarkup,/4 active UTC days|3 active UTC days/);assert.match(movementMarkup,/Week starting/);assert.match(movementMarkup,/Selected period total/);assert.match(movementMarkup,/walletMovementRange/);
+assert.equal(run('majorReleaseArchive.length'),12);
+assert.equal(run('new Set(majorReleaseArchive.map(r=>r[3])).size'),12);
+assert.match(run('newsView="releases";news()'),/2022-06-25/);
+assert.match(run('news()'),/v10\.2/);
+assert.doesNotMatch(run('news()'),/updates in selected period/);
+assert.match(run('newsView="news";news()'),/Official product updates/);
+assert.doesNotMatch(run('news()'),/Historical major releases/);
+assert.equal(run(`officialReleases({official_releases:[{published_date:'2026-12-04',title:'Test'},{published_date:'2026-12-04',title:' test '}]}).length`),1);
 // Decode actual retained calls when present, without requiring the same live publication forever.
 assert.equal(run(`(()=>{const o=timelockCalls().find(x=>x.chain==='polygon'&&x.transaction==='0xe82f7935c3b44037ed9b40cb393f6712ba65e4cf1786f042d2c2c4d8ad19a3a5');return !o||decodeFeeOverrideShape(o.calldata)?.length===32})()`),true);
 assert.equal(run(`(()=>{const o=timelockCalls().find(x=>x.chain==='megaeth'&&x.transaction==='0xd9b90cac8ea3bd5db0cd73dfd1a8b9608e985c38fde91f05549e2066026832f4');if(!o)return true;const g=governanceMulticall(o.calldata)?.map(decodeDiamondCut);return g?.length===5&&g.every(Boolean)&&g.flatMap(x=>x.cuts).reduce((n,c)=>n+c.selectors.length,0)===205})()`),true);
