@@ -606,6 +606,21 @@ assert.match(run('dexPoolLiquidity()'),/pool-liquidity-chart/);
 assert.match(run('dexPoolLiquidity()'),/Spot \$0\.2/);
 assert.match(run('dexPoolLiquidity()'),/height="0"/);
 assert.match(run('renderPage("distribution")'),/Pool-wide liquidity by price/);
+// A flat, measured window is displayed as many bins, without inventing
+// initialized ticks or multiplying its inventory. Preserve true boundaries.
+const split=run(`liquidityDisplayBins([{lo:0.1,hi:0.4,l:100,gns_in_band:'10',quote_in_band:'2'}],0.2,40)`);
+assert.equal(split.length,40);assert.ok(split.every(r=>r.l===100));
+assert.ok(Math.abs(split.reduce((s,r)=>s+r.gns,0)-10)<1e-10);
+assert.ok(Math.abs(split.reduce((s,r)=>s+r.quote,0)-2)<1e-10);
+assert.ok(split.every(r=>r.hi<=0.2?r.gns===0:r.quote===0));
+assert.ok(split.some(r=>r.hi===0.2));
+const irregular=run(`liquidityDisplayBins([{lo:0.1,hi:0.17,l:0,gns_in_band:0,quote_in_band:0},{lo:0.17,hi:0.4,l:123,gns_in_band:8,quote_in_band:3}],0.23,80)`);
+assert.ok(irregular.length>=80&&irregular.some(r=>r.hi===0.17&&r.l===0)&&irregular.some(r=>r.lo===0.17&&r.l===123));
+assert.ok(irregular.filter(r=>r.l===0).every(r=>r.gns===0&&r.quote===0));
+assert.equal(run(`liquidityDisplayBins([{lo:0.1,hi:0.4,l:100,quote_in_band:0}],0.2,20)[0].gns`),null);
+const flatHTML=run(`(()=>{const r=a().gns_distribution.dex_liquidity_ranges.rows[0],old={...r};try{r.bands=[{lower_quote_per_gns:'0.1',upper_quote_per_gns:'0.4',liquidity_raw:'100',gns_in_band:'10',quote_in_band:'2'}];r.initialized_ticks_read=0;poolLiquidityDetail='80';return dexPoolLiquidity()}finally{Object.assign(r,old);poolLiquidityDetail='40'}})()`);
+assert.match(flatHTML,/No initialized ticks inside this window/);assert.match(flatHTML,/80 display intervals/);assert.equal(count(flatHTML,/<rect class="liquidity-(?:gns|quote)"/g),80);
+run(`poolLiquidityMetric='inventory'`);assert.match(run('dexPoolLiquidity()'),/Inventory valued in USD at pool spot/);run(`poolLiquidityMetric='active'`);
 run(`poolLiquidityChoice='polygon/0xother'`);
 assert.match(run('dexPoolLiquidity()'),/No validated curve/);
 assert.doesNotMatch(run('dexPoolLiquidity()'),/pool-liquidity-chart/);
@@ -616,6 +631,12 @@ assert.match(run('openPnlPanel()'),/Top open PnL gainers/);
 assert.match(run('openPnlPanel()'),/Top open PnL losers/);
 assert.match(run('openPnlPanel()'),/2 \/ 3/);
 assert.match(run('openPnlPanel()'),/−\$20/);
+run(`Object.assign(a().gns_distribution.trader_staking[0].open_pnl_estimate.top_gainers[0],{collateral_index:1,collateral_units:'250.5',collateral_usd:250.5,collateral_symbol:'USDC',leverage:'4'})`);
+const pnlDetail=run('openPnlPanel()');for(const h of ['Collateral asset','Collateral size','Collateral USD','Leverage','Position size','250.5','4×','USDC'])assert.ok(pnlDetail.includes(h),h);
+const oldQuote=run(`dexExecutionPrices([{chain:'base',venue:'Uniswap',pair:'GNS/USDC',quote_currency:'USDC',notional_quotes:[{quote_target:1000,buy_status:'simulated',buy_gns:'5000'}]}])`);assert.match(oldQuote,/0\.2/);
+const lb=run(`joeLiquidityChart({status:'observed_window',profile_kind:'liquidity_book',spot_quote_per_gns:'0.2',quote_price_usd:'1',bins:[{bin_id:1,price_quote_per_gns:'0.19',gns:'0',quote:'10'},{bin_id:2,price_quote_per_gns:'0.2',gns:'1',quote:'2',active:true},{bin_id:3,price_quote_per_gns:'0.21',gns:'0',quote:'0'}]})`);assert.match(lb,/Liquidity Book actual reserve bins/);assert.match(lb,/2 nonempty/);assert.match(lb,/height="0"/);
+const poolStatuses=run(`(()=>{const d=a().gns_distribution,old=d.dex_liquidity_ranges;try{d.dex_liquidity_ranges={rows:[{chain:'base',address:'0xpool',status:'observed_window',active_liquidity_raw:'0',bands:[{liquidity_raw:'0'}]}],excluded:[{chain:'arbitrum',address:'0xunsupported',venue:'traderjoe',reason:'unsupported_venue_or_chain'}]};return dexPoolProfiles().map(r=>dexPoolStatus(r))}finally{d.dex_liquidity_ranges=old}})()`);assert.ok(poolStatuses.includes('Unsupported pool interface'));assert.ok(poolStatuses.includes('Zero liquidity in scanned window'));
+
 assert.equal(run(`validateLiveVolume({totalVolume:'12',totalTrades:2,updatedAt:1700000000000},'base',1700000000001).volume_usd`),12);
 assert.equal(run(`validateLiveVolume({totalVolume:12,totalTrades:2,updatedAt:1700000000000},'base',1700010000000)`),null);
 assert.equal(run(`validateLiveVolume({totalVolume:0,totalTrades:0,updatedAt:1700000000000},'base',1700000000001).volume_usd`),0);
