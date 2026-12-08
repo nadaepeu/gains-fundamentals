@@ -251,6 +251,19 @@ assert.ok(run(`marketMetric='fees';marketRank()`).includes('1 / 1'));
 
 assert.ok(!rankEmpty.includes('gTrade rank'));
 assert.ok(rankEmpty.includes('0 of 1 tracked protocols'));
+// Valuation rankings use positive, scope-aligned, complete-period multiples.
+const valuationRank=run(`(()=>{const old=data.financials;try{const base={market_cap:1000,revenue_7d:20,revenue_coverage_7d:7,valuation_scope_eligible:true,valuation_period_status:{'7d':{revenue:'available'}}};data.financials=[{...base,protocol:'gains-network',name:'gTrade',p_revenue_7d:2},{...base,protocol:'cheap',name:'Lower multiple',p_revenue_7d:1},{...base,protocol:'high',name:'Higher multiple',p_revenue_7d:9},{...base,protocol:'mismatch',name:'Scope mismatch peer',p_revenue_7d:.1,valuation_scope_eligible:false},{...base,protocol:'partial',name:'Partial peer',p_revenue_7d:.2,revenue_coverage_7d:6},{...base,protocol:'zero',name:'Zero peer',p_revenue_7d:0,revenue_7d:0},{...base,protocol:'status',name:'Status peer',p_revenue_7d:.3,valuation_period_status:{'7d':{revenue:'flow_unavailable'}}}];marketMetric='p_revenue';return marketRank()}finally{data.financials=old}})()`);
+assert.match(valuationRank,/2 \/ 3/);
+assert.match(valuationRank,/Lowest multiple first/);
+assert.match(valuationRank,/Token \/ product scope not aligned/);
+assert.ok(valuationRank.indexOf('Lower multiple')<valuationRank.indexOf('Higher multiple'));
+assert.doesNotMatch(valuationRank,/0\.10×|0\.20×|0\.30×/);
+const combinedValuationRank=run(`(()=>{const old=data.financials;try{const base={market_cap:1000,revenue_7d:20,revenue_coverage_7d:7,valuation_scope_eligible:true,p_revenue_7d:2};data.financials=[{...base,protocol:'gains-network',name:'gTrade'},{...base,protocol:'hyperliquid',name:'Combined eligible',p_revenue_7d:2},{...base,protocol:'hyperliquid-perps',name:'Overlapping product',p_revenue_7d:1}];return marketRank()}finally{data.financials=old}})()`);
+assert.match(combinedValuationRank,/Combined eligible/);
+assert.doesNotMatch(combinedValuationRank,/Overlapping product/);
+assert.match(combinedValuationRank,/1 \/ 2/);
+assert.match(run(`valuationPeriod='all';marketRank()`),/value="p_revenue"/);
+run(`valuationPeriod='7d';marketMetric='fees'`);
 run('a().free_volume_history=savedFreeHistory');
 
 // The notice and version metadata share one bottom-aligned sidebar footer.

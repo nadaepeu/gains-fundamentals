@@ -702,7 +702,7 @@ function distribution(){
     const missingRows=rows.filter(r=>['arbitrum','base','polygon','megaeth'].includes(r.chain)&&(num(r.balance_gns)===null||['category_conflict','stale_or_missing_block'].includes(r.status)||arr(d.discovery).some(g=>g.chain===r.chain&&g.fresh===false)));
     const missingByChain=Object.entries(missingRows.reduce((out,r)=>(out[r.chain]=(out[r.chain]||0)+1,out),{}));
     const collectedAt=d.observed_at||data.observed_at, age=Date.now()-Date.parse(collectedAt);
-    const custodyProvenance=`<p class="sub">Holdings snapshot: ${esc(collectedAt||'Unknown')} · Collector: ${esc(d.collector_version||'Unverified (legacy snapshot)')}${Number.isFinite(age)&&age>7200000?' · Stale (over 2 hours)':''}. Publication builder: ${esc(data.collector_version||'Unknown')}.</p>`;
+    const custodyProvenance=`<p class="sub">Holdings snapshot: ${esc(collectedAt||'Unknown')} · Collector: ${esc(d.collector_version||'Unverified (legacy snapshot)')}${Number.isFinite(age)&&age>7200000?' · Stale (over 2 hours)':''}. Publication builder: ${esc(data.publisher_version||data.collector_version||'Unknown')}.</p>`;
     const coverageNotice=missingByChain.length?`<p class="sub">Unread addresses: ${missingByChain.map(([c,n])=>esc(chain(c))+' '+n).join(' · ')}. Missing balances are excluded, not treated as zero.</p>`:'';
     const observedHistory=h.filter(r=>Date.parse(r.day)>=cutoff&&Date.parse(r.day)<=end&&Date.parse(r.observed_at)<=Date.parse(data.observed_at)).map(r=>({...r,observed:r.identified_observation|| (r.totals?.identified_holdings?{gns:r.totals.identified_holdings.gns,complete_identified:true,coverage_key:r.totals.identified_holdings.coverage_key}:null)}));
     if(num(held.gns)!==null&&Number.isFinite(end)){

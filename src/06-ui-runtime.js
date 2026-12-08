@@ -125,6 +125,10 @@ function pageHealthRows(route,now=Date.now()){
     if(route==='overview'){const h=ag.gns_distribution?.identified_holdings;add('GNS holdings inventory',h?.complete_identified===true&&!!h.coverage_key,(h?.read_count??'?')+' / '+(h?.expected_count??'?')+' identified addresses read.',ag.gns_distribution?.observed_at||data.observed_at);}
     if(route==='distribution'&&!source.some(r=>r.dataset==='GNS holdings'))add('GNS address inventory',false,'Holdings coverage checks not published.');
     if(['overview','sources'].includes(route))for(const r of arr(ag.collection_integrity?.checks))add(r.check,r.status==='pass',r.detail);
+    const ext=arr(ag.extended_source_health);
+    const extendedGroups=route==='sources'?['collection','nfts','vaults','dex','governance']:route==='overview'?['collection']:[];
+    for(const r of ext.filter(r=>extendedGroups.includes(r.group)))rows.push({...r,freshness:sourceAgeState(r.observed_at,now)});
+    if(route==='overview'&&!ext.some(r=>r.group==='collection'))add('Collection provenance',data.collection_version_status==='recorded','Raw collector version not independently recorded in legacy snapshots.');
     return rows;
 }
 function pageHealthStatus(rows){return rows.length>0&&rows.every(r=>r.coverage==='available'&&r.freshness==='Fresh');}
@@ -149,7 +153,7 @@ function holderPolicyPanel(){return panel('GNS holder revenue','The former fee-f
 let loadedMetricsText=null,pendingCode=false,pendingData=false,checking=false,loading=false,autoRefresh=true,lastChecked=null,lastRefresh=null,refreshError='',pendingRender=false,sourceGeneration=0;
 let advertisedVersion=null,codeUpdateBusy=false,codeUpdateWarning='',refreshFeedback='';
 try{autoRefresh=localStorage.getItem('gf-auto-refresh')!=='off'}catch{}
-const versionLabel=()=>{$('version').textContent='Dashboard v'+DASHBOARD_VERSION+(data?.collector_version?' · Monitor v'+data.collector_version:'');};
+const versionLabel=()=>{$('version').textContent='Dashboard v'+DASHBOARD_VERSION+(data?.collection_version_status==='recorded'?' · Monitor v'+data.collector_version:' · Collector unverified')+((data?.publisher_version||data?.collector_version)?' · Publisher v'+(data.publisher_version||data.collector_version):'');};
 function newerVersion(v,current=DASHBOARD_VERSION){if(typeof v!=='string'||!/^\d+\.\d+(?:\.\d+)?$/.test(v))return false;const a=v.split('.').map(Number),b=current.split('.').map(Number);return (a[0]-b[0]||a[1]-b[1]||(a[2]||0)-(b[2]||0))>0;}
 function showUpdate(){let b=$('update');b.hidden=!(pendingCode||pendingData);b.disabled=codeUpdateBusy||loading;b.textContent=codeUpdateBusy?'Checking release…':pendingCode?'Update dashboard':'Load new data';b.title=pendingCode?'New dashboard code available':'New published data available';$('updateStatus').textContent=codeUpdateBusy?'Checking dashboard deployment…':pendingCode?'Dashboard update available':pendingData?'Data update available':refreshFeedback;if($('refreshWarning'))$('refreshWarning').textContent=[codeUpdateWarning,refreshError,!autoRefresh&&!local?'Automatic data updates paused.':''].filter(Boolean).join(' · ');$('autoRefresh').textContent=local?'Auto: local file':autoRefresh?'Auto: on':'Auto: paused';$('autoRefresh').setAttribute('aria-pressed',String(autoRefresh&&!local));$('autoRefresh').disabled=local;$('refresh').disabled=loading;$('refresh').textContent=loading?'Refreshing…':'Refresh';$('refresh').title='Fetch latest published data (does not run Monitor)';}
 // Check the deployed HTML and code before navigating; version.json can arrive first.
