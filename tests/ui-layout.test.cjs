@@ -146,6 +146,20 @@ assert.equal(run('decodeDiamondCut(cutPayload).cuts[0].selectors[0]'),'0xbe2091d
 assert.equal(run('decodeDiamondCut(cutPayload.slice(0,-2))'),null);
 assert.match(run('liveVaultPanel("overview")'),/Vault accounting reconciliation/);
 assert.match(run('liveVaultPanel("overview")'),/Evolving coverage/);
+// APY uses the published vault identity and selected lookback, independently of live OC.
+assert.match(run('overviewVaultCoverage()'),/<th[^>]*>Historical APY<\/th>/);
+assert.match(run('liveVaultPanel("overview")'),/<th[^>]*>Historical APY<\/th>/);
+for(const page of ['overview','vaults'])assert.equal(count(run(`renderPage('${page}')`),/id="yieldPeriod"/g),1);
+assert.match(run('vaults("performance")'),/All retained history/);
+assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
+ const v=data.vaults[0],m={apy_pct:0,return_pct:0,elapsed_days:7,from_assets_per_share:'1',to_assets_per_share:'1',from_utc:new Date(Date.parse(data.observed_at)-7*86400000).toISOString(),to_utc:data.observed_at,source:'local_pinned_snapshots'};
+ a().vault_yields={rows:[{chain:v.chain,vault:v.vault,address:addressKey(v.contract),periods:{'7d':m,'30d':{...m,apy_pct:-2}}}]};yieldPeriod='7d';
+ if(!vaultYieldCell(v).includes('0%')||vaultYieldCell({...v,contract:'0x'+'0'.repeat(40)})!=='—'||vaultYieldCell({...v,chain:'other'})!=='—')return false;
+ yieldPeriod='30d';if(!vaultYieldCell(v).includes('-2%'))return false;
+ yieldPeriod='1d';if(vaultYieldCell(v)!=='—')return false;
+ yieldPeriod='7d';a().vault_yields.rows.push(a().vault_yields.rows[0]);return vaultYieldCell(v)==='—';
+ }finally{a().vault_yields=old;yieldPeriod=prev;}})()`),true);
+assert.match(run(`pageHealthRows('overview').find(r=>r.dataset==='Vault historical APY').detail`),/vaults with comparable pinned share returns/);
 // First vault table follows the toggle; detailed reconciliation keeps all three ratios.
 for(const mode of ['current','epoch','evolving']){
  const html=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`),first=html.slice(0,html.indexOf('Vault accounting reconciliation'));

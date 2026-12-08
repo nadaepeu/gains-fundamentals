@@ -88,6 +88,7 @@ function pageHealthRows(route,now=Date.now()){
     if(route==='vaults'||route==='overview'){
         const vs=liveVaultRows(route==='overview'?arr(data.vaults):filtered(data.vaults),route==='overview'?overviewCoverageMode:vaultCoverageMode);
         const pnl=vs.length?arr(ag.gns_distribution?.trader_staking).filter(r=>vs.some(v=>v.chain===r.chain)):[];add('Open PnL marks',pnl.length===new Set(vs.map(v=>v.chain)).size&&pnl.length>0&&pnl.every(r=>r.open_pnl_estimate?.status==='complete_returned_rows'),'Priced returned positions only; not net PnL.');
+        if(route==='overview'||['overview','performance'].includes(vaultView)){const n=vs.filter(v=>vaultYieldMark(v)).length;add('Vault historical APY',vs.length>0&&n===vs.length,n+' / '+vs.length+' vaults with comparable pinned share returns for '+yieldPeriod+'.');}
         add('Vault accounting',vs.length>0&&vs.every(r=>r.accounting?.status==='formula_matched'&&r.evolvingRatio!==null&&sourceAgeState(r.group?.utc,now)==='Fresh'),vs.filter(r=>r.accounting?.status==='formula_matched'&&r.evolvingRatio!==null).length+' / '+vs.length+' validated evolving readings.');
     }
     if(route==='supply'){
