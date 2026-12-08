@@ -1,8 +1,8 @@
 {
-  "before": "data/20261208T190001Z.json",
-  "after": "data/20261208T200001Z.json",
-  "before_utc": "2026-12-08T19:00:01.855990+00:00",
-  "after_utc": "2026-12-08T20:00:01.532911+00:00",
+  "before": "data/20261208T200001Z.json",
+  "after": "data/20261208T210001Z.json",
+  "before_utc": "2026-12-08T20:00:01.532911+00:00",
+  "after_utc": "2026-12-08T21:00:01.776352+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
@@ -16,16 +16,16 @@
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "13740.575726",
-          "after": "13801.812744",
-          "net_change": "61.237018"
+          "before": "13801.812744",
+          "after": "14005.178991",
+          "net_change": "203.366247"
         },
         {
           "vault": "gETH",
           "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-          "before": "0.09619551116439384",
+          "before": "0.10445741396439384",
           "after": "0.10445741396439384",
-          "net_change": "0.00826190280000000"
+          "net_change": "0E-17"
         },
         {
           "vault": "gDAI",
@@ -39,12 +39,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        531505199,
-        531518231
+        531518232,
+        531530773
       ],
       "block_times": [
-        1796756400,
-        1796759999
+        1796759999,
+        1796763599
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -190,9 +190,9 @@
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "1216.289455",
-          "after": "1236.508179",
-          "net_change": "20.218724"
+          "before": "1236.508179",
+          "after": "1248.744277",
+          "net_change": "12.236098"
         },
         {
           "vault": "gBTCUSD",
@@ -206,12 +206,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        67830114,
-        67848112
+        67848113,
+        67866113
       ],
       "block_times": [
-        1796756398,
-        1796759998
+        1796759998,
+        1796763598
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -314,12 +314,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        33959386,
-        33962985
+        33962986,
+        33966585
       ],
       "block_times": [
-        1796756396,
-        1796759996
+        1796759996,
+        1796763596
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -386,9 +386,9 @@
         {
           "vault": "gUSDC",
           "token": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
-          "before": "4.419164",
-          "after": "4.643645",
-          "net_change": "0.224481"
+          "before": "4.643645",
+          "after": "6.663348",
+          "net_change": "2.019703"
         },
         {
           "vault": "gETH",
@@ -409,12 +409,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98700579,
-        98702978
+        98702979,
+        98705378
       ],
       "block_times": [
-        1796756371,
-        1796759971
+        1796759971,
+        1796763571
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
