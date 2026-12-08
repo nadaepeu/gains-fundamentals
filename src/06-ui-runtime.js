@@ -51,7 +51,7 @@ function compactQuantityValue(raw,heading){
     return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
 function compactQuantityCells(root){
-    for(const table of root.querySelectorAll('table')){const headers=[...table.querySelectorAll('thead th')];for(const row of table.querySelectorAll('tbody tr')){for(const [i,cell] of [...row.cells].entries()){if(cell.children.length||!headers[i]||cell.colSpan!==1)continue;const raw=cell.textContent.trim(),short=compactQuantityValue(raw,headers[i].textContent);if(short===null)continue;const detail=document.createElement('details'),summary=document.createElement('summary'),full=document.createElement('span');detail.className='quantity-precision';summary.textContent=short;summary.setAttribute('aria-label',short+'; show full displayed precision');full.textContent=raw;detail.append(summary,full);cell.dataset.displayPrecision=raw;cell.replaceChildren(detail);}}}
+    for(const table of root.querySelectorAll('table')){const headers=[...table.querySelectorAll('thead th')];for(const row of table.querySelectorAll('tbody tr')){for(const [i,cell] of [...row.cells].entries()){if(cell.children.length||!headers[i]||cell.colSpan!==1)continue;const raw=cell.textContent.trim(),short=compactQuantityValue(raw,headers[i].textContent);if(short===null)continue;if(panelTitle(table.closest('section.panel')||root)==='Governance fees by collateral'&&headers[i].textContent==='Pending units'){cell.textContent=short;cell.title='Full displayed precision: '+raw;cell.dataset.displayPrecision=raw;continue;}const detail=document.createElement('details'),summary=document.createElement('summary'),full=document.createElement('span');detail.className='quantity-precision';summary.textContent=short;summary.setAttribute('aria-label',short+'; show full displayed precision');full.textContent=raw;detail.append(summary,full);cell.dataset.displayPrecision=raw;cell.replaceChildren(detail);}}}
 }
 function sortableTables(root,route){
     [...root.querySelectorAll('table')].forEach((table,index)=>{
@@ -158,7 +158,18 @@ async function checkUpdates(){
         showUpdate();
     }finally{checking=false;}
 }
-async function load(manual=false){if(loading)return;loading=true;refreshFeedback='';showUpdate();const generation=++sourceGeneration;++governanceRequest;++dailyMovementRequest;try{let raw=await readCompleteMetrics();if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;acceptMetrics(raw,local);local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');render();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}catch(e){if(generation!==sourceGeneration)return;refreshError='Data refresh failed; retained data.';notice('Could not load metrics.json. '+e.message+' '+(data?'Showing last loaded data.':'Use Open JSON or run a local HTTP server.'));}finally{loading=false;showUpdate();}if(generation!==sourceGeneration||local)return;void loadPublishedGovernance();void loadDailyGovernance();void checkUpdates();}
+async function load(manual=false){
+    if(loading)return;loading=true;refreshFeedback='';showUpdate();const generation=++sourceGeneration;++governanceRequest;++dailyMovementRequest;
+    try{
+        try{let raw=await readCompleteMetrics();if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;acceptMetrics(raw,local);local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');render();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}
+        catch(e){if(generation!==sourceGeneration)return;refreshError='Data refresh failed; retained data.';notice('Could not load metrics.json. '+e.message+' '+(data?'Showing last loaded data.':'Use Open JSON or run a local HTTP server.'));}
+        // Finish the normal audit/archive load before starting an update check.
+        // A background inspect-only request must not supersede initial loads when auto-refresh is off.
+        if(generation!==sourceGeneration||local)return;
+        await Promise.allSettled([loadPublishedGovernance(),loadDailyGovernance()]);
+    }finally{loading=false;showUpdate();}
+    if(generation===sourceGeneration&&!local)void checkUpdates();
+}
 $('update').onclick=()=>{if(pendingCode)void installDashboardUpdate();else if(pendingData)void load(true);};
 $('download').addEventListener('click',e=>{if(local||!loadedMetricsText)return;e.preventDefault();const url=URL.createObjectURL(new Blob([loadedMetricsText],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='metrics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 document.addEventListener('focusout',()=>{if(pendingRender)setTimeout(()=>{if(pendingRender&&!local)renderPreservingView()},0)});for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('close',()=>{if(pendingRender&&!local)renderPreservingView()});

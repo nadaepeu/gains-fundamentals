@@ -31,11 +31,17 @@ assert.match(missingDelistingHTML,/New Monitor collection required/);
 const observedDelistingHTML=run(`(()=>{const state=a(),old=state.delisting_watch,had=Object.prototype.hasOwnProperty.call(state,'delisting_watch');try{state.delisting_watch={observed_at:'2026-12-08T08:26:00Z'};return delistingWatch();}finally{if(had)state.delisting_watch=old;else delete state.delisting_watch;}})()`);
 assert.match(observedDelistingHTML,/Snapshot: 2026-12-08 08:26 UTC/);
 assert.doesNotMatch(observedDelistingHTML,/New Monitor collection required/);
-assert.match(run('mmInventoryPanel()'),/Unverified scenario only/);
+assert.doesNotMatch(observedDelistingHTML,/Market-making capital &amp; buyback scenarios|Public market-maker statements/);
+assert.doesNotMatch(run(`treasuryView='balances';treasury()`),/Market-making inventory and recovery scenarios/);
 const delistingHTML=run(`(()=>{const old=a().delisting_watch;a().delisting_watch={observed_at:data.observed_at,reference_price_usd:'0.15',books:[{venue:'Binance',status:'observed',quote_currency:'USDT',sell_quote:'0',execution_quotes:[{status:'insufficient_returned_depth',side:'buy',quote_target:50000,gns:'999999999',average_price:'999999999'}]}],binance_windows:[{chain:'base',status:'unverified',inflow_gns:'999999999'}],stablecoin_windows:[{chain:'base',status:'rpc_or_log_unavailable',tokens:[{incoming:'999999999'}]}],history:[]};const html=delistingWatch();a().delisting_watch=old;return html;})()`);
-assert.match(delistingHTML,/0 USDT/);assert.match(delistingHTML,/insufficient_returned_depth/);assert.doesNotMatch(delistingHTML,/999,999,999/);
+assert.match(delistingHTML,/0 USDT/);assert.match(delistingHTML,/Insufficient returned depth/);assert.doesNotMatch(delistingHTML,/999,999,999/);
 const batchHTML=run(`(()=>{const old=a().delisting_watch;a().delisting_watch={schedule:[{service:'Deposit credit ends',cutoff_utc:'2026-12-23T03:00:00Z'}],spot_market_status:{status:'observed',trading_status:'TRADING'},mm_public_evidence:{status:'operator_attributed_public_statement',inventory:[{venue:'Binance',asset:'USDT',units:'250000'}]},treasury_windows:[{chain:'base',tokens:[{symbol:'GNS',status:'reconciled',incoming:'5',outgoing:'2',net:'3'},{symbol:'USDC',status:'balance_mismatch',net:'999999999'}]}],treasury_receipts:[{chain:'base',status:'canonical_receipt',kind:'operator_labelled_mm_transfer',tx:'0x'+'1'.repeat(64),flows:[{symbol:'GNS',net:'3'}]}],vault_backstop:[{chain:'base',vault:'gUSDC',status:'role_unverified'}]};const html=delistingWatch();a().delisting_watch=old;return html;})()`);
-assert.match(batchHTML,/Deposit credit ends/);assert.match(batchHTML,/TRADING/);assert.match(batchHTML,/250,000/);assert.match(batchHTML,/operator labelled mm transfer/);assert.match(batchHTML,/role_unverified/);assert.match(batchHTML,/Realized net profit/);assert.doesNotMatch(batchHTML,/999,999,999/);
+assert.match(batchHTML,/Deposit credit ends/);assert.match(batchHTML,/TRADING/);assert.doesNotMatch(batchHTML,/250,000|operator labelled mm transfer|role_unverified|Realized net profit/);assert.doesNotMatch(batchHTML,/999,999,999/);
+
+
+const trendHTML=run(`(()=>{const state=a(),oldW=state.delisting_watch,oldD=state.gns_distribution,oldTime=data.observed_at;try{data.observed_at='2026-12-08T09:00:00Z';const b=(v,status='observed')=>({venue:'Binance',quote_currency:'USDT',status,sell_quote:v,buy_quote:v,spread_pct:'1',sell_band_covered:true,buy_band_covered:true});const mark=(at,v,status)=>({observed_at:at,books:[b(v,status)],ticker_rows:[{venue:'Binance',quote_currency:'USDT',status:'observed',volume_quote:'50'}]});state.delisting_watch={...mark(data.observed_at,50),history:[mark('2026-12-08T07:00:00Z',100),mark('2026-12-08T07:30:00Z',999999999,'unavailable'),mark('2026-12-08T08:00:00Z',0)],pre_announcement_baseline:mark('2026-12-08T02:00:00Z',100)};state.gns_distribution={custody_cohorts:[{id:'venue:cex:binance',coverage_key:'same',complete_configured:true,gns:'123',read_count:2,expected_count:2}],hourly_history:[{observed_at:'2026-12-08T08:00:00Z',cohorts:{'venue:cex:binance':{coverage_key:'other',gns:999999999}}},{observed_at:data.observed_at,cohorts:{'venue:cex:binance':{coverage_key:'same',gns:123}}}]};return delistingWatch();}finally{state.delisting_watch=oldW;state.gns_distribution=oldD;data.observed_at=oldTime;}})()`);
+assert.match(trendHTML,/Binance bid depth/);assert.match(trendHTML,/Identified Binance GNS balances/);assert.match(trendHTML,/Binance rolling 24h volume/);assert.match(trendHTML,/-50%/);assert.match(trendHTML,/2026-12-08 08:00 · 0/);assert.doesNotMatch(trendHTML,/999,999,999/);
+const marks=run(`delistingMarks([{observed_at:'2026-12-08T07:00:00Z',v:1},{observed_at:'2026-12-08T07:30:00Z',v:null},{observed_at:'2026-12-08T10:00:00Z',v:4}],true,'2026-12-08T09:00:00Z')`);assert.equal(marks.length,1);assert.equal(marks[0].v,null);
 
 run('distributionView="all"');
 const overviewMarkup=run('overview()');assert.match(overviewMarkup,/Trading volume · 24h/);assert.match(overviewMarkup,/Standard vault shortfalls are not netted/);assert.match(overviewMarkup,/data-pref="overview\/financial-detail"/);assert.match(overviewMarkup,/gTrade totals by period/);assert.match(overviewMarkup,/Vault collateralization/);
@@ -105,6 +111,26 @@ assert.ok(run('newsView="news";news()').includes('<h1>Changelog</h1>'));
 assert.ok(!run('news()').includes('<h2>Active governance operations</h2>'));
 assert.ok(run('newsView="pairs";news()').includes('Pair registry changes'));
 assert.ok(run('timelocks()').includes('<h2>Active governance operations</h2>'));
+assert.doesNotMatch(run('timelocks()'),/data-pref="timelocks\/coverage"/);
+for(const view of ['staking','vault','cex','dex','delisting'])assert.doesNotMatch(run(`distributionView='${view}';distribution()`),/Four-chain holdings summary/);
+run('distributionView="all"');
+// Selector-aware labels are target scoped. Decode bounded bytes[] without trusting a selector collision.
+const abiWord=n=>BigInt(n).toString(16).padStart(64,'0');
+const nested='0xac9650d8'+[32,2,64,128,4].map(abiWord).join('')+'1f931c1c'.padEnd(64,'0')+abiWord(4)+'1f931c1c'.padEnd(64,'0');
+ctx.nested=nested;
+assert.equal(run('JSON.stringify(multicallSelectors(nested))'),JSON.stringify(['0x1f931c1c','0x1f931c1c']));
+assert.equal(run('multicallSelectors(nested.slice(0,-2))'),null);
+assert.equal(run(`timelockAction({chain:'megaeth',target:governanceDiamondTargets.megaeth,selector:'0xac9650d8',calldata:nested,action:'Unknown selector'}).title`),'Diamond facet changes (2 cuts)');
+assert.equal(run(`timelockAction({chain:'megaeth',target:'0x'+'1'.repeat(40),selector:'0xac9650d8',calldata:nested,action:'Unknown selector'}).title`),'Unidentified contract call');
+assert.equal(run(`timelockAction({chain:'polygon',target:governanceDiamondTargets.polygon,selector:'0xbe2091dc',action:'Unknown selector'}).title`),'Pair trading-fee overrides');
+assert.equal(run(`timelockAction({chain:'polygon',target:governanceDiamondTargets.polygon,selector:'0xbe2091dc',calldata:nested,action:'Unknown selector'}).title`),'Unidentified contract call');
+// Explicitly check no-audit, zero-interval, partial-chain and retained-history states.
+const auditHTML=run(`(()=>{const old=governanceReport,origin=governanceOrigin,daily=dailyGovernance,msg=governanceMessage,selected=selectedChain;try{selectedChain='all';governanceOrigin='published';governanceMessage='';const row={pending_changes:[{vault:'gUSDC',before:'1',after:'2',net_change:'1'}],claims:[],treasury_outflows:[],claim_scan_complete:true,configured_treasury:'0x'+'1'.repeat(40),errors:[]};governanceReport={before_utc:'2026-12-01T00:00:00Z',after_utc:'2026-12-01T01:00:00Z',chains:Object.fromEntries(['arbitrum','base','megaeth','polygon'].map(c=>[c,row]))};dailyGovernance={events:[{kind:'claim',role:'governance_claim',chain:'polygon',vault:'gUSDC',claimed_units:'42',timestamp:1796083200,transaction:'0x'+'1'.repeat(64)}]};return governanceMovementPanel();}finally{governanceReport=old;governanceOrigin=origin;dailyGovernance=daily;governanceMessage=msg;selectedChain=selected;}})()`);
+assert.match(auditHTML,/Claim scans complete \(4\/4\)/);assert.match(auditHTML,/No claim events found in this interval/);assert.match(auditHTML,/1 observed claim events/);assert.match(auditHTML,/Retained claim history/);assert.match(auditHTML,/<summary>Audit tools<\/summary>/);assert.doesNotMatch(auditHTML,/Load published audit/);
+const partialAudit=run(`(()=>{const old=governanceReport,selected=selectedChain;try{selectedChain='all';governanceReport={before_utc:'2026-12-01T00:00:00Z',after_utc:'2026-12-01T01:00:00Z',chains:{base:{pending_changes:[],claims:[],treasury_outflows:[],claim_scan_complete:true,errors:[]}}};return governanceMovementPanel();}finally{governanceReport=old;selectedChain=selected;}})()`);
+assert.match(partialAudit,/Partial claim coverage \(1\/4\)/);assert.match(partialAudit,/Not audited/);assert.doesNotMatch(partialAudit,/No claim events found in this interval/);
+assert.match(run(`(()=>{const old=governanceMessage;try{governanceMessage='Audit unavailable';return governanceMovementPanel();}finally{governanceMessage=old;}})()`),/<summary>Audit tools<\/summary>/);
+
 assert.ok(run('timelockView="history";timelocks()').includes('<h2>Governance operation history</h2>'));
 assert.ok(run('timelockView="coverage";timelocks()').includes('<h2>Governance coverage</h2>'));
 assert.match(run(`(()=>{const old=a().governance_coverage;a().governance_coverage={chains:[{chain:'base',status:'partial',controllers:1,complete_indexes:0,active_operations:null,unindexed_candidates:['0x0000000000000000000000000000000000000001']}]};const html=governanceCoveragePanel();a().governance_coverage=old;return html;})()`),/1 unindexed candidates/);
@@ -441,6 +467,8 @@ assert.match(run('legacyNftPanel()'),/Missing days are not reconstructed/);
 
 
 
+// The governance-fee overview retains precise sort keys without adding disclosure elements.
+assert.deepEqual(JSON.parse(run(`(()=>{const cell={children:[],colSpan:1,textContent:'13,930.081234',dataset:{}},headers=[{textContent:'Pending units'}],panel={querySelector:()=>({textContent:'Governance fees by collateral'})},table={querySelectorAll:s=>s==='thead th'?headers:[{cells:[cell]}],closest:()=>panel},root={querySelectorAll:()=>[table]};compactQuantityCells(root);return JSON.stringify([cell.textContent,cell.title,cell.dataset.displayPrecision,cell.children.length]);})()`)),['13,930.08','Full displayed precision: 13,930.081234','13,930.081234',0]);
 assert.strictEqual(run('compactQuantityValue("1,234.567891","GNS balance")'), '1,234.57');
 assert.strictEqual(run('compactQuantityValue("0.000123","GNS balance")'), null);
 assert.strictEqual(run('compactQuantityValue("123.456789","GNS residual")'), null);

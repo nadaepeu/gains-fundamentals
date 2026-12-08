@@ -33,6 +33,12 @@ def main():
                     page.locator(f'#nav a[href="#{section}"]').click()
                     expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#' + section)
                     assert page.locator('#content').inner_text().strip(), section
+                    if section == 'treasury':
+                        page.locator('[data-treasury-view="fees"]').click()
+                        expect(page.locator('.audit-status')).to_contain_text('Published audit', timeout=30000)
+                        expect(page.locator('.audit-history')).to_contain_text('Retained claim history', timeout=30000)
+                        assert not page.locator('section.panel').filter(has=page.get_by_role('heading', name='Governance fees by collateral', exact=True)).locator(':scope > .tablewrap .quantity-precision').count()
+                        expect(page.locator('#governanceReload')).not_to_be_visible()
                     if section == 'supply':
                         page.locator('[data-supply-view="legacy"]').click()
                         expect(page.locator('#content')).to_contain_text('Legacy token & NFT conversion exposure')
@@ -45,6 +51,7 @@ def main():
                     if section == 'distribution':
                         page.locator('[data-distribution-view="cex"]').click()
                         expect(page.locator('#content')).to_contain_text('Centralized exchanges')
+                        expect(page.get_by_text('Four-chain holdings summary', exact=False)).to_have_count(0)
                         page.locator('[data-distribution-view="all"]').click()
                         page.locator('#distributionHistoryChoice').select_option('staking')
                     if section == 'vaults':
@@ -66,6 +73,9 @@ def main():
                         page.locator('#marketHistoryMetric').select_option('capture')
                         expect(page.locator('#content')).to_contain_text('Daily revenue as % of reported fees')
                     if section == 'timelocks':
+                        expect(page.locator('details[data-pref="timelocks/coverage"]')).to_have_count(0)
+                        page.locator('[data-timelock-view="coverage"]').click()
+                        expect(page.locator('#content')).to_contain_text('Governance coverage')
                         page.locator('[data-timelock-view="history"]').click()
                         expect(page.locator('#content')).to_contain_text('Governance operation history')
                     if section == 'sources':

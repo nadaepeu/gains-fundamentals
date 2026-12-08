@@ -11,7 +11,8 @@ const location={href:'https://example.test/gains-fundamentals/?old=1#vaults',has
 const ctx=vm.createContext({console,URL,TextEncoder,crypto:require("node:crypto").webcrypto,Date:TestDate,document:{addEventListener(){},getElementById:get,hidden:false},window:{addEventListener(){}},location,snapshot});
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
-const current=require('../version.json').dashboard_version,next='2.'+(Number(current.split('.')[1])+1);
+run('const realAuditLoad=loadPublishedGovernance,realArchiveLoad=loadDailyGovernance;');
+const current=require('../version.json').dashboard_version,next=current.split('.')[0]+'.'+(Number(current.split('.')[1])+1);
 assert.equal(run('newerVersion("2.84","2.9")'),true);assert.equal(run('newerVersion("2.09","2.09")'),false);assert.equal(run('newerVersion("invalid")'),false);
 run(`pendingCode=true;advertisedVersion='${next}';freshText=async f=>f==='index.html'?'<link href="style.css?v=${current}"><script defer src="app.js?v=${current}"></script>':"const DASHBOARD_VERSION='${next}'"`);
 await run('installDashboardUpdate()');assert.equal(location.destination,undefined);assert.match(get('refreshWarning').textContent,/deployment not ready/);assert.equal(get('refresh').disabled,false);
@@ -27,6 +28,9 @@ run(`let futureSnapshot={...snapshot,observed_at:new Date(Date.now()+3600000).to
 await run('checkUpdates()');assert.equal(run('data.collector_version'),'0.5.93');assert.match(get('refreshWarning').textContent,/Metrics check failed/);assert.throws(()=>run('acceptMetrics(JSON.stringify(futureSnapshot))'),/Future-dated/);
 run(`pendingCode=false;render=()=>{};checkUpdates=async()=>{};notice=()=>{};freshText=async()=>loadedMetricsText`);
 await run('load(true)');assert.equal(get('updateStatus').textContent,'Latest published data already loaded.');assert.equal(get('refresh').disabled,false);
+// A normal load populates audit and archive without manual actions, even when automatic refresh is paused.
+run(`autoRefresh=false;governanceReport=null;dailyGovernance=null;governanceOrigin='';loadPublishedGovernance=realAuditLoad;loadDailyGovernance=realArchiveLoad;let auditFetches=[];freshText=async f=>{if(f==='governance_audit.json'||f==='governance_daily.json'){auditFetches.push([f,loading]);if(f==='governance_audit.json')return JSON.stringify({before_utc:new Date(Date.now()-7200000).toISOString(),after_utc:new Date(Date.now()-3600000).toISOString(),chains:{base:{pending_changes:[],claims:[],treasury_outflows:[],errors:[],claim_scan_complete:true}}});return JSON.stringify({schema:1,daily:[],events:[],intervals:[]});}return loadedMetricsText;};`);
+await run('load(true)');assert.equal(run('governanceOrigin'),'published');assert.equal(run('dailyGovernance.schema'),1);assert.deepEqual(JSON.parse(run('JSON.stringify(auditFetches)')).sort(),[['governance_audit.json',true],['governance_daily.json',true]]);assert.equal(run('loading'),false);
 const partText=JSON.stringify(JSON.stringify({values:[0,1,"é"]}));
 const part={file:'metrics-part-0001.json',bytes:Buffer.byteLength(partText),sha256:require('node:crypto').createHash('sha256').update(partText).digest('hex')};
 ctx.partText=partText;ctx.core={...snapshot,aggregates:{_publication_parts:{schema:1,fields:[{scope:'aggregates',key:'test_history',parts:[part]}]}}};
