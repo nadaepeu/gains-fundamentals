@@ -1,8 +1,8 @@
 {
-  "before": "data/20261208T160001Z.json",
-  "after": "data/20261208T164745Z.json",
-  "before_utc": "2026-12-08T16:00:01.620669+00:00",
-  "after_utc": "2026-12-08T16:47:45.591614+00:00",
+  "before": "data/20261208T164745Z.json",
+  "after": "data/20261208T180001Z.json",
+  "before_utc": "2026-12-08T16:47:45.591614+00:00",
+  "after_utc": "2026-12-08T18:00:01.777171+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
@@ -16,16 +16,16 @@
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "13429.482615",
-          "after": "13449.970286",
-          "net_change": "20.487671"
+          "before": "13449.970286",
+          "after": "13610.980244",
+          "net_change": "161.009958"
         },
         {
           "vault": "gETH",
           "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-          "before": "0.089220197083826503",
-          "after": "0.090219239288207988",
-          "net_change": "0.000999042204381485"
+          "before": "0.090219239288207988",
+          "after": "0.093004260104971758",
+          "net_change": "0.002785020816763770"
         },
         {
           "vault": "gDAI",
@@ -39,12 +39,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        531465115,
-        531476134
+        531476135,
+        531491980
       ],
       "block_times": [
-        1796745599,
-        1796748463
+        1796748463,
+        1796752799
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -111,6 +111,14 @@
               "transfer_net_raw": "0",
               "residual_raw": "0",
               "status": "matched"
+            },
+            {
+              "token": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+              "decimals": 6,
+              "balance_delta_raw": "0",
+              "transfer_net_raw": "0",
+              "residual_raw": "0",
+              "status": "matched"
             }
           ]
         },
@@ -120,7 +128,7 @@
           "incoming_complete": true,
           "outgoing_complete": true,
           "errors": [],
-          "observed_transfers": 0,
+          "observed_transfers": 2,
           "balance_reconciliation": [
             {
               "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
@@ -141,8 +149,8 @@
             {
               "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
               "decimals": 6,
-              "balance_delta_raw": "0",
-              "transfer_net_raw": "0",
+              "balance_delta_raw": "100",
+              "transfer_net_raw": "100",
               "residual_raw": "0",
               "status": "matched"
             },
@@ -153,19 +161,61 @@
               "transfer_net_raw": "0",
               "residual_raw": "0",
               "status": "matched"
+            },
+            {
+              "token": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+              "decimals": 6,
+              "balance_delta_raw": "0",
+              "transfer_net_raw": "0",
+              "residual_raw": "0",
+              "status": "matched"
             }
           ]
         }
       ],
-      "wallet_transfers": [],
+      "wallet_transfers": [
+        {
+          "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "from": "0x7c47f6ab184f15df1c5e17fa6f9f2c5e07ea8087",
+          "to": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "raw": "50",
+          "log_index": 24,
+          "transaction": "0xaa603b470196a3d23884965decfac59ac8f44a52f50aadf3a7bb95dd01a9f784",
+          "block": 531478885,
+          "role": "operating",
+          "wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "timestamp": 1796749203,
+          "decimals": 6,
+          "units": "0.00005",
+          "link": "https://arbiscan.io/tx/0xaa603b470196a3d23884965decfac59ac8f44a52f50aadf3a7bb95dd01a9f784"
+        },
+        {
+          "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "from": "0x7c476a6e3221c7a182dddb33872004be4eba8087",
+          "to": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "raw": "50",
+          "log_index": 26,
+          "transaction": "0x8f7cb1d836d37ea931aef42aebc067ba59e2f193ca0065fa25506870783b08d8",
+          "block": 531479763,
+          "role": "operating",
+          "wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
+          "timestamp": 1796749442,
+          "decimals": 6,
+          "units": "0.00005",
+          "link": "https://arbiscan.io/tx/0x8f7cb1d836d37ea931aef42aebc067ba59e2f193ca0065fa25506870783b08d8"
+        }
+      ],
       "operating_wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
       "vault_depletions": [],
       "vault_depletion_scan_complete": true,
       "wallet_swap_evidence": {
-        "receipts": {},
-        "candidate_transactions": 0,
-        "attempted": 0,
-        "receipt_count": 0,
+        "receipts": {
+          "0x8f7cb1d836d37ea931aef42aebc067ba59e2f193ca0065fa25506870783b08d8": [],
+          "0xaa603b470196a3d23884965decfac59ac8f44a52f50aadf3a7bb95dd01a9f784": []
+        },
+        "candidate_transactions": 2,
+        "attempted": 2,
+        "receipt_count": 2,
         "pool_verification_attempts": 0
       }
     },
@@ -174,9 +224,9 @@
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "1132.028959",
-          "after": "1176.732736",
-          "net_change": "44.703777"
+          "before": "1176.732736",
+          "after": "1197.004177",
+          "net_change": "20.271441"
         },
         {
           "vault": "gBTCUSD",
@@ -190,12 +240,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        67776112,
-        67790432
+        67790433,
+        67812112
       ],
       "block_times": [
-        1796745597,
-        1796748462
+        1796748462,
+        1796752798
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -298,12 +348,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        33948586,
-        33951449
+        33951450,
+        33955785
       ],
       "block_times": [
-        1796745596,
-        1796748460
+        1796748460,
+        1796752796
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -370,9 +420,9 @@
         {
           "vault": "gUSDC",
           "token": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
-          "before": "0.593302",
-          "after": "0.731",
-          "net_change": "0.137698"
+          "before": "0.731",
+          "after": "1.237934",
+          "net_change": "0.506934"
         },
         {
           "vault": "gETH",
@@ -393,12 +443,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98693379,
-        98695288
+        98695289,
+        98698178
       ],
       "block_times": [
-        1796745570,
-        1796748435
+        1796748435,
+        1796752771
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -424,9 +474,12 @@
         {
           "role": "treasury",
           "wallet": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
-          "incoming_complete": true,
-          "outgoing_complete": true,
-          "errors": [],
+          "incoming_complete": false,
+          "outgoing_complete": false,
+          "errors": [
+            "incoming wallet-wide ERC20 scan unavailable or exceeded budget",
+            "outgoing wallet-wide ERC20 scan unavailable or exceeded budget"
+          ],
           "observed_transfers": 0,
           "balance_reconciliation": [
             {
@@ -458,9 +511,12 @@
         {
           "role": "operating",
           "wallet": "0x467fa8933ec756a52b84bdcdd538b581450ba91f",
-          "incoming_complete": true,
-          "outgoing_complete": true,
-          "errors": [],
+          "incoming_complete": false,
+          "outgoing_complete": false,
+          "errors": [
+            "incoming wallet-wide ERC20 scan unavailable or exceeded budget",
+            "outgoing wallet-wide ERC20 scan unavailable or exceeded budget"
+          ],
           "observed_transfers": 0,
           "balance_reconciliation": [
             {
