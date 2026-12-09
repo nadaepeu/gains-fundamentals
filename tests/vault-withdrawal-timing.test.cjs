@@ -56,3 +56,15 @@ assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch requ
 ctx.row.live.recentWithdrawals.rows[1].collateral=null;
 assert.equal(run('discoveredWithdrawalByPhase(recentWithdrawalSummary(row),7).future'),null);
 assert.equal(run('discoveredWithdrawalByPhase(null,7).current'),null);
+assert.equal(run('withdrawalStateCoverage({checked:2,failed:1,retained:5}).unchecked'),2);
+assert.equal(run('withdrawalStateCoverage({checked:4,failed:2,retained:5})'),null);
+assert.equal(run('withdrawalStateCoverage({checked:0,failed:0,retained:0}).total'),0);
+assert.equal(run('withdrawalStateCoverage({checked:0,failed:0,retained:null})'),null);
+assert.match(run('withdrawalStateCoverageBar({checked:2,failed:1,retained:5})'),/width:40%/);
+ctx.row.price=2;
+assert.equal(run('withdrawalPhaseValue(row,recentWithdrawalSummary(row)).current'),6);
+assert.equal(run('withdrawalPhaseValue(row,recentWithdrawalSummary(row)).future'),null);
+ctx.row.price=null;
+assert.equal(run('withdrawalPhaseValue(row,recentWithdrawalSummary(row)).current'),null);
+ctx.row.price=2;
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/\$6.*Redemption not verified/);
