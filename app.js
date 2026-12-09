@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.58';
+const DASHBOARD_VERSION='3.59';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -514,6 +514,42 @@ function ownGnsComposition(){
     const op=row('Operating wallet',operating,r=>r.amount,r=>r.usd,allChains(operating)&&operatingSubtotal()!==null), total={is_total:true,label:'Excluding operating wallet',units:sum(...rows.map(r=>r.units)),usd:sum(...rows.map(r=>r.usd))};
     return {rows,op,total,combined:{is_total:true,label:'Total including operating wallet',units:sum(total.units,op.units),usd:sum(total.usd,op.usd)}};
 }
+// Configured treasury scope only: do not add pool custody or user vault balances.
+function treasuryGnsLiquidity(d=data){
+    const addr=v=>String(v||'').match(/(?:^|\/)0x[0-9a-f]{40}$/i)?.[0].replace(/^\//,'').toLowerCase(), amount=v=>typeof v==='string'&&!v.trim()?null:num(v)!==null&&num(v)>=0?num(v):null;
+    const chains=arr(d.chains), wallets=arr(d.wallet_tokens), positions=arr(d.dex_positions), seen=new Set(), rows=[];
+    let direct=0,principal=0,collectible=0,inRange=0,outRange=0,unknownRange=0, walletReads=0, positionReads=0, collectibleReads=0;
+    for(const c of chains){
+        const token=addr(c.token), owner=addr(c.configured_treasury);
+        const matches=wallets.filter(w=>w.chain===c.chain&&token&&owner&&addr(w.token)===token&&addr(w.wallet)===owner);
+        if(matches.length===1&&amount(matches[0].amount)!==null){direct+=amount(matches[0].amount);walletReads++;}
+    }
+    const keys=positions.map(p=>{const manager=addr(p.manager);return manager&&/^\d+$/.test(String(p.id))?p.chain+'/'+manager+'/'+String(p.id).replace(/^0+(?=\d)/,''):null;});
+    for(const [i,p] of positions.entries()){
+        const c=chains.find(c=>c.chain===p.chain), token=addr(c?.token), owner=addr(c?.configured_treasury), key=keys[i];
+        if(!token||!owner||addr(p.owner)!==owner||!key||keys.filter(k=>k===key).length!==1||seen.has(key)||num(c.block)===null||num(p.block)!==num(c.block))continue;
+        seen.add(key);
+        const tokens=arr(p.tokens), matches=tokens.filter(t=>addr(t.token)===token);
+        if(tokens.length!==2||tokens.some(t=>!addr(t.token))||new Set(tokens.map(t=>addr(t.token))).size!==2||matches.length>1)continue;
+        const t=matches[0], units=t?amount(t.principal):0, claim=t?amount(t.collectible):0;
+        if(units===null)continue;
+        principal+=units;positionReads++;
+        if(claim!==null){collectible+=claim;collectibleReads++;}
+        const range=p.price_range?.range_status;
+        if(range==='in_range')inRange+=units;else if(['below_range','above_range','out_of_range'].includes(range))outRange+=units;else unknownRange+=units;
+        rows.push({position:p,units,claim,range});
+    }
+    const expected=amount(d.summary?.nfts), walletComplete=chains.length>0&&new Set(chains.map(c=>c.chain)).size===chains.length&&walletReads===chains.length, lpComplete=Array.isArray(d.dex_positions)&&expected!==null&&expected===positions.length&&positionReads===positions.length;
+    const claimsComplete=lpComplete&&collectibleReads===positionReads, total=walletComplete&&lpComplete&&claimsComplete?direct+principal+collectible:null;
+    return {direct:walletReads?direct:null,principal:positionReads||lpComplete?principal:null,collectible:collectibleReads||claimsComplete?collectible:null,inRange,outRange,unknownRange,walletReads,walletExpected:chains.length,positionReads,positionExpected:expected,collectibleReads,walletComplete,lpComplete,claimsComplete,total,share:safeRatio(lpComplete?principal:null,total,100),rows};
+}
+function treasuryGnsLiquidityPanel(){
+    const g=treasuryGnsLiquidity(), coverage=(n,t)=>n+' / '+(t??'unknown');
+    return panel('Protocol-owned GNS · Treasury liquidity','Configured treasury wallets and directly owned, identified LP positions only. Not total protocol-wide ownership. LP claims are already within DEX pool custody; never add them to market inventory.',
+        kpis(tokenKpi('Direct treasury GNS',g.direct,coverage(g.walletReads,g.walletExpected)+' chain wallets read'),tokenKpi('GNS deployed in LPs',g.principal,coverage(g.positionReads,g.positionExpected)+' identified positions verified'),tokenKpi('Collectible GNS',g.collectible,coverage(g.collectibleReads,g.positionExpected)+' positions · fees / removed principal'),tokenKpi('Identified treasury GNS total',g.total,'Wallet + LP principal + collectibles'),kpi('Share deployed in LPs',pct(g.share),'Of identified treasury GNS total'))+
+        bars([['Direct treasury GNS',g.direct],['LP principal',g.principal],['Collectibles',g.collectible]],vaultAmount)+
+        '<details class="holdings-detail"><summary>LP allocation by position</summary>'+kpis(tokenKpi('In-range LP GNS',g.positionReads?g.inRange:null),tokenKpi('Out-of-range LP GNS',g.positionReads?g.outRange:null),tokenKpi('Range unknown',g.positionReads?g.unknownRange:null))+table(['Chain / DEX','NFT','GNS principal','Collectible GNS','Range'],g.rows,r=>[esc(chain(r.position.chain)+' / '+r.position.dex),nftLink(r.position),vaultAmount(r.units),vaultAmount(r.claim),esc(r.range||'Unknown')])+'</details><p class="sub">Partial observations are retained; total and percentage require complete identified wallet and position coverage. Excludes operating wallet, pending governance fees, vault OC, lending and other unverified ownership. Collectibles are not necessarily earned fees.</p>');
+}
 function ownGnsPanel(existing,combined){
     const g=ownGnsComposition(),other=(t,v)=>num(t)!==null&&num(v)!==null&&t>=v?t-v:null;
     return '<div class="own-token-summary"><h3>Asset composition · own GNS</h3>'+table(['Asset scope','Own GNS units','Own GNS USD','Other assets USD','Own GNS share'],[[g.combined,combined],[g.total,existing]],([r,t])=>[esc(r.label),vaultAmount(r.units),usd(r.usd),usd(other(t,r.usd)),pct(safeRatio(r.usd,t,100))])+'<details class="holdings-detail" data-pref="assets/own-gns"><summary>GNS component breakdown</summary>'+table(['Included component','GNS units','USD value'],[...g.rows,g.total,g.op,g.combined],r=>[esc(r.label),vaultAmount(r.units),usd(r.usd)])+'<p class="sub">Already included in the gross estimate, not added again. Vault OC is an ownership assumption; pending fees and LP claims are not liquid wallet balances. User staking custody is excluded. “Other assets” includes non-GNS assets and is not necessarily liquid. Missing coverage remains unavailable. '+link('https://gains.trade/gns','GNS token')+'</p></details></div>';
@@ -524,7 +560,7 @@ function protocolAssetsPanel(){
     return panel('Estimated total protocol assets',description,
         `<div class="asset-totals"><div><span class="sub">Total including operating wallet</span><div class="valuehero">${vaultDollar(combined)}</div></div><div><span class="sub">Assets excluding operating wallet</span><div class="valuehero">${vaultDollar(oc.total)}</div></div><div><span class="sub">Operating wallet</span><div class="valuehero">${vaultDollar(op)}</div></div></div><p class="sub">Gross identified assets · ${esc(dt(data.observed_at))}. Includes the confirmed operating wallet.</p>`+
         bars([['Treasury token balances',z.wallet_erc20_usd],['DEX principal',z.dex_principal_usd],['DEX collectibles',z.dex_collectible_usd],['Pending governance fees',z.pending_gov_usd,'accent'],['Protocol-owned OC',oc.oc,'accent'],['Operating wallet',op]],usd)+
-        ownGnsPanel(oc.total,combined)+
+        ownGnsPanel(oc.total,combined)+treasuryGnsLiquidityPanel()+
         `<p class="sub">OC coverage: ${oc.covered}/${oc.count} standard vaults · OC of unknown ownership (excluded): ${usd(oc.unknown)} · Standard vault shortfalls (not netted): ${usd(oc.shortfall)}</p>`+
         `<details><summary>Calculation, ownership and exclusions</summary><p>${esc(pa.scope||'Wallet balances + DEX principal and collectibles + pending governance fees + positive standard-vault OC. gBTCUSD and gUSDm OC excluded because ownership is not established. Address-held LP positions are reported separately.')}</p><p>Pending governance fees are receivables, not cash. Missing components are not assumed to be zero. The total includes priced ERC-20 holdings of the operating wallet, assuming no overlap with assets already included. Unpriced native currencies and other DeFi positions are excluded. Operating wallet role confirmed on Arbitrum; other network roles are not independently verified.</p></details>`+
         `<p class="sub"><a href="#treasury">Treasury balances &amp; asset history</a> · <a href="#vaults">Vault collateralization</a> · <a href="#sources">Pinned block &amp; pricing evidence</a> · ${link('https://gains.trade/vaults','Official vaults')}</p>`);
@@ -3814,7 +3850,7 @@ function distribution(){
     return head('Staking & markets','Where GNS is held across official staking contracts, exchange custody addresses, on-chain liquidity pools and lending markets.')+
     (d.status!=='collected'?callout('No staking or exchange observations in this snapshot. Run the updated collector to populate this page.'): '')+
     sectionTabs('distribution-view',distributionView,distributionTabs)+
-    (distributionView==='all'?holdingsPanel+legacyOverview+traderPanel:'')+
+    (distributionView==='all'?holdingsPanel+treasuryGnsLiquidityPanel()+legacyOverview+traderPanel:'')+
     (distributionView==='all'?'':selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain))+(['cex','dex'].includes(distributionView)?spotActivitySummary(d,a().delisting_watch||{},selectedChain,distributionView,rowsFor(distributionView),price,four):'')+(distributionView==='vault'?selector('distributionPeriod',periodOptions,distributionPeriod):'')+visible('staking',panel('Official staking contracts','The accounting counter gnsBalance is shown only when the token is verified and the counter is backed by the pinned token balance. Used for ordinary and vested staking, not exclusively traders. Fee-funded rewards are paused. Withdrawal timing depends on position type and deployed cooldown. A per-wallet unlock time has not been verified.',stakeSummary()+`<p class="sub"><strong>Trading discounts:</strong> GNS and gGNS can be staked for fee discounts (24h cooldown per Gains documentation). The separate trader widget measures observed trader wallets. Underlying GNS in gGNS is already included in vault balances. ${link('https://docs.gains.trade/liquidity-farming-pools/gns-staking','Staking rules')}</p>`+table(['Chain / contract','Staked GNS','GNS held in contracts','Staked value (USD)','When can I unstake?','Status','Details'],rowsFor('staking'),r=>[esc(chain(r.chain)+' · '+r.name),fmt(r.staked_gns,4),vaultAmount(r.balance_gns),usd(val(r.staked_gns)),esc(withdrawalText(r)),esc(status(r)),detailsButton([[r.name,addressLink(r.chain,r.address,r.address)],['Unreconciled GNS',esc(fmt(num(r.balance_gns)!==null&&num(r.staked_gns)!==null?Number(r.balance_gns)-Number(r.staked_gns):null,4))],['Registry',link(r.source,'Source')],['Withdrawal rules',link(r.withdrawal_policy?.source||stakingDoc,'Technical docs')],['Staking FAQ',link(r.withdrawal_policy?.faq_source||'https://docs.gains.trade/liquidity-farming-pools/gns-staking','FAQ')]])]))+
     '')+visible('vault',ggnsPanel)+visible('staking',panel('Legacy staking','Older staking contracts. Their token balances do not establish active rewards or current individual staking balances.',kpis(kpi('GNS held in legacy contracts',fmt(amountFor('legacy_staking','balance_gns'),4)))+table(['Chain / contract','GNS held','USD value','When can I unstake?','Status','Details'],rowsFor('legacy_staking'),r=>{let cells=baseRow(r);cells.splice(3,0,esc(withdrawalText(r)));return cells}))+traderPanel+products)+
     visible('cex',depthPanel+panel('Centralized exchanges','Publicly attributed addresses are a lower-bound observation, not proof of reserves or total customer balances.',groupTable('cex')+`<details class="holdings-detail"><summary>Wallet breakdown</summary>${table(['Chain / wallet label','GNS balance','USD mark','Status','Details'],rowsFor('cex'),baseRow)}</details>`)+exchangeFlowsPanel(d,selectedChain))+

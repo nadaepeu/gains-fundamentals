@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),a='0x'+'1'.repeat(40),b='0x'+'2'.repeat(40),m='0x'+'3'.repeat(40),q='0x'+'4'.repeat(40);
+ctx.fixture={chains:[{chain:'base',token:a,configured_treasury:b,block:42}],wallet_tokens:[{chain:'base',wallet:b,token:a,amount:'100'}],dex_positions:[{chain:'base',manager:m,id:'1',owner:b,block:42,tokens:[{token:a,principal:'40',collectible:'10'},{token:q,principal:'1'}],price_range:{range_status:'in_range'}}],summary:{nfts:1}};
+assert.equal(run('treasuryGnsLiquidity(fixture).total'),150);assert.equal(run('treasuryGnsLiquidity(fixture).share'),40/150*100);
+assert.equal(run('treasuryGnsLiquidity(fixture).inRange'),40);
+assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[{...fixture.dex_positions[0],owner:fixture.chains[0].token}]}).total'),null);
+assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[{...fixture.dex_positions[0],block:41}]}).principal'),null);
+assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[...fixture.dex_positions,...fixture.dex_positions]}).share'),null);
+assert.equal(run('treasuryGnsLiquidity({...fixture,wallet_tokens:[]}).share'),null);
+assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[],summary:{nfts:0}}).principal'),0);
+assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[]}).principal'),null);
+assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[{...fixture.dex_positions[0],tokens:[{...fixture.dex_positions[0].tokens[0],collectible:null},fixture.dex_positions[0].tokens[1]]}]}).total'),null);
+assert.match(run('data=fixture;treasuryGnsLiquidityPanel()'),/GNS deployed in LPs/);
+console.log('Treasury GNS: ownership, block, duplicates, coverage, zero and ratio checks passed.');
