@@ -8,7 +8,7 @@ const event=(from,to,idx,more={})=>({kind:'transfer',chain:'base',from,to,token,
 ctx.report={daily:[],intervals:[],events:[event(vault,other,1,{wallet:vault,role:'protocol_contract',source_label:'Vault: gGNS'}),event(vault,safe,2,{wallet:safe,role:'treasury'}),event(vault,safe,2,{wallet:vault,role:'protocol_contract'}),event(safe,other,3,{wallet:safe,role:'treasury'}),event(diamond,addr(0),4),event(other,safe,5),event(safe,safe,6),event(safe,other,7),event(safe,other,7,{raw:'999'}),event(safe,other,8,{day:'2026-01-01'}),event(safe,other,9,{kind:'claim'})]};
 run('data=fixture;selectedChain="all"');
 assert.equal(run('protocolFlowRows(report).length'),5);
-assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Outflow").length'),2);
+assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Outflow").length'),1);
 assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Within tracked addresses").length'),1);
 assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Mint / burn / sink").length'),1);
 assert.equal(run('protocolFlowRows(report,"polygon").length'),0);
@@ -17,7 +17,7 @@ assert.match(run('dailyGovernance=report;dailyMovementPanel("treasury")'),/Exter
 assert.doesNotMatch(run('dailyMovementPanel("staking")'),/External collateral flows/);
 assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Inflow").length'),1);
 assert.equal(run('String(protocolFlowSummary(report,protocolFlowRows(report)).groups[0].inRaw)'), '1000000');
-assert.equal(run('String(protocolFlowSummary(report,protocolFlowRows(report)).groups[0].outRaw)'), '2000000');
+assert.equal(run('String(protocolFlowSummary(report,protocolFlowRows(report)).groups[0].outRaw)'), '1000000');
 console.log('Protocol outflows: mirrored log deduplication, conflicts, self transfers, burns, scope, UTC and route integration passed.');
 // Drill-down must use exactly the same chain/contract/period rows as the summary.
 ctx.report.daily=[{day,chain:'base',token,price_usd:2}];
@@ -27,10 +27,10 @@ ctx.report.events.push(event(other,safe,10,{token:token2}),event(other,safe,11,{
 ctx.report.events.push(...Array.from({length:205},(_,i)=>event(other,safe,100+i,{raw:'123456789012345678901',decimals:18}))); // exact native precision
 run('data=fixture;selectedChain="base";dailyMovementGroup="day";protocolFlowPanel(report,protocolFlowRows(report))');
 ctx.key=JSON.stringify(['base',token,null]);ctx.periodKey=JSON.stringify(['base',token,day]);
-assert.equal(run('protocolFlowDrills.get(key).rows.length'),209);
+assert.equal(run('protocolFlowDrills.get(key).rows.length'),208);
 assert.equal(run('protocolFlowDrillRows(protocolFlowDrills.get(key),"Inflow",3).rows.length'),7);
-assert.equal(run('protocolFlowDrillRows(protocolFlowDrills.get(key),"Outflow",1).matching.length'),2);
-assert.equal(run('protocolFlowDrills.get(periodKey).rows.length'),208);
+assert.equal(run('protocolFlowDrillRows(protocolFlowDrills.get(key),"Outflow",1).matching.length'),1);
+assert.equal(run('protocolFlowDrills.get(periodKey).rows.length'),207);
 assert.equal(run('protocolFlowDrills.get(key).rows.every(r=>r.chain==="base"&&r.token===JSON.parse(key)[1])'),true);
 assert.equal(run('protocolFlowDrills.get(key).rows.reduce((n,r)=>n+(r.scope==="Inflow"?BigInt(r.raw):0n),0n)===protocolFlowDrills.get(key).group.inRaw'),true);
 assert.match(run('protocolFlowDrillTable(protocolFlowDrills.get(key),protocolFlowDrillRows(protocolFlowDrills.get(key)).rows)'),/123\.456789012345678901 GNS/);
@@ -39,7 +39,7 @@ run('dailyGovernance=report;dailyMovementDay='+JSON.stringify(secondDay)+';daily
 assert.equal(run('protocolFlowDrills.get(key).rows.length'),1);
 assert.equal(run('protocolFlowDrills.get(key).activePeriod'),secondDay);
 run('dailyMovementFrom='+JSON.stringify(day)+';dailyMovementTo='+JSON.stringify(day)+';dailyMovementPanel("treasury")');
-assert.equal(run('protocolFlowDrills.get(key).rows.length'),208);
+assert.equal(run('protocolFlowDrills.get(key).rows.length'),207);
 assert.equal(run('protocolFlowDrills.get(key).activePeriod'),'all'); // stale active period falls back to all
 console.log('Asset drill-down: exact identity, 200+ logs, pagination, direction, precision, explorer links and active date range passed.');
 // Important selects material transactions by gross matching USD (including multi-log transactions),
@@ -77,7 +77,7 @@ assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="Verified wallet
 assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="Within tracked addresses").length'),1);
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===5).scope'),'Outflow');
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===7).scope'),'Outflow'); // shared manager not assumed owned
-assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===8).scope'),'Outflow'); // trader custody remains separate from wallet ownership
+assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===8).scope'),'Contract counterparty transfer'); // not treasury cash flow
 assert.equal(run('protocolFlowRows(report2).filter(r=>r.transaction==="'+mismatchTx+'"&&["Inflow","Outflow"].includes(r.scope)).length'),3);
 assert.equal(run('protocolFlowRows(report2).some(r=>r.log_index===14)'),false); // pool itself isn't a tracked wallet
 assert.equal(run('walletLedgerSelection(protocolFlowRows(report2)).supported.length'),12);
@@ -95,3 +95,12 @@ ctx.report2.wallet_exchange_candidates.push({chain:'arbitrum',wallet:safe,transa
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===100).scope'),'LP pool interaction');
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===7).scope'),'Outflow');
 console.log('Shared manager exclusion requires matching liquidity receipt evidence.');
+
+// Both directions involving a Diamond or vault are audit evidence, not wallet capital flows.
+ctx.report2.events.push(arb(diamond,other,101),arb(other,diamond,102),arb(other,vault,103),arb(diamond,safe,104),arb(safe,diamond,105));
+assert.equal(run('protocolFlowRows(report2).filter(r=>[101,102,103].includes(r.log_index)&&r.scope==="Contract counterparty transfer").length'),3);
+assert.equal(run('protocolFlowRows(report2).filter(r=>[104,105].includes(r.log_index)&&r.scope==="Within tracked addresses").length'),2);
+assert.equal(run('protocolFlowSummary(report2,protocolFlowRows(report2)).verified.some(r=>[8,101,102,103,104,105].includes(r.log_index))'),false);
+assert.equal(run('walletLedgerSelection(protocolFlowRows(report2),"Contract counterparty transfer").filtered.length'),4);
+assert.doesNotMatch(run('protocolFlowPanel(report2,protocolFlowRows(report2))'),/External flows by custody type|Vault \/ Diamond \/ other tracked contract/);
+console.log('Treasury wallet perimeter excludes both directions of Diamond/vault counterparty activity; audit ledger preserves evidence.');
