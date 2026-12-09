@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.10';
+const DASHBOARD_VERSION='4.11';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -200,6 +200,19 @@ function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDa
     const change=points.length===2?points[1].v-points[0].v:null;
     const changeNote=change!==null&&points[0].v!==0?` · ${change>=0?'+':''}${(change/Math.abs(points[0].v)*100).toFixed(3)}% between observations`:'';
     return panel(title,(eventDays?'Cumulative retained receipts on observed event dates; gaps are not evidence of zero redemptions.':hourly?'Latest recorded observation per UTC hour; line breaks indicate missing hours.':'Latest recorded observation per UTC date; line breaks indicate missing days.')+scaleNote,`<div class="chart-summary"><b>${esc(format(latest))}</b><span>${points.length} ${eventDays?'receipt date':interval+' observation'}${points.length===1?'':'s'}${esc(changeNote)}${gaps?' · '+gaps+' missing '+(hourly?'hour':'day')+(gaps===1?'':'s'):''}${sparse?' · Auto-scaled axis':''}${scale?' · '+(scale==='log'?'Logarithmic':'Linear'):''}${omitted?' · '+omitted+' not plotted':''}</span></div><svg class="trend${sparse?' sparse-trend':''}" viewBox="0 0 400 190" role="img" aria-label="${esc(title+' '+interval+' observations'+scaleNote)}"><g class="chart-grid"><path d="M12 32H388M12 87H388M12 142H388"/></g>${ref}<g class="chart-line">${lines}</g><g class="chart-point">${points.map(p=>`<circle cx="${x(p)}" cy="${y(p)}" r="3" ${pointAttrs(p.d,format===compact?usd(p.v):format(p.v),'',hourly)}></circle>`).join('')}</g><g class="chart-text"><text x="12" y="19">${esc(compactChartAxis(hi,format))}</text><text x="12" y="157">${esc(compactChartAxis(lo,format))}</text><text x="12" y="180">${esc(timeLabel(t0))}</text>${t1!==t0?`<text x="388" y="180" text-anchor="end">${esc(timeLabel(t1))}</text>`:''}</g></svg>`).replace('class="panel"','class="panel chart-card"');
+}
+// Signed daily flows: retain the entire calendar, including leading and trailing gaps.
+function signedDailyFlowChart(title,rows){
+    const valid=rows.filter(r=>Number.isFinite(r.value)), max=Math.max(1,...valid.map(r=>Math.abs(r.value))), left=72,right=684,step=(right-left)/Math.max(1,rows.length),zero=104,scale=76/max;
+    const x=i=>Math.round((left+step*(i+.5))*100)/100, signedUsd=v=>(v>0?'+':'')+compact(v);
+    const marks=rows.map((r,i)=>{const xx=x(i),w=Math.round(Math.min(24,step*.68)*100)/100,attrs=pointAttrs(Date.parse(r.day),r.value===null?'Unavailable':usd(r.value));
+        if(r.value===null)return `<path class="pnl-gap" d="M${xx-3} ${zero-3}l6 6m-6 0l6 -6" ${attrs}/>`;
+        if(r.value===0)return `<circle class="pnl-zero" cx="${xx}" cy="${zero}" r="3" ${attrs}/>`;
+        return `<rect class="pnl-flow ${r.value>0?'positive':'negative'}" x="${(xx-w/2).toFixed(2)}" y="${Math.min(zero,zero-r.value*scale).toFixed(2)}" width="${w}" height="${(Math.abs(r.value)*scale).toFixed(2)}" ${attrs}/>`;
+    }).join('');
+    const ticks=rows.map((r,i)=>i===0||i===rows.length-1||(i%7===0&&i<rows.length-3)?`<text x="${x(i)}" y="200" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}">${esc(r.day.slice(5))}</text>`:'').join('');
+    return panel(title,'Signed vault counter movement in USD, not verified net trader profit. Missing dates are marked ×; zero observations are dots.',
+        `<div class="chart-summary"><b>${valid.length?esc(signedUsd(valid.at(-1).value)):'—'}</b><span>${valid.length} / ${rows.length} complete daily observations${valid.length?' · latest observed '+esc(valid.at(-1).day):' · no fully priced days'}</span></div><svg class="trend pnl-daily-trend" viewBox="0 0 700 212" role="img" aria-label="${esc(title+'; signed daily observations and missing days')}"><g class="chart-grid"><path d="M72 28H684M72 180H684"/></g><line class="pnl-zero-line" x1="72" x2="684" y1="104" y2="104"/><g class="chart-text"><text x="66" y="31" text-anchor="end">${valid.length?esc(signedUsd(max)):'—'}</text><text x="66" y="108" text-anchor="end">$0</text><text x="66" y="183" text-anchor="end">${valid.length?esc(signedUsd(-max)):'—'}</text>${ticks}</g>${marks}</svg><p class="sub">Positive / negative counter changes · dot = observed zero · × = unavailable. Dates in UTC.</p>`).replace('class="panel"','class="panel chart-card pnl-daily-card"');
 }
 const holdingsCompositionKeys=['staking','legacy_staking','vault','cex','dex'];
 function holdingsCompositionSeries(history,key){
@@ -973,7 +986,7 @@ function traderRealizedPnlHistorySeries(days=30){
         const date=boundary-i*86400000,r=dates.get(date),day=new Date(date).toISOString().slice(0,10);
         const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(r.priced_vaults)&&r.priced_vaults<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
         const full=valid&&r.priced_vaults===r.expected_vaults&&riskNumber(r.configured_scope_counter_change_end_mark_usd)!==null&&riskNumber(r.configured_scope_counter_change_end_mark_usd)===riskNumber(r.observed_counter_change_end_mark_usd);
-        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null});
+        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null, observed:valid?r.observed_vaults:null, priced:valid?r.priced_vaults:null, statusCounts:valid?r.status_counts:null});
     }
     return {rows,fullDays:rows.filter(r=>r.value!==null).length};
 }
@@ -983,16 +996,25 @@ function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     const latest=[...history.rows].reverse().find(r=>r.value!==null);
     const latestLabel=latest?latest.day+' UTC · '+(latest.value>0?'+':'')+compact(latest.value):'Awaiting complete daily pricing';
     return panel('Recent trader realized P&L history','Last 30 completed UTC days · signed vault-counter settlement proxy, not verified net trader profit.',
-        kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest completed day',latestLabel,latest?'Configured vault scope · end-of-day marks':'Missing or partial days remain gaps'))+
-        chartGroup(chart('Daily trader realized P&L proxy · configured vault scope',history.rows,'value'))+
+        kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest fully priced day',latestLabel,latest?'Configured vault scope · end-observation marks':'Missing or partial days remain gaps'))+
+        signedDailyFlowChart('Daily trader realized P&L proxy · configured vault scope',history.rows)+
         '<p class="sub">This uses changes in the signed vault totalClosedPnl counter with end-of-day collateral marks. Missing or partial days remain gaps rather than zeros. <a href="#trading/history">Full history and coverage →</a></p>');
+}
+function traderDailyStatusLabel(r){
+    if(r.expected===null)return 'No valid daily row';
+    if(r.value!==null)return 'All configured vaults priced';
+    const labels={missing_current:'Missing current',missing_calendar_endpoint:'Missing end observation',missing_matching_baseline:'Missing baseline',conflicting_endpoint:'Conflicting endpoint',conflicting_baseline:'Conflicting baseline',identity_changed:'Identity changed',counter_delta_unpriced:'Missing USD mark'};
+    const counts=r.statusCounts;
+    if(!counts||typeof counts!=='object'||Array.isArray(counts)||Object.values(counts).some(n=>!Number.isSafeInteger(n)||n<0)||Object.values(counts).reduce((a,b)=>a+b,0)!==r.expected)return 'Detailed reasons unavailable';
+    return Object.entries(counts).filter(([k,n])=>n>0&&k!=='counter_delta_priced').map(([k,n])=>(labels[k]||'Other evidence gap')+' · '+n).join('; ')||'Detailed reasons unavailable';
 }
 function dailyTraderCounterPanel(){
     const history=traderRealizedPnlHistorySeries(30);
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
     return panel('Daily vault PnL counter history','Last 30 completed UTC days · end-observation USD marks · not verified net trader profit.',
         kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30','Not an independent settlement census'))+
-        chartGroup(chart('Daily counter change · configured vault scope',history.rows,'value'),chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+        signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',table(['UTC day','Vaults observed','Vaults priced','Full-scope counter change','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),esc(traderDailyStatusLabel(r))]))+
         '<p class="sub">Target UTC boundaries use observations within 15 minutes. Missing or partial days are not plotted as full totals. Vault scope is the current configured set; counter changes are not fee-adjusted trader profit.</p>');
 }
 function dailyOpenPnlPanel(){

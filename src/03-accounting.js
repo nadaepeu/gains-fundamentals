@@ -752,7 +752,7 @@ function traderRealizedPnlHistorySeries(days=30){
         const date=boundary-i*86400000,r=dates.get(date),day=new Date(date).toISOString().slice(0,10);
         const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(r.priced_vaults)&&r.priced_vaults<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
         const full=valid&&r.priced_vaults===r.expected_vaults&&riskNumber(r.configured_scope_counter_change_end_mark_usd)!==null&&riskNumber(r.configured_scope_counter_change_end_mark_usd)===riskNumber(r.observed_counter_change_end_mark_usd);
-        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null});
+        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null, observed:valid?r.observed_vaults:null, priced:valid?r.priced_vaults:null, statusCounts:valid?r.status_counts:null});
     }
     return {rows,fullDays:rows.filter(r=>r.value!==null).length};
 }
@@ -762,16 +762,25 @@ function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     const latest=[...history.rows].reverse().find(r=>r.value!==null);
     const latestLabel=latest?latest.day+' UTC · '+(latest.value>0?'+':'')+compact(latest.value):'Awaiting complete daily pricing';
     return panel('Recent trader realized P&L history','Last 30 completed UTC days · signed vault-counter settlement proxy, not verified net trader profit.',
-        kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest completed day',latestLabel,latest?'Configured vault scope · end-of-day marks':'Missing or partial days remain gaps'))+
-        chartGroup(chart('Daily trader realized P&L proxy · configured vault scope',history.rows,'value'))+
+        kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest fully priced day',latestLabel,latest?'Configured vault scope · end-observation marks':'Missing or partial days remain gaps'))+
+        signedDailyFlowChart('Daily trader realized P&L proxy · configured vault scope',history.rows)+
         '<p class="sub">This uses changes in the signed vault totalClosedPnl counter with end-of-day collateral marks. Missing or partial days remain gaps rather than zeros. <a href="#trading/history">Full history and coverage →</a></p>');
+}
+function traderDailyStatusLabel(r){
+    if(r.expected===null)return 'No valid daily row';
+    if(r.value!==null)return 'All configured vaults priced';
+    const labels={missing_current:'Missing current',missing_calendar_endpoint:'Missing end observation',missing_matching_baseline:'Missing baseline',conflicting_endpoint:'Conflicting endpoint',conflicting_baseline:'Conflicting baseline',identity_changed:'Identity changed',counter_delta_unpriced:'Missing USD mark'};
+    const counts=r.statusCounts;
+    if(!counts||typeof counts!=='object'||Array.isArray(counts)||Object.values(counts).some(n=>!Number.isSafeInteger(n)||n<0)||Object.values(counts).reduce((a,b)=>a+b,0)!==r.expected)return 'Detailed reasons unavailable';
+    return Object.entries(counts).filter(([k,n])=>n>0&&k!=='counter_delta_priced').map(([k,n])=>(labels[k]||'Other evidence gap')+' · '+n).join('; ')||'Detailed reasons unavailable';
 }
 function dailyTraderCounterPanel(){
     const history=traderRealizedPnlHistorySeries(30);
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
     return panel('Daily vault PnL counter history','Last 30 completed UTC days · end-observation USD marks · not verified net trader profit.',
         kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30','Not an independent settlement census'))+
-        chartGroup(chart('Daily counter change · configured vault scope',history.rows,'value'),chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+        signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',table(['UTC day','Vaults observed','Vaults priced','Full-scope counter change','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),esc(traderDailyStatusLabel(r))]))+
         '<p class="sub">Target UTC boundaries use observations within 15 minutes. Missing or partial days are not plotted as full totals. Vault scope is the current configured set; counter changes are not fee-adjusted trader profit.</p>');
 }
 function dailyOpenPnlPanel(){

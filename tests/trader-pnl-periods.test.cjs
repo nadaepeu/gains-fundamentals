@@ -51,3 +51,12 @@ assert.match(run('dailyOpenPnlPanel()'),/1 \/ 30/);
 console.log('Open PnL history: signed values, valid zero, partial network and position coverage, duplicate dates passed.');
 
 assert.match(run('data=fixture;traderRealizedPnlHistoryPreviewPanel()'),/Recent trader realized P&amp;L history/);assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/1 \/ 30/);assert.match(run("traderRealizedPnlHistoryPreviewPanel('trading')"),/Chain selection does not apply/);assert.match(src,/traderRealizedPnlHistoryPreviewPanel\('trading'\)/);assert.match(src,/overviewTradingSummary\(\)\+traderRealizedPnlHistoryPreviewPanel\('overview'\)/);
+
+assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/Latest fully priced day/);
+assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/pnl-zero-line/);
+assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/pnl-gap/);
+assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/pnl-zero/);
+assert.match(run('dailyTraderCounterPanel()'),/Daily settlement coverage/);
+assert.match(run(`signedDailyFlowChart('Test',[{day:'2026-12-01',value:-25},{day:'2026-12-02',value:15},{day:'2026-12-03',value:null}])`),/pnl-flow negative.*pnl-flow positive.*pnl-gap/);
+assert.equal(run(`traderDailyStatusLabel({expected:2,value:null,statusCounts:{missing_matching_baseline:1,counter_delta_priced:1}})`),'Missing baseline · 1');
+assert.equal(run(`traderDailyStatusLabel({expected:2,value:null,statusCounts:{missing_matching_baseline:3}})`),'Detailed reasons unavailable');

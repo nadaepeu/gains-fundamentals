@@ -252,3 +252,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.08: use reconciled returned-position nominal exposure coverage independent of the optional inventory row cap; preserve legacy fallback and reject invalid new summaries. Net PnL and independent census remain pending.
 
 - [x] v4.09: Split Trading Activity into Overview, Open P&L, Settlements, Positions, Volume & fees, History and Data coverage. Retain global versus selected-network scope labels and shareable tab links. Net P&L remains unverified.
+
+- [x] v4.10: expose daily vault settlement proxy in Overview and Trading Activity.
+- [x] v4.11: use signed zero-based daily bars, explicit missing-day markers, latest fully priced date, and detailed daily coverage; live settlement history and verified net trader P&L remain open.
