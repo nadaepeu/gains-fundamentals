@@ -43,3 +43,8 @@ console.log('Target depth integrals, coverage exclusions, deduplication and clea
 
 ctx.chartRows=[{side:'buy',target:.2,usd:100,g:20,modeled:1,total:2},{side:'buy',target:.3,usd:null,g:null,modeled:0,total:2},{side:'sell',target:.1,usd:50,g:10,modeled:1,total:2}];
 const depthChart=run('dexTargetDepthChart(chartRows,"buy","usd")');assert.match(depthChart,/Buy GNS/);assert.match(depthChart,/100/);assert.match(depthChart,/1\/2 pools/);assert.equal((depthChart.match(/<rect /g)||[]).length,1);assert.match(depthChart,/—/);assert.doesNotMatch(depthChart,/NaN|Infinity|Sell GNS/);assert.match(run('dexTargetDepthChart([],"sell","g")'),/No modeled observations/);
+
+// SVG text and tooltip attributes must never receive HTML quantity wrappers.
+ctx.largeDepth=[{side:'buy',target:.2,usd:123456,g:234567,modeled:1,total:1},{side:'sell',target:.1,usd:345678,g:456789,modeled:1,total:1}];
+for(const side of ['buy','sell'])for(const key of ['usd','g']){const html=run(`dexTargetDepthChart(largeDepth,"${side}","${key}")`);assert.doesNotMatch(html,/&lt;\/?span|<\/?span|vault-amount|&quot;vault-amount/);assert.match(html,/<text x="92" y="39" text-anchor="end">\$?\d+(?:\.\d+)?K<\/text>/);assert.match(html,/data-point="[^"<>]*K · 1\/1 pools"/);}
+console.log('Plain SVG depth labels and tooltips passed for all four charts.');

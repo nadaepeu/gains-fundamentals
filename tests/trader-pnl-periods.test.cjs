@@ -38,3 +38,14 @@ ctx.fixture.aggregates.trader_pnl_periods.daily_history={schema:1,rows:[
 let daily=run('data=fixture;dailyTraderCounterPanel()');assert.match(daily,/2 \/ 30/);assert.match(daily,/125/);assert.doesNotMatch(daily,/987654|987\.65K|99999|100K/);assert.match(daily,/not verified net trader profit/);
 ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows.push(ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows[0]);
 assert.match(run('dailyTraderCounterPanel()'),/1 \/ 30/);
+
+assert.match(run('data=fixture;dailyOpenPnlPanel()'),/Historical open P&L unavailable/);
+ctx.fixture.aggregates.trader_pnl_periods.open_history={schema:1,rows:[
+ {day:'2026-12-08',observed_at:'2026-12-08T22:00:00Z',expected_chains:4,observed_chains:4,returned_positions:12,priced_positions:12,gross_priced_subset_usd:'-125',gross_all_returned_usd:'-125'},
+ {day:'2026-12-07',observed_at:'2026-12-07T22:00:00Z',expected_chains:4,observed_chains:3,returned_positions:12,priced_positions:12,gross_priced_subset_usd:'987654',gross_all_returned_usd:'987654'},
+ {day:'2026-12-06',observed_at:'2026-12-06T22:00:00Z',expected_chains:4,observed_chains:4,returned_positions:0,priced_positions:0,gross_priced_subset_usd:'0',gross_all_returned_usd:'0'},
+ {day:'2026-12-05',observed_at:'2026-12-05T22:00:00Z',expected_chains:4,observed_chains:4,returned_positions:10,priced_positions:9,gross_priced_subset_usd:'99999',gross_all_returned_usd:'99999'}]};
+let openHistory=run('dailyOpenPnlPanel()');assert.match(openHistory,/2 \/ 30/);assert.match(openHistory,/125/);assert.doesNotMatch(openHistory,/987654|987\.65K|99999|100K/);assert.match(openHistory,/must not be summed across dates/);
+ctx.fixture.aggregates.trader_pnl_periods.open_history.rows.push(ctx.fixture.aggregates.trader_pnl_periods.open_history.rows[0]);
+assert.match(run('dailyOpenPnlPanel()'),/1 \/ 30/);
+console.log('Open PnL history: signed values, valid zero, partial network and position coverage, duplicate dates passed.');

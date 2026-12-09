@@ -3,6 +3,10 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] Reorganize Vault Health into current health, native staked capital graphs, performance, rewards, LP locks, mint/burn, governance removals, coverage history and accounting. Historical coverage uses linear axes only.
+- [ ] Verify native capital history coverage in production for every vault; recover older pinned observations where available.
+- [x] Fix DEX target depth SVG labels and tooltips: use plain-text compact amounts, not HTML table cell wrappers.
+- [x] Remove repeated Treasury GNS component KPIs and redundant operating wallet subtotal; keep the primary total, allocation bars, coverage and exact breakdowns, and distinguish broader gross assets.
 - [x] Show current pending governance fees in USD with a chain-consistent total or explicitly partial priced subtotal; never sum different native units.
 - [x] Rename Treasury & liquidity to Treasury & POL; show the identified wallet and LP GNS total first as Total, including the operating wallet, without changing its accounting scope.
 - [ ] Track ordinary gGNS and vault LP withdrawal requests, remaining shares and underlying collateral, eligibility and expiry epochs, actual and estimated availability UTC, cancellations, redemptions and historical net queues. Add deduplicated alerts for approaching eligibility and expiry; separate governance OC removal.
@@ -13,6 +17,8 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Surface stale sources and incomplete coverage consistently; never display missing financial values as zero.
 
 ## P1 — dashboard features
+- [x] Move hourly custody history out of the primary Staking & markets tabs; preserve hourly collection, detail links and existing bookmarks. Daily combined holdings history stays in Overview.
+- [ ] Align adaptive chart resolution across staking histories (day hourly when comparable inputs exist; week/month daily; longer periods adaptive); do not duplicate daily charts.
 - [ ] Add trading contests to News & Releases: official source, eligibility, prize terms, start/end UTC, status, leaderboard links and history.
 - [ ] Add visible contest alerts for announcements, approaching starts/ends and changes; deduplicate by contest and event, distinguish stale source data.
 - [ ] Display vault OC withdrawal/injection and governance operation history with status and transaction links.
@@ -237,3 +243,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v3.98: Separate Vault Health Locks and Mint & burn tabs, in that order; preserve old controls bookmarks.
 - [x] v3.99: Show separate gGNS native LP redemption claim and physical backing histories; respect the selected period, matching vault and collateral identity, and missing values.
 - [ ] Verify archive recovery of missing native claim marks in production; original deposited principal remains a separate backlog item.
+
+- [x] v4.05: historical gross open trader P&L and four-network position pricing coverage charts; incomplete daily financial observations remain gaps. Not cumulative profit or a verified position census.
+- [ ] P0: net realized and unrealized trader P&L with verified funding, borrowing and settlement adjustments.

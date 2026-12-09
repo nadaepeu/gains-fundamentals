@@ -25,12 +25,11 @@ function operatingWalletPanel(){
     const tokens=rows.flatMap(r=>arr(r.tokens).map(t=>({...t,chain:r.chain,address:r.address,block:r.block})));
     const valued=tokens.filter(t=>num(t.usd)!==null), subtotal=valued.length?valued.reduce((n,t)=>n+Number(t.usd),0):null;
     return panel('Treasury accounts','DAO treasury and confirmed operating wallet.',
-      kpis(kpi('DAO treasury · ERC-20',usd(s().wallet_erc20_usd),'Configured wallets across chains'),kpi('Operating wallet · known ERC-20',usd(subtotal),valued.length+'/'+tokens.length+' token reads valued'),tokenKpi('Operating wallet GNS',operatingGnsEvidence().units,'Pinned, distinct wallet observations'))+
+      kpis(kpi('DAO treasury · ERC-20',usd(s().wallet_erc20_usd),'Configured wallets across chains'),kpi('Operating wallet · known ERC-20',usd(subtotal),valued.length+'/'+tokens.length+' token reads valued'))+
       '<p class="sub">Operating wallet: '+addressLink('arbitrum',address,address)+' · Arbitrum role confirmed; other networks unverified. DAO treasury (Arbitrum): '+(treasuryAddress('arbitrum')?addressLink('arbitrum',treasuryAddress('arbitrum'),treasuryAddress('arbitrum')):'—')+'</p>'+
       bars(filtered(tokens).map(t=>[chain(t.chain)+' · '+displayTokenSymbol(t.symbol||'Token')+' · '+(num(t.amount)===null?'—':compactAmountLabel(Number(t.amount)))+' units',t.usd]),usd)+
       '<p class="sub">Portfolio: '+link('https://debank.com/profile/'+address,'Operating wallet')+' · '+link('https://debank.com/profile/0xc07eed650ab255190ca9766162cfb47cfdf72f3a','DAO treasury')+'</p>'+
       '<details class="holdings-detail"><summary>Wallet addresses by network</summary>'+table(['Account','Network','Wallet address','Ownership'],directory,r=>[esc(r.role),esc(chain(r.chain)),r.address?addressLink(r.chain,r.address,r.address):'—',esc(r.status)])+'</details>'+
-      '<div class="account-summary"><strong>'+usd(subtotal)+'</strong><span>Priced ERC-20 subtotal · '+valued.length+'/'+tokens.length+' token reads valued</span></div>'+
       (!rows.some(r=>r.collected)?'<p class="sub">Requires a new Monitor snapshot. No balances assumed.</p>':table(['Network','Token','Units','USD','Block'],filtered(tokens),r=>[esc(chain(r.chain)),addressLink(r.chain,r.token,r.symbol||r.token),vaultAmount(r.amount),usd(r.usd),fmt(r.block,0)]))+
       table(['Network','Native units (unpriced)','Collection'],filtered(rows),r=>[esc(chain(r.chain)),vaultAmount(r.native_balance),esc(r.collected?'Observed':'Not collected')])+
       '<p class="sub">Known token balances. Excludes unpriced native assets and unidentified DeFi positions. Operating wallet role confirmed on Arbitrum; other network roles are not independently verified.</p>');
@@ -563,12 +562,12 @@ function dexTargetDepthSummary(profiles,target,side){
 // Discrete target observations; no interpolation across changing pool coverage.
 function dexTargetDepthChart(results,side,key){
     const rows=results.filter(r=>r.side===side),valid=r=>Number.isFinite(r[key])&&r[key]>=0;
-    const values=rows.filter(valid),unit=key==='usd'?'Quote USD':'GNS units',format=key==='usd'?vaultDollar:vaultAmount;
+    const values=rows.filter(valid),unit=key==='usd'?'Quote USD':'GNS units',format=key==='usd'?compact:compactAmountLabel;
     const title=(side==='buy'?'Buy GNS':'Sell GNS')+' · '+unit;
     if(!values.length)return `<div class="depth-target-chart"><h4>${title}</h4><p class="empty">No modeled observations.</p></div>`;
-    const max=Math.max(1,...values.map(r=>r[key])),step=300/Math.max(1,rows.length),base=150;
-    const bars=rows.map((r,i)=>{const x=76+i*step,w=step*.65,label='$'+dexPriceText(r.target),detail=label+' · '+(valid(r)?format(r[key]):'Unavailable')+' · '+r.modeled+'/'+r.total+' pools';return `${valid(r)?`<rect class="depth-target-bar ${side}" x="${x}" y="${base-r[key]/max*115}" width="${w}" height="${r[key]/max*115}" tabindex="0" data-point="${esc(detail)}" aria-label="${esc(detail)}"><title>${esc(detail)}</title></rect>`:`<text class="chart-text" x="${x+w/2}" y="142" text-anchor="middle">—</text>`}<text class="chart-text" x="${x+w/2}" y="165" transform="rotate(40 ${x+w/2} 165)" text-anchor="start">${esc(label)}</text>`;}).join('');
-    return `<div class="depth-target-chart"><h4>${title}</h4><svg viewBox="0 0 400 225" role="img" aria-label="${title} by target price"><g class="chart-grid"><path d="M72 35H385M72 92.5H385M72 150H385"/></g><g class="chart-text"><text x="68" y="39" text-anchor="end">${esc(format(max))}</text><text x="68" y="96" text-anchor="end">${esc(format(max/2))}</text><text x="68" y="154" text-anchor="end">0</text><text x="230" y="218" text-anchor="middle">Target USD / GNS</text></g>${bars}</svg></div>`;
+    const max=Math.max(1,...values.map(r=>r[key])),step=285/Math.max(1,rows.length),base=150;
+    const bars=rows.map((r,i)=>{const x=100+i*step,w=step*.65,label='$'+dexPriceText(r.target),detail=label+' · '+(valid(r)?format(r[key]):'Unavailable')+' · '+r.modeled+'/'+r.total+' pools';return `${valid(r)?`<rect class="depth-target-bar ${side}" x="${x}" y="${base-r[key]/max*115}" width="${w}" height="${r[key]/max*115}" tabindex="0" data-point="${esc(detail)}" aria-label="${esc(detail)}"><title>${esc(detail)}</title></rect>`:`<text class="chart-text" x="${x+w/2}" y="142" text-anchor="middle">—</text>`}<text class="chart-text" x="${x+w/2}" y="165" transform="rotate(40 ${x+w/2} 165)" text-anchor="start">${esc(label)}</text>`;}).join('');
+    return `<div class="depth-target-chart"><h4>${title}</h4><svg viewBox="0 0 400 225" role="img" aria-label="${title} by target price"><g class="chart-grid"><path d="M96 35H385M96 92.5H385M96 150H385"/></g><g class="chart-text"><text x="92" y="39" text-anchor="end">${esc(format(max))}</text><text x="92" y="96" text-anchor="end">${esc(format(max/2))}</text><text x="92" y="154" text-anchor="end">0</text><text x="230" y="218" text-anchor="middle">Target USD / GNS</text></g>${bars}</svg></div>`;
 }
 function dexTargetDepthPanel(){
     const profiles=dexPoolProfiles(),r=dexInventoryAggregate(profiles,'25'),ref=r.reference;

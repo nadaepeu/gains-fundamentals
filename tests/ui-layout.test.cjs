@@ -69,13 +69,13 @@ assert.match(run(`(()=>{const old=a().valuation_backfill;a().valuation_backfill=
 assert.match(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999},'7d':{status:'comparable_identified_marks',change_usd:0,change_pct:0}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/Reported inventory changed/);
 assert.doesNotMatch(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/999,999,999/);
 assert.match(run('vaultShareHistoryPanel()'),/Historical vault share performance/);
-for(const [view,title] of [['overview','Evolving aggregate coverage'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['locks','LP withdrawal timing'],['mint','Mint &amp; burn controls'],['history','Evolving coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
+for(const [view,title] of [['overview','Staked vault capital history'],['capital','Physical backing history'],['accounting','Evolving aggregate coverage'],['governance','Pending withdrawals &amp; fund removals'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['locks','LP withdrawal timing'],['mint','Mint &amp; burn controls'],['history','Evolving coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
 assert.ok(run('vaults("locks")').indexOf('data-vault-view="locks"')<run('vaults("locks")').indexOf('data-vault-view="mint"'));
 assert.doesNotMatch(run('vaults("locks")'),/<h2>Mint &amp; burn controls<\/h2>/);
 assert.doesNotMatch(run('vaults("mint")'),/<h2>LP withdrawal timing/);
 assert.equal(run('restoreViewHash("#vaults/controls");vaultView'),'locks');
 run('restoreViewHash("#vaults")');
-assert.doesNotMatch(run('vaults("overview")'),/Historical vault share performance/);assert.match(run('vaults("history")'),/id="vaultOCSeries"/);assert.equal(count(run('vaults("history")'),/id="vaultHistoryChoice"/g),1);
+assert.doesNotMatch(run('vaults("overview")'),/Historical vault share performance/);assert.match(run('vaults("accounting")'),/id="vaultOCSeries"/);assert.equal(count(run('vaults("history")'),/id="vaultHistoryChoice"/g),1);
 
 assert.equal(run(`(()=>{const v={chain:'base',contract:'0x'+'1'.repeat(40),asset:'0x'+'2'.repeat(40),share_decimals:18,asset_decimals:6},k='base/'+v.contract+'/'+v.asset,m={assets_per_share:'1.01',share_decimals:18,asset_decimals:6,daily_share_return_pct:'0'};const rows=[{day:'2026-12-01',vaults:{[k]:m}},{day:'2026-12-02',vaults:{[k]:{...m,share_decimals:6}}},{day:'2026-12-03',vaults:{[k]:{...m,assets_per_share:null}}},{day:'2026-12-07',vaults:{[k]:{...m,assets_per_share:'1.02',daily_share_return_pct:null}}},{day:'2026-12-08',vaults:{[k]:m}}];return JSON.stringify(vaultShareSeries(v,'7d',rows,'2026-12-07T12:00:00Z'));})()`),JSON.stringify([{day:'2026-12-01',share:1.01,return_pct:0},{day:'2026-12-07',share:1.02,return_pct:null}]));
 assert.ok(run('allPeriodValuation()').includes('gTrade valuation across all periods'));
@@ -130,15 +130,15 @@ assert.match(treasuryBalanceLayout,/Exact chain balances and fee shares/);
 
 for(const [mode,title] of [['balances','Consolidated balances'],['activity','Daily wallet movements'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
 for(const [mode,title] of [['collection','Collection status'],['history','Historical flow coverage'],['wallets','Known wallets &amp; contracts'],['governance','Controller interface &amp; roles'],['markets','Native volume reconciliation'],['methods','Methodology and qualifications']])assert.ok(run(`sourceView='${mode}';sources()`).includes(title),mode);
-assert.equal(run('collateralScale'),'log');
+assert.equal(run('collateralScale'),'linear');
 assert.equal(run('vaultCoverageMode'),'evolving');
 assert.ok(run('vaultCoverageMode="current";liveVaultPanel()').includes('data-vault-coverage="current" aria-pressed="true"'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
-assert.ok(run('liveVaultPanel()').includes('<h2>Cash coverage history</h2>'));
-assert.ok(run('liveVaultPanel()').includes('Logarithmic axis'));
+assert.ok(run('liveVaultPanel()').includes('<h2>Cash coverage history ·'));
+assert.ok(run('liveVaultPanel()').includes('Linear axis'));
 assert.ok(run('vaultCoverageMode="epoch";liveVaultPanel()').includes('data-vault-coverage="epoch" aria-pressed="true"'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch aggregate coverage</h2>'));
-assert.ok(run('liveVaultPanel()').includes('<h2>Epoch coverage history</h2>'));
+assert.ok(run('liveVaultPanel()').includes('<h2>Epoch coverage history ·'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch collateral surplus / shortfall</h2>'));
 assert.ok(!run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
 assert.ok(run('collateralScale="linear";liveVaultPanel()').includes('Linear axis'));
@@ -174,7 +174,7 @@ ctx.cutPayload='0x1f931c1c'+[96,0,320,1,32,1,1,96,1].map(abiWord).join('')+'be20
 assert.equal(run('decodeDiamondCut(cutPayload).cuts[0].action'),'Replace');
 assert.equal(run('decodeDiamondCut(cutPayload).cuts[0].selectors[0]'),'0xbe2091dc');
 assert.equal(run('decodeDiamondCut(cutPayload.slice(0,-2))'),null);
-assert.match(run('liveVaultPanel("overview")'),/Vault accounting reconciliation/);
+assert.match(run('liveVaultPanel("accounting")'),/Vault accounting reconciliation/);
 assert.match(run('liveVaultPanel("overview")'),/Evolving coverage/);
 // APY uses the published vault identity and selected lookback, independently of live OC.
 assert.match(run('overviewVaultCoverage()'),/<th[^>]*>Historical APY<\/th>/);
@@ -198,7 +198,7 @@ assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
 
 // First vault table follows the toggle; detailed reconciliation keeps all three ratios.
 for(const mode of ['current','epoch','evolving']){
- const html=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`),first=html.slice(0,html.indexOf('Vault accounting reconciliation'));
+ const first=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`);
  const labels={current:'Cash coverage',epoch:'Epoch coverage',evolving:'Evolving coverage'};
  assert.match(first,new RegExp('<th[^>]*>'+labels[mode]+'<\/th>'));
  for(const other of Object.keys(labels).filter(x=>x!==mode))assert.doesNotMatch(first,new RegExp('<th[^>]*>'+labels[other]+'<\/th>'));
@@ -211,7 +211,8 @@ for(const [attr,mode] of [['vault-coverage','evolving']]){
  assert.match(html,/accPnlPerTokenUsed/);assert.match(html,/convertToAssets/);assert.match(html,/accPnlPerToken \/ maxAccPnlPerToken/);
  assert.equal(count(html,/aria-pressed="true"/g),1);
 }
-assert.match(run('vaults("history")'),/Explanation: Evolving coverage/);
+assert.doesNotMatch(run('vaults("history")'),/Logarithmic y-axis/);
+assert.match(run('vaults("accounting")'),/Explanation: Evolving coverage/);
 run('vaultCoverageMode="current"');
 // Aggregate exact raw quantities within a UTC bucket, not across wallets or tokens.
 ctx.movementFixture=[{day:'2026-11-30',chain:'base',role:'treasury',wallet:'0x'+'1'.repeat(40),token:'0x'+'2'.repeat(40),decimals:6,in_raw:'1000001',out_raw:'0',claim_raw:'0',internal_in_raw:'0',internal_out_raw:'0',transfers:1,claims:0}];
@@ -326,6 +327,13 @@ const treasuryPol=run("treasuryView='balances';treasury()");
 assert.match(treasuryPol,/Treasury &amp; POL/);
 assert.ok(treasuryPol.indexOf('Protocol-owned GNS · Treasury liquidity')<treasuryPol.indexOf('Estimated total protocol assets'));
 assert.equal(count(treasuryPol,/Protocol-owned GNS · Treasury liquidity/g),1);
+assert.match(treasuryPol,/Additional GNS components in gross assets/);
+assert.doesNotMatch(treasuryPol,/class="label">Operating wallet GNS<|class="account-summary"/);
+assert.equal(count(treasuryPol,/class="label">GNS deployed in LPs · share</g),1);
+assert.match(treasuryPol,/aria-label="LP principal /);
+assert.match(treasuryPol,/Operating wallet: /);
+assert.match(treasuryPol,/Coverage: treasury /);
+assert.match(run('protocolAssetsPanel()'),/GNS component breakdown/);
 assert.doesNotMatch(run("protocolAssetsPanel()"),/excluding operating wallet/i);
 assert.ok(run("protocolAssetsPanel()").includes("Treasury token balances"));
 assert.ok(run("assetHistory()").includes("Treasury token balances"));
@@ -468,6 +476,17 @@ for(const view of ['all','staking','vault','cex','dex','delisting']){
  if(view==='vault'){assert.match(html,/<h2>gGNS staked capital history<\/h2>/);assert.match(html,/<h2>GNS backing gGNS history<\/h2>/);}else assert.doesNotMatch(html,/<h2>gGNS staked capital history<\/h2>/);
  assert.doesNotMatch(html,/id="distributionHistoryChoice"|id="distributionHistoryUnit"|<h2>Holdings changes over time<\/h2>|<h2>Total identified GNS holdings — comparable observations<\/h2>/,view);
 }
+// Hourly history is an optional drill-down, not a primary tab. Old links still resolve.
+run('restoreViewHash("#distribution/all")');
+assert.doesNotMatch(run('distribution()'),/data-distribution-view="hourly"/);
+assert.match(run('distribution()'),/href="#distribution\/hourly">Detailed hourly history/);
+run('restoreViewHash("#distribution/hourly")');
+assert.equal(run('distributionView'),'hourly');
+assert.equal(run('shareViewHash("distribution")'),'#distribution/hourly');
+assert.match(run('distribution()'),/Hourly GNS history/);
+assert.match(run('distribution()'),/href="#distribution\/all">Back to staking/);
+
+run('restoreViewHash("#distribution/all")');
 const holdingsOverview=run('overview()');assert.match(holdingsOverview,/<h2>GNS holdings history<\/h2>/);assert.match(holdingsOverview,/id="distributionHistoryChoice"/);assert.match(holdingsOverview,/Week change %/);assert.doesNotMatch(holdingsOverview,/id="distributionPeriod"/);
 assert.doesNotMatch(run(`distributionView='all';distribution()`),/<h2>Official staking contracts<\/h2>/);assert.match(run(`distributionView='cex';distribution()`),/<h2>Centralized exchanges<\/h2>/);assert.match(run(`distributionView='dex';distribution()`),/<h2>Decentralized exchanges<\/h2>/);assert.match(run(`distributionView='all';distribution()`),/DEX discovery coverage/);
 // Aggregate-first CEX/DEX layout and quote-currency isolation.
@@ -485,7 +504,7 @@ const vaultSummaryFixture=run(`(()=>{const r={price:2,cash:90,lp_claims:100,capi
 assert.equal(vaultSummaryFixture.cash.capital,300);assert.equal(vaultSummaryFixture.cash.surplus,20);assert.equal(vaultSummaryFixture.cash.shortfall,20);assert.equal(vaultSummaryFixture.cash.ratio,100);
 assert.equal(vaultSummaryFixture.epoch.capital,360);assert.equal(vaultSummaryFixture.epoch.surplus,24);assert.equal(vaultSummaryFixture.epoch.shortfall,40);
 assert.equal(vaultSummaryFixture.evolving.surplus,24);assert.equal(vaultSummaryFixture.evolving.shortfall,12);assert.equal(vaultSummaryFixture.evolving.under,1);assert.equal(vaultSummaryFixture.missing.ratio,null);assert.equal(vaultSummaryFixture.missing.surplus,null);assert.equal(vaultSummaryFixture.missing.observed,1);assert.equal(vaultSummaryFixture.empty.capital,null);
-const vaultSummaryHTML=run('vaults("overview")');assert.ok(vaultSummaryHTML.indexOf('Physical collateral')<vaultSummaryHTML.indexOf('Network / vault'));assert.ok(vaultSummaryHTML.indexOf('Evolving aggregate coverage')<vaultSummaryHTML.indexOf('Vault accounting reconciliation'));
+const vaultSummaryHTML=run('vaults("overview")');assert.ok(vaultSummaryHTML.indexOf('Physical collateral')<vaultSummaryHTML.indexOf('Network / vault'));assert.doesNotMatch(vaultSummaryHTML,/<h2>Vault accounting reconciliation<\/h2>/);assert.match(vaultSummaryHTML,/<h2>Staked vault capital history<\/h2>/);assert.doesNotMatch(vaultSummaryHTML,/<h2>Staked vault capital<\/h2>/);const accountingHTML=run('vaults("accounting")');assert.ok(accountingHTML.indexOf('Evolving aggregate coverage')<accountingHTML.indexOf('Vault accounting reconciliation'));
 const holdingsFixture=run(`(()=>{const state=a(),old=state.gns_distribution,at=data.observed_at,choice=distributionHistoryChoice,unit=distributionHistoryUnit,p=distributionPeriod;try{
  data.observed_at='2026-12-08T10:00:00Z';distributionHistoryChoice='identified_holdings';distributionHistoryUnit='gns';distributionPeriod='all';
  const entry=(day,gns,coverage_key='same',price_usd=1)=>({day,observed_at:day+'T09:00:00Z',price_usd,totals:{identified_holdings:{gns,coverage_key}}});
