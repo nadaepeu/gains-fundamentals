@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.21';
+const DASHBOARD_VERSION='3.22';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -13,6 +13,7 @@ const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), 
 let vaultShareChoice='', vaultSharePeriod='30d';
 let collateralScale='log', vaultCoveragePeriod='7d', vaultCoverageMode='evolving';
 let custodyMetric='staking_exchanges', custodyUnit='gns', vaultHistoryChoice='', distributionHistoryChoice='identified_holdings', distributionHistoryUnit='gns', assetHistoryChoice='conditional_assets_usd', supplyPeriod='all', supplySeries='effective', pairStatusFilter='all', pairAssetFilter='all', newsView='news', pairSearch='', showAllPairs=false;
+let activityLookbackDays='90';
 let marketHistoryMetric='fees', gainsHistoryMetric='fees';
 let marketView='summary', marketCohort='all', marketPeer='hyperliquid-perps', marketMetric='revenue', relativeBasis='reported', relativeMetric='revenue', relativePeer='';
 let data=null, local=false, selectedChain='all', period='7d', benchmark='perp-fees', assetFilter='all', venueFilter='peers', valuationPeriod='7d', tierAsset='BTC', executionUnit='usd', executionBasis='open', fundingSide='long', fundingHours='24', executionHistoryPeriod='30', executionHistoryVenue='gains', executionCompareVenue='hyperliquid', tierNotional='1000', tierLeverage='10', newsPeriod='7d', ocHistoryPeriod='all', vaultEventKind='all', rewardPeriod='1d', yieldPeriod='7d', distributionPeriod='30d', distributionView='all', assetsPeriod='30d', operatingPeriod='30d', operatingSeries='all', objectUrl=null;

@@ -292,10 +292,102 @@ function currentNativeVolume(){
     if(rows.length===4)return {volume_usd:sum(...rows.map(r=>r.volume_usd)),trades:sum(...rows.map(r=>r.trades)),covered_chains:4,rows,live:true};
     return {...nativeVolume(),live:false,rows:[]};
 }
-function trading(){return head('Trading activity','gTrade volume, open positions and PnL.')+chooseChain()+protocolActivityPanel()+openPositionCoverage()+openPnlPanel(filtered(data.chains))+nativeGranularVolume()+volumeEvidence();}
-function protocolActivityPanel(){
-    const g=gains(),n=currentNativeVolume();return panel('Protocol activity · fees, revenue and volume','Fees and revenue use completed UTC periods from the published provider. Native volume and trades use rolling Gains API observations. Pending governance fees are not realized revenue.',kpis(kpi('All-chain rolling 24h volume',usd(n.volume_usd),n.covered_chains+'/4 chains · '+(n.live?'Direct Gains API':'Hourly snapshot')),kpi('All-chain rolling 24h trades',fmt(n.trades,0),n.live?'Direct Gains API':'Hourly snapshot'))+table(['Completed UTC period','Fees','Revenue'],[['1 day','1d'],['7 days','7d'],['30 days','30d'],['365 days','365d']],r=>[r[0],usd(g['fees_'+r[1]]),usd(g['revenue_'+r[1]])])+table(['Network','Rolling 24h volume','Trades','Volume source UTC','7d fees','7d revenue'],filtered(data.chains),c=>{const rows=arr(a().native_volume).filter(r=>r.chain===c.chain&&r.window==='24h'),r=n.live?n.rows.find(x=>x.chain===c.chain):rows.length===1?rows[0]:{},t=num(r?.updated_at_raw),age=t===null?Infinity:(n.live?Date.now():Date.parse(data.observed_at))-(t>=1e12?t:t*1000),ok=age>=-300000&&age<=7200000,f=arr(a().fee_flows_by_chain).find(r=>r.chain===c.chain);return [esc(chain(c.chain)),usd(ok?r.volume_usd:null),fmt(ok?r.trades:null,0),ok?esc(dt(new Date(t>=1e12?t:t*1000).toISOString())):'—',usd(f?.fees_7d),usd(f?.revenue_7d)];}));
+// Completed UTC-day histories: keep providers separate and reject conflicting dates.
+const activityFields=['volume','fees','revenue'];
+const activityCore=['arbitrum','base','polygon','megaeth'];
+const activityDayMs=86400000;
+const activityValid=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+const activityCount=v=>Number.isSafeInteger(v)&&v>=0;
+function activityDay(value){
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+    const t=Date.parse(value);return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===value?t:null;
 }
+function activityDayMap(rows,end){
+    const result=new Map(), conflicts=new Set();
+    if(end===null)return result;
+    for(const row of arr(rows)){
+        if(!Array.isArray(row))continue;
+        const [day,value]=row,t=activityDay(day);
+        if(t===null||t>=end||!activityValid(value)||conflicts.has(t))continue;
+        if(result.has(t)&&result.get(t)!==value){result.delete(t);conflicts.add(t);}else result.set(t,value);
+    }
+    return result;
+}
+function activityWindow(map,end,days){
+    const valid=end!==null&&Number.isSafeInteger(days)&&days>0;
+    const start=valid?end-days*activityDayMs:null, rows=[];
+    if(valid)for(const [t,value] of map)if(t>=start&&t<end)rows.push({day:new Date(t).toISOString().slice(0,10),value});
+    rows.sort((a,b)=>a.day.localeCompare(b.day));
+    const observed=rows.length,total=observed?rows.reduce((s,r)=>s+r.value,0):null;
+    return {days,observed,total,complete:valid&&observed===days,average:observed?total/observed:null,rows};
+}
+function activityStatistics(metrics){
+    const ag=metrics.aggregates||{}, h=ag.market_history?.protocols?.['gains-network']||{}, free=ag.free_volume_history||{};
+    // Use the published snapshot's completed-day cutoff, not the browser clock.
+    const end=activityDay(typeof metrics.window_utc?.[1]==='string'?metrics.window_utc[1].slice(0,10):'');
+    const maps={volume:activityDayMap(free.venues?.gains?.days,end),fees:activityDayMap(h.fees?.days,end),revenue:activityDayMap(h.revenue?.days,end)};
+    const windows=days=>Object.fromEntries(activityFields.map(k=>[k,activityWindow(maps[k],end,days)]));
+    const periods=[1,7,30,365].map(days=>{
+        const values=windows(days);
+        for(const k of activityFields){const cur=values[k],prev=activityWindow(maps[k],end===null?null:end-days*activityDayMs,days);cur.growth=cur.complete&&prev.complete&&prev.total>0?(cur.total/prev.total-1)*100:null;}
+        return {days,values};
+    });
+    const first=Object.fromEntries(activityFields.map(k=>[k,maps[k].size?Math.min(...maps[k].keys()):null]));
+    const firsts=Object.values(first).filter(t=>t!==null), allDays=end!==null&&firsts.length?(end-Math.min(...firsts))/activityDayMs:0;
+    const financial=arr(metrics.financials).find(r=>r.protocol==='gains-network')||{}, page=arr(ag.volume_sources?.pages).find(r=>r.provider==='gains'&&r.status==='available');
+    const lifetime={volume:page?.values?.all?.value_usd,fees:financial.fees_all,revenue:financial.revenue_all};
+    for(const k of activityFields)if(!activityValid(lifetime[k]))lifetime[k]=null;
+    return {end,maps,periods,windows,allDays,lifetime};
+}
+function activityMoney(value){return activityValid(value)?`<span title="${esc('$'+String(value))}" data-sort-number="${esc(value)}">${esc(compact(value))}</span>`:'—';}
+function activityCoverageCell(w){return activityMoney(w.total)+(w.complete?'':` <small class="sub">${w.observed?`Observed ${w.observed}/${w.days}d`:'Unavailable'}</small>`);}
+function activityGrowthCell(w){return w.growth===null?'—':colored(signed(w.growth)+'%',w.growth);}
+function activityLookback(s){return activityLookbackDays==='all'?s.allDays:Number(activityLookbackDays);}
+function activityLookbackControl(){return `<div class="filters"><label for="activityLookbackDays">History lookback</label><select id="activityLookbackDays">${[['7','7 days'],['30','30 days'],['90','90 days'],['365','365 days'],['all','All retained days']].map(([v,l])=>`<option value="${v}"${v===activityLookbackDays?' selected':''}>${l}</option>`).join('')}</select></div>`;}
+function activityPositionCounts(){
+    const chains=activityCore.filter(c=>selectedChain==='all'||selectedChain===c),rows=arr(a().gns_distribution?.trader_staking);
+    const expected=chains.length, scoped=chains.map(c=>{const rs=rows.filter(r=>r.chain===c);return rs.length===1?rs[0]:{};});
+    const known=scoped.filter(r=>activityCount(r.open_position_count)&&r.open_positions_status!=='unavailable');
+    const observed=known.length?known.reduce((n,r)=>n+r.open_position_count,0):null;
+    const coverage=key=>{const valid=known.filter(r=>r[key]?.observed_rows===r.open_position_count&&activityCount(r[key]?.included_rows)&&r[key].included_rows<=r.open_position_count);return {included:valid.length?valid.reduce((n,r)=>n+r[key].included_rows,0):null,observed:valid.length?valid.reduce((n,r)=>n+r.open_position_count,0):null,chains:valid.length};};
+    return {expected,known:known.length,observed,exposure:coverage('position_exposure'),pnl:coverage('open_pnl_estimate')};
+}
+function protocolActivityPanel(stats=activityStatistics(data)){
+    const n=currentNativeVolume(), positions=activityPositionCounts(), lookback=activityLookback(stats), avg=stats.windows(lookback), scope=selectedChain==='all'?'Four configured chains':'Selected network: '+chain(selectedChain);
+    const ratio=(left,right,factor)=>left.complete&&right.complete&&right.total>0?left.total/right.total*factor:null;
+    const pctCoverage=r=>r.observed>0?pct(r.included/r.observed*100):'—';
+    const labels={volume:'Volume',fees:'Fees',revenue:'Revenue'};
+    const positionDetail=r=>fmt(r.included,0)+' / '+fmt(r.observed,0)+' returned rows · '+r.chains+'/'+positions.expected+' networks';
+    const core=panel('Protocol activity · fees, revenue and volume','Global financial totals; rolling official Gains API is separate from completed UTC-day OpenChainBench volume and DeFiLlama fees/revenue. Revenue is not verified holder distribution.',
+        '<p class="sub">Global protocol totals · '+(stats.end===null?'Completed-day cutoff unavailable':'Completed UTC days through '+esc(new Date(stats.end-activityDayMs).toISOString().slice(0,10)))+'</p>'+
+        kpis(kpi('Rolling 24h volume',compact(n.volume_usd),n.covered_chains+'/4 chains · '+(n.live?'Direct Gains API':'Hourly snapshot')),kpi('Reported activity · 24h',fmt(n.trades,0),'Gains API · not unique traders'),kpi('7D volume',compact(stats.periods[1].values.volume.complete?stats.periods[1].values.volume.total:null),'OpenChainBench'),kpi('7D fees',compact(stats.periods[1].values.fees.complete?stats.periods[1].values.fees.total:null),'DeFiLlama'),kpi('7D revenue',compact(stats.periods[1].values.revenue.complete?stats.periods[1].values.revenue.total:null),'DeFiLlama'),kpi('Volume / reported record',compact(safeRatio(n.volume_usd,n.trades)),'Rolling 24h'))+
+        table(['Completed period','Volume','Δ volume','Fees','Δ fees','Revenue','Δ revenue'],stats.periods,r=>[esc(({1:'1 day',7:'7 days',30:'30 days',365:'365 days'})[r.days]),...activityFields.flatMap(k=>[activityCoverageCell(r.values[k]),activityGrowthCell(r.values[k])])])+
+        '<p class="sub">Change versus preceding equal-length period, only when both windows are complete. Partial sums are explicitly labelled.</p>'+
+        table(['Lifetime counters','Volume · Gains','Fees · DeFiLlama','Revenue · DeFiLlama'],[stats.lifetime],r=>['Reported lifetime',...activityFields.map(k=>activityMoney(r[k]))])+
+        '<h3>Average activity &amp; fee efficiency</h3>'+activityLookbackControl()+
+        table(['Metric','Days observed','Daily avg','7D equiv.','30D equiv.','365D equiv.'],activityFields,k=>[esc(labels[k]),esc(avg[k].observed+' / '+lookback),...[1,7,30,365].map(d=>activityMoney(avg[k].average===null?null:avg[k].average*d))])+
+        '<p class="sub">Averages use observed days only; longer equivalents are arithmetic rates, not actual period totals or forecasts.</p>'+
+        kpis(kpi('Fees / $1M volume',compact(ratio(avg.fees,avg.volume,1e6)),'Cross-provider estimate'),kpi('Revenue / $1M volume',compact(ratio(avg.revenue,avg.volume,1e6)),'Cross-provider estimate'),kpi('Fee rate',ratio(avg.fees,avg.volume,10000)===null?'—':fmt(ratio(avg.fees,avg.volume,10000),3)+' bps','Cross-provider estimate'),kpi('Revenue / fees',pct(ratio(avg.revenue,avg.fees,100)),'DeFiLlama'))+
+        '<p class="sub">Efficiency requires complete matching UTC windows; volume and fee provider definitions may differ.</p>');
+    const chainPanel=panel('Activity by network','Rolling 24h volume and counts, plus completed 7D fees/revenue. Network selection does not change global totals above.',chooseChain()+table(['Network','Rolling 24h volume','Reported records','Volume source UTC','7D fees','7D revenue'],filtered(data.chains),c=>{const rows=arr(a().native_volume).filter(r=>r.chain===c.chain&&r.window==='24h'),r=n.live?n.rows.find(x=>x.chain===c.chain):rows.length===1?rows[0]:{},t=num(r?.updated_at_raw),age=t===null?Infinity:(n.live?Date.now():Date.parse(data.observed_at))-(t>=1e12?t:t*1000),ok=age>=-300000&&age<=7200000,f=arr(a().fee_flows_by_chain).find(r=>r.chain===c.chain);return [esc(chain(c.chain)),activityMoney(ok?r.volume_usd:null),fmt(ok?r.trades:null,0),ok?esc(dt(new Date(t>=1e12?t:t*1000).toISOString())):'—',activityMoney(f?.fees_7d),activityMoney(f?.revenue_7d)];}));
+    const positionPanel=panel('Open positions','Backend-returned rows, not a complete global position census. Exposure validation and price-mark coverage are different measures.',kpis(kpi('Returned positions',fmt(positions.observed,0),scope+' · '+positions.known+'/'+positions.expected+' networks'),kpi('Validated exposure rows',pctCoverage(positions.exposure),positionDetail(positions.exposure)),kpi('Estimated PnL price coverage',pctCoverage(positions.pnl),positionDetail(positions.pnl))));
+    return core+chainPanel+positionPanel;
+}
+function reconciledActivityPanel(){
+    const rows=filtered(arr(a().granular_volume?.chains)), verified=rows.filter(r=>['count_reconciled','empty_reconciled'].includes(r.activity?.status)&&activityCount(r.activity.activity_records));
+    const byAction=verified.flatMap(r=>Object.entries(r.activity.action_counts||{}).filter(([,n])=>activityCount(n)).map(([action,count])=>({chain:r.chain,action,count})));
+    const byClass=verified.flatMap(r=>arr(r.activity.classes).map(x=>({...x,chain:r.chain}))), byPair=verified.flatMap(r=>arr(r.activity.rows).map(x=>({...x,chain:r.chain}))).sort((a,b)=>b.activity_records-a.activity_records);
+    const count=verified.length?verified.reduce((s,r)=>s+r.activity.activity_records,0):null;
+    const actions={opened:'Open',closed:'Close',liquidated:'Liquidation',size_increase:'Increase',size_decrease:'Decrease',leverage_update:'Leverage update',pnl_realized:'PnL realized',other_action:'Other action'};
+    return panel('Reconciled trading activity · rolling 72h','Monitor v0.6.96+ count reconciliation. Activity records include position updates and are not unique trades or USD volume. Unique address counts are per network and never summed across networks.',
+        kpis(kpi('Verified activity records',fmt(count,0),verified.length+'/'+rows.length+' returned network datasets reconciled'))+
+        table(['Network','Activity records','Unique observed addresses','Registry-matched records','Status'],rows,r=>{const ok=verified.includes(r);return [esc(chain(r.chain)),fmt(ok?r.activity.activity_records:null,0),fmt(ok?r.activity.unique_observed_addresses:null,0),fmt(ok?r.activity.registry_matched_records:null,0),esc(r.activity?.status||'Not collected')];})+
+        (verified.length?table(['Network','Action','Records'],byAction,r=>[esc(chain(r.chain)),esc(actions[r.action]||r.action.replaceAll('_',' ')),fmt(r.count,0)])+table(['Network','Asset class','Records'],byClass,r=>[esc(chain(r.chain)),esc(r.asset_class),fmt(r.activity_records,0)])+`<details class="holdings-detail"><summary>Market activity counts (${byPair.length} rows)</summary>${table(['Network','Market','Asset class','Records'],byPair,r=>[esc(chain(r.chain)),esc(r.pair),esc(r.asset_class),fmt(r.activity_records,0)])}</details>`:callout('No count-reconciled activity in this snapshot. Update Monitor and publish new metrics.')));
+}
+function activityHistoryPanel(stats){
+    const w=stats.windows(activityLookback(stats));return panel('Protocol activity history','Completed UTC days, global protocol scope. Missing observations are gaps, never zero. The history lookback above controls these charts.',chartGroup(chart('Daily volume · OpenChainBench',w.volume.rows,'value'),chart('Daily fees · DeFiLlama',w.fees.rows,'value'),chart('Daily revenue · DeFiLlama',w.revenue.rows,'value')));
+}
+function trading(){const stats=activityStatistics(data);return head('Trading activity','gTrade protocol volume, fees, revenue and open positions.')+protocolActivityPanel(stats)+reconciledActivityPanel()+activityHistoryPanel(stats)+openPnlPanel(filtered(data.chains))+researchDetails('trading/native-volume','Native volume by market',nativeGranularVolume())+researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence())+openPositionCoverage();}
 // Overview owns the combined identified-holdings trend. Detail tabs retain balances and evidence.
 function overviewHoldingsHistory(){
     const d=a().gns_distribution||{}, held=d.identified_holdings||{}, history=arr(d.history), totals=arr(d.totals).filter(r=>r.scope==='four_chains'), observed=d.observed_at||data.observed_at;
