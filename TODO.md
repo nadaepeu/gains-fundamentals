@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [ ] Show signed current gross open PnL in original collateral units (GNS, WETH, USDC, etc.) alongside USD and ROI in Positions, rankings and per-collateral breakdowns. Preserve native PnL when only the collateral USD mark is missing; never sum unlike assets or label gross estimates as net PnL.
 - [x] Reorganize Vault Health into current health, native staked capital graphs, performance, rewards, LP locks, mint/burn, governance removals, coverage history and accounting. Historical coverage uses linear axes only.
 - [ ] Verify native capital history coverage in production for every vault; recover older pinned observations where available.
 - [x] Fix DEX target depth SVG labels and tooltips: use plain-text compact amounts, not HTML table cell wrappers.
@@ -17,6 +18,8 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Surface stale sources and incomplete coverage consistently; never display missing financial values as zero.
 
 ## P1 — dashboard features
+- [x] Compact Positions terminal, signed gross native collateral PnL alongside USD and ROI, collateral-specific sorting and per-collateral coverage (v4.15; offline tests passed).
+- [ ] Verify native PnL and compact Positions layout against fresh production metrics and browser rendering; recover missing marks and keep net PnL separate.
 - [x] Move hourly custody history out of the primary Staking & markets tabs; preserve hourly collection, detail links and existing bookmarks. Daily combined holdings history stays in Overview.
 - [ ] Align adaptive chart resolution across staking histories (day hourly when comparable inputs exist; week/month daily; longer periods adaptive); do not duplicate daily charts.
 - [ ] Add trading contests to News & Releases: official source, eligibility, prize terms, start/end UTC, status, leaderboard links and history.
