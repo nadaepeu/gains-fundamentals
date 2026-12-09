@@ -117,7 +117,7 @@ function classifyProtocolFlowRows(report,rows){
         const tx=String(e.transaction||'').toLowerCase(),wallet=addressKey(e.wallet);if(!wallet||!/^0x[0-9a-f]{64}$/.test(tx))continue;
         for(const log of arr(e.swap_events)){const emitter=addressKey(log.emitter);if(emitter&&log.category==='liquidity'&&/^0x[0-9a-f]{64}$/i.test(log.receipt_block_hash||''))liquidityEvidence.add([e.chain,tx,wallet,emitter].join('/'));}
     }
-    for(const e of protocolGnsTrades(arr(report?.wallet_exchange_candidates))){
+    for(const e of supportedWalletExchanges(report?.wallet_exchange_candidates).filter(r=>r.verified)){
         const k=[e.chain,String(e.transaction).toLowerCase(),addressKey(e.wallet)].join('/'),legs=walletTx.get(k)||[];
         if(!legs.length||legs.some(r=>!external(r)||!walletKnownToken(r)))continue;
         // Match gross retained wallet legs to the receipt's two net legs. Do not hide unrelated
@@ -188,9 +188,9 @@ function flowAssetLabel(g){
     return collision?symbol+' · '+token.slice(0,8)+'…'+token.slice(-4):symbol;
 }
 function flowAssetCell(g){return `<span class="flow-asset-contract">${flowAssetContract(g,false,flowAssetLabel(g))}</span>`;}
-function protocolFlowDrillButton(g,rows,value,period=null,activePeriod='all'){
-    const key=JSON.stringify([g.chain,g.token,period]);
-    protocolFlowDrills.set(key,{group:g,period,rows,value,symbol:displayTokenSymbol(walletKnownToken(g)),archive:dailyMovementMonth,from:dailyMovementFrom,to:dailyMovementTo,activePeriod});
+function protocolFlowDrillButton(g,rows,value,period=null,activePeriod='all',kind='external'){
+    const key=JSON.stringify(kind==='external'?[g.chain,g.token,period]:[g.chain,g.token,period,kind]);
+    protocolFlowDrills.set(key,{group:g,period,rows,value,kind,symbol:displayTokenSymbol(walletKnownToken(g)),archive:dailyMovementMonth,from:dailyMovementFrom,to:dailyMovementTo,activePeriod});
     return `<button type="button" class="flow-drill-button" data-flow-drill="${esc(key)}" aria-label="View ${rows.length} ${esc(walletKnownToken(g))} transfer logs on ${esc(chain(g.chain))}${period?' for '+esc(period):''}">Transactions (${fmt(rows.length,0)})</button>`;
 }
 function protocolFlowDrillTable(drill,rows,selection=null){
@@ -213,8 +213,8 @@ function openProtocolFlowDrill(key){
     const d=protocolFlowDrills.get(key);if(!d)return;
     activeProtocolFlowDrill={drill:d,direction:'all',mode:'important',page:1};
     if(d.rows.some(r=>r.scope==='Outflow'))activeProtocolFlowDrill.direction='Outflow';
-    $('flowDrillTitle').textContent=chain(d.group.chain)+' · '+d.symbol+' transactions';
-    $('flowDrillScope').innerHTML='Asset contract: '+flowAssetContract(d.group,true)+' · '+esc((d.archive==='recent'?'Recent archive':d.archive)+(d.from?' · From '+d.from:'')+(d.to?' · To '+d.to:'')+(d.activePeriod!=='all'?' · Active period '+d.activePeriod:'')+(d.period?' · Bucket '+d.period:''));
+    $('flowDrillTitle').textContent=chain(d.group.chain)+' · '+d.symbol+(d.kind==='exchange'?' verified exchange legs':' external transactions');
+    $('flowDrillScope').innerHTML=(d.kind==='exchange'?'Verified exchange wallet legs (excluded from external totals) · ':'External wallet transfers · ')+'Asset contract: '+flowAssetContract(d.group,true)+' · '+esc((d.archive==='recent'?'Recent archive':d.archive)+(d.from?' · From '+d.from:'')+(d.to?' · To '+d.to:'')+(d.activePeriod!=='all'?' · Active period '+d.activePeriod:'')+(d.period?' · Bucket '+d.period:''));
     $('flowDrillDirection').value=activeProtocolFlowDrill.direction;$('flowDrillMode').value='important';renderProtocolFlowDrill();$('flowDrillDialog').showModal();
 }
 function protocolFlowPanel(report,rows,activePeriod='all'){
@@ -235,12 +235,20 @@ function protocolFlowPanel(report,rows,activePeriod='all'){
     for(const w of arr(data?.wallet_tokens))expect(w.chain,w.token);
     for(const p of arr(data?.dex_positions))for(const t of arr(p.tokens))expect(p.chain,t.token);
     for(const g of s.groups)expected.delete(g.chain+'/'+g.token);
-    const noEvidence=[...expected.values()].sort((a,b)=>String(walletKnownToken(a)).localeCompare(String(walletKnownToken(b)))||a.chain.localeCompare(b.chain));
+    const isGns=g=>arr(data?.chains).some(c=>c.chain===g.chain&&addressKey(c.token)===addressKey(g.token));
+    const missingGns=[...expected.values()].filter(isGns);
+    const mainGroups=[...s.groups,...missingGns.map(g=>({...g,noEvidence:true}))].sort((a,b)=>Number(isGns(b))-Number(isGns(a))||a.chain.localeCompare(b.chain));
+    const noEvidence=[...expected.values()].filter(g=>!isGns(g)).sort((a,b)=>String(walletKnownToken(a)).localeCompare(String(walletKnownToken(b)))||a.chain.localeCompare(b.chain));
 
+    const exchangeRows=rows.filter(r=>r.scope==='Verified wallet exchange').map(r=>({...r,scope:['DAO treasury','Operating wallet'].includes(r.source)?'Outflow':'Inflow'}));
+    const exchange=protocolFlowSummary(report,exchangeRows);
+    const exchangeTable=exchange.groups.length?table(flowHeaders,exchange.groups,g=>[esc(chain(g.chain)),flowAssetCell(g),amount(g,'in'),amount(g,'out'),amount(g,'net'),partialUsd(g.inUsd,g.inPriced,g.inCount),partialUsd(g.outUsd,g.outPriced,g.outCount),g.inPriced+g.outPriced?usd(g.inUsd-g.outUsd):'—',fmt(g.inPriced+g.outPriced,0)+' / '+fmt(g.inCount+g.outCount,0),protocolFlowDrillButton(g,exchange.verified.filter(r=>r.chain===g.chain&&r.token===g.token),exchange.value,null,activePeriod,'exchange')]):'<p class="sub">No verified exchange legs retained for this selection; activity may be incomplete.</p>';
     return panel('External collateral flows','Observed supported ERC-20 transfers between DAO / operating wallets and outside addresses. Trading Diamond and vault counterparty transfers, internal transfers, identified LP and custody interactions, verified wallet exchanges and mint/burn are excluded.', '<span class="flow-preserve-links"></span>'+
         kpis(kpi('Observed inflow · priced subset',partialUsd(sum('inUsd'),sum('inPriced'),sum('inCount')),fmt(sum('inCount'),0)+' supported-token logs'),kpi('Observed outflow · priced subset',partialUsd(sum('outUsd'),sum('outPriced'),sum('outCount')),fmt(sum('outCount'),0)+' supported-token logs'),kpi('Observed net · priced subset',priced?usd(sum('inUsd')-sum('outUsd')):'—','In minus out; incomplete scans / marks may change sign'),kpi('USD valuation coverage',fmt(priced,0)+' / '+fmt(s.verified.length,0),'Supported-token observations priced'))+
         '<p class="sub">Selected network and dates. These are wallet movements, not revenue or profit. Trading collateral and settlement movements are not treasury cash flows. Governance fee accruals and claims are reported separately. Amounts are observed, not complete period totals. Token contracts are kept separate across networks; WETH is not native ETH. Native ETH/POL, unmatched bridges and untracked addresses are not covered. LP pool interactions are identified using current recorded positions, not proof of historical LP ownership. Unidentified swaps or bridges may remain. USD uses retained day marks.</p>'+
-        (s.groups.length?table(flowHeaders,s.groups,flowCells):callout('No supported external transfer observations retained for this selection. This is not evidence of zero flows.'))+
+        (mainGroups.length?table(flowHeaders,mainGroups,g=>g.noEvidence?[esc(chain(g.chain)),flowAssetCell(g),'—','—','—','—','—','—','—','<span class="sub">None retained</span>']:flowCells(g)):callout('No supported external transfer observations retained for this selection. This is not evidence of zero flows.'))+
+        '<p class="sub">Configured GNS contracts remain visible even without retained external transfers. Dashes mean no retained evidence, not zero activity.</p>'+
+        '<h3>Verified wallet exchange flows</h3><p class="sub">GNS and other supported assets received (in) and sent (out) in reconciled wallet exchanges. These are asset conversions, excluded from the external collateral totals above. USD uses retained day marks, not execution proceeds.</p>'+exchangeTable+
         (noEvidence.length?`<details class="holdings-detail"><summary>Supported assets without retained external observations (${noEvidence.length})</summary>${table(['Network','Asset','Inflow','Outflow','Net'],noEvidence,g=>[esc(chain(g.chain)),flowAssetCell(g),'—','—','—'])}<p class="sub">No observations retained in this selection; not proof of zero activity.</p></details>`:'')+
         `<details class="holdings-detail"><summary>Flows by selected time grouping (${byPeriod.length})</summary>${table(['UTC period',...flowHeaders],byPeriod,g=>[esc(g.period),...flowCells(g)])}</details>`+
         `<p class="sub">${s.internal.filter(walletKnownToken).length} supported internal, contract counterparty, custody, LP-related, exchange or mint/burn logs excluded. See Wallet transactions for retained evidence. Unverified token contracts are hidden.</p>`+
@@ -274,8 +282,9 @@ function dailyMovementPanel(role,view='legacy'){
     const inRange=r=>(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo);
     const active=report.daily.filter(r=>scope(r)&&inRange(r)&&activeMovement(r)&&movementBucket(r.day,dailyMovementGroup));
     const outgoing=staking?[]:protocolFlowRows(report).filter(inRange);
-    const dayRows=!staking&&view!=='legacy'?outgoing.filter(r=>walletKnownToken(r)&&(view!=='external'||['Inflow','Outflow'].includes(r.scope))):[...active,...outgoing];
-    const days=[...new Set(dayRows.map(r=>movementBucket(r.day,dailyMovementGroup)))].sort().reverse();
+    const dayRows=!staking&&view!=='legacy'?outgoing.filter(r=>walletKnownToken(r)&&(view!=='external'||['Inflow','Outflow'].includes(r.scope)||r.scope==='Verified wallet exchange')):[...active,...outgoing];
+    const exchangeCandidates=!staking&&view!=='legacy'?supportedWalletExchanges(filtered(report.wallet_exchange_candidates).filter(inRange)):[];
+    const days=[...new Set([...dayRows,...exchangeCandidates].map(r=>movementBucket(r.day,dailyMovementGroup)).filter(Boolean))].sort().reverse();
     const day=days.includes(dailyMovementDay)?dailyMovementDay:'all', choose=r=>day==='all'||movementBucket(r.day,dailyMovementGroup)===day;
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup),periodLabel=({day:'UTC day',week:'Week starting (UTC Monday)',month:'UTC month',period:'Selected period'})[dailyMovementGroup];
     const events=report.events.filter(r=>scope(r)&&inRange(r)&&choose(r)).slice(0,200);
@@ -291,7 +300,7 @@ function dailyMovementPanel(role,view='legacy'){
     if(!staking&&view!=='legacy'){
         const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
         const selected=outgoing.filter(choose);
-        return panel(title,view==='external'?'Explore observed movements to or from outside the tracked perimeter.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?protocolFlowPanel(report,selected,day):walletTransactionLedger(report,selected)+protocolGnsTradesPanel(filtered(report.wallet_exchange_candidates).filter(r=>inRange(r)&&choose(r)),dailyMovementGroup,periodLabel))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
+        return panel(title,view==='external'?'Explore observed movements to or from outside the tracked perimeter.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?protocolFlowPanel(report,selected,day)+supportedWalletSwapsPanel(exchangeCandidates.filter(choose)):supportedWalletSwapsPanel(exchangeCandidates.filter(choose))+walletTransactionLedger(report,selected)+researchDetails('treasury/gns-trades','GNS trade history',protocolGnsTradesPanel(exchangeCandidates.filter(r=>r.verified&&choose(r)),dailyMovementGroup,periodLabel)))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
     }
     return panel(title,desc,'<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+
         `<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`+

@@ -51,6 +51,31 @@ function walletObservedRate(row){
     if(!r||!addressKey(r.received_token)||!addressKey(r.sent_token)||!/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(String(r.received_per_sent)))return '—';
     return esc(r.received_per_sent)+' '+addressLink(row.chain,r.received_token)+' / '+addressLink(row.chain,r.sent_token);
 }
+// All supported wallet exchange evidence, not just GNS. Keep candidates separate from verified swaps.
+function supportedWalletExchanges(rows){
+    const groups=new Map();
+    for(const r of arr(rows)){
+        const c=arr(data?.chains).find(x=>x.chain===r.chain),wallet=addressKey(r.wallet),tx=String(r.transaction||'').toLowerCase();
+        const operating=wallet==='0x467fa8933ec756a52b84bdcdd538b581450ba91f'&&(r.chain==='arbitrum'||arr(a().operating_wallet?.chains).some(w=>w.chain===r.chain&&w.collected===true&&addressKey(w.address)===wallet));
+        if(!c||!wallet||!/^0x[0-9a-f]{64}$/.test(tx)||!(wallet===addressKey(c.configured_treasury)||operating)||activityDay(r.day)===null)continue;
+        const incoming=arr(r.incoming),outgoing=arr(r.outgoing),legs=[...incoming,...outgoing];
+        if(!legs.length||legs.some(t=>!walletKnownToken({chain:r.chain,token:t.token})||!/^\d+$/.test(String(t.raw))||BigInt(t.raw)<=0n))continue;
+        const events=arr(r.swap_events),liquidity=events.some(e=>e.category==='liquidity'),route=r.router_verification;
+        if(!liquidity&&!events.some(e=>e.category==='swap'||e.category==='router')&&route?.status!=='verified_router_exchange'&&(!incoming.length||!outgoing.length))continue;
+        const sent=addressKey(outgoing[0]?.token),received=addressKey(incoming[0]?.token),two=incoming.length===1&&outgoing.length===1&&sent!==received;
+        const routed=two&&r.chain==='arbitrum'&&route?.status==='verified_router_exchange'&&addressKey(route.router)==='0x111111125421ca6dc452d289314280a0f8842a65'&&addressKey(route.wallet)===wallet&&route.net_raw?.[received]===String(incoming[0].raw)&&route.net_raw?.[sent]==='-'+String(outgoing[0].raw);
+        const proof=events[0]?.pool_verification,pool=two&&events.length===1&&events[0].category==='swap'&&proof?.status==='verified_pool'&&r.pool_amount_comparison?.status==='amounts_match'&&[addressKey(proof.token0),addressKey(proof.token1)].includes(sent)&&[addressKey(proof.token0),addressKey(proof.token1)].includes(received);
+        const verified=!liquidity&&(routed||pool),key=[r.chain,tx,wallet].join('/');
+        const row={...r,transaction:tx,wallet,verified,exchangeStatus:liquidity?'Liquidity / mixed action':verified?'Verified swap':'Unverified exchange candidate',venue:verified?(routed?'1inch V6':'Verified pool'):'—'};
+        const fingerprint=JSON.stringify([r.day,incoming.map(t=>[addressKey(t.token),String(t.raw),t.units]),outgoing.map(t=>[addressKey(t.token),String(t.raw),t.units]),row.exchangeStatus,row.venue]);
+        const old=groups.get(key);if(!old)groups.set(key,{row,fingerprint});else if(old.fingerprint!==fingerprint)old.conflict=true;
+    }
+    return [...groups.values()].filter(x=>!x.conflict).map(x=>x.row).sort((a,b)=>b.day.localeCompare(a.day)||Number(b.timestamp||0)-Number(a.timestamp||0)||a.transaction.localeCompare(b.transaction));
+}
+function supportedWalletSwapsPanel(candidates){
+    const rows=supportedWalletExchanges(candidates),verified=rows.filter(r=>r.verified),legs=(r,items)=>arr(items).map(t=>esc(t.units??t.raw)+' '+flowAssetCell({chain:r.chain,token:addressKey(t.token)})+(t.units==null?' (raw units)':'')).join('<br>')||'—';
+    return panel('Wallet swaps & exchange evidence','All retained supported-token wallet exchange candidates for the selected dates and network; verified swaps are separate from liquidity actions and unverified candidates. Native transfers and unsupported routes may be missing.', '<span class="flow-preserve-links"></span>'+`<p class="sub">${verified.length} verified wallet swaps · ${rows.length-verified.length} other exchange / liquidity candidates. Asset conversions are not additional treasury cash flows.</p>`+(rows.length?table(['UTC date','Network / wallet','Sent','Received','Classification','Venue','Transaction'],rows,r=>[esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),legs(r,r.outgoing),legs(r,r.incoming),esc(r.exchangeStatus),esc(r.venue),txLink(r.chain,r.transaction)]):'<p class="sub">No supported exchange evidence retained for this selection. Not proof of zero swaps.</p>'));
+}
 function protocolGnsTrades(rows){
     const seen=new Set(),out=[];
     for(const r of arr(rows)){
@@ -201,7 +226,7 @@ function governanceFeesByCollateralPanel(){
     const rows=[...f.grouped,{collateral:f.complete?'Total':'Priced subtotal',is_total:true,known_usd:f.knownTotal}];
     return panel('Governance fees by collateral',scope+' · Current pending balances, not period revenue. Shares refer to the priced subtotal.',table(['Collateral','Chains','Pending units','USD','Share'],rows,r=>[esc(r.collateral),r.is_total?'—':fmt(r.known_chains,0),r.is_total?'—':vaultAmount(r.pending_token_units),usd(r.known_usd),shares(r.known_usd,f.knownTotal)])+`<p class="sub">${esc(coverage)} · ${f.complete?'All configured vault fee readings priced':'Incomplete coverage; a full USD total is unavailable'}.</p>`);
 }
-function treasury(){const heading=head('Treasury & POL','Identified assets, accrued governance fees, protocol-owned liquidity and historical balances.')+sectionTabs('treasury-view',treasuryView,[['balances','Balances'],['activity','External collateral'],['transactions','Wallet transactions'],['liquidity','Liquidity positions'],['history','Asset history'],['fees','Governance fees']]);
+function treasury(){const heading=head('Treasury & POL','Identified assets, accrued governance fees, protocol-owned liquidity and historical balances.')+sectionTabs('treasury-view',treasuryView,[['balances','Balances'],['history','Asset history'],['liquidity','Liquidity positions'],['fees','Governance fees'],['activity','External collateral'],['transactions','Wallet tx']]);
 if(treasuryView==='activity')return heading+chooseChain()+dailyMovementPanel('treasury','external');
 if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel());
 if(treasuryView==='history')return heading+assetHistory()+treasuryMovementsPanel()+treasuryInventoryPanel()+operatingHistoryPanel();

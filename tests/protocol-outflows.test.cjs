@@ -76,7 +76,7 @@ const pool=addr(6),manager=addr(7),stake=addr(9),spam=addr('a'),counter=addr('b'
 ctx.fixture2={chains:[{chain:'arbitrum',configured_treasury:safe,diamond,token}],vaults:[{chain:'arbitrum',vault:'gUSDC',contract:vault,asset:counter}],dex_positions:[{chain:'arbitrum',pool,manager,tokens:[{token,symbol:'GNS'},{token:counter,symbol:'USDC'}]}],wallet_tokens:[],aggregates:{address_aliases:{rows:[{chain:'arbitrum',address:stake,category:'staking',attribution:'configured'}]}}};
 const arb=(from,to,idx,more={})=>({...event(from,to,idx,{chain:'arbitrum',token:counter,transaction:txId(idx+1000),...more})});
 const swapTx=txId(999),mismatchTx=txId(998);
-const swap=(transaction)=>({chain:'arbitrum',wallet:safe,transaction,incoming:[{token,units:'100',raw:'100000000'}],outgoing:[{token:counter,units:'20',raw:'20000000'}],router_verification:{status:'verified_router_exchange',router:'0x111111125421ca6dc452d289314280a0f8842a65',wallet:safe,net_raw:{[token]:'100000000',[counter]:'-20000000'}}});
+const swap=(transaction)=>({day,chain:'arbitrum',wallet:safe,transaction,incoming:[{token,units:'100',raw:'100000000'}],outgoing:[{token:counter,units:'20',raw:'20000000'}],router_verification:{status:'verified_router_exchange',router:'0x111111125421ca6dc452d289314280a0f8842a65',wallet:safe,net_raw:{[token]:'100000000',[counter]:'-20000000'}}});
 ctx.report2={daily:[],intervals:[],wallet_exchange_candidates:[swap(swapTx),swap(mismatchTx)],events:[arb(safe,pool,1),arb(pool,safe,2),arb(safe,vault,3),arb(safe,stake,4),arb(safe,other,5,{raw:'50000000000'}),arb(safe,other,6,{token:spam}),arb(safe,manager,7),arb(vault,other,8),arb(safe,router,9,{transaction:swapTx,raw:'20000000'}),arb(router,safe,10,{transaction:swapTx,token,raw:'100000000'}),arb(safe,router,11,{transaction:mismatchTx,raw:'20000000'}),arb(router,safe,12,{transaction:mismatchTx,token,raw:'100000000'}),arb(safe,other,13,{transaction:mismatchTx,raw:'1000000'}),arb(other,pool,14)]};
 run('data=fixture2;selectedChain="all";dailyMovementFrom="";dailyMovementTo="";dailyMovementDay="all";dailyGovernance=report2');
 assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="LP pool interaction").length'),2);
@@ -112,3 +112,22 @@ assert.equal(run('protocolFlowSummary(report2,protocolFlowRows(report2)).verifie
 assert.equal(run('walletLedgerSelection(protocolFlowRows(report2),"Contract counterparty transfer").filtered.length'),4);
 assert.doesNotMatch(run('protocolFlowPanel(report2,protocolFlowRows(report2))'),/External flows by custody type|Vault \/ Diamond \/ other tracked contract/);
 console.log('Treasury wallet perimeter excludes both directions of Diamond/vault counterparty activity; audit ledger preserves evidence.');
+
+// Keep configured GNS visible without manufacturing zero external flows; include all supported swaps.
+const dai=addr('d'),stableTx=txId(1200),candidateTx=txId(1201),otherDay='2026-12-10';
+ctx.fixture2.wallet_tokens.push({chain:'arbitrum',token:dai,symbol:'DAI'});
+const stableSwap={...swap(stableTx),day:otherDay,incoming:[{token:dai,units:'100',raw:'100000000'}],router_verification:{...swap(stableTx).router_verification,net_raw:{[dai]:'100000000',[counter]:'-20000000'}}};
+ctx.report2.wallet_exchange_candidates.push(stableSwap,{...stableSwap}, {...stableSwap,transaction:candidateTx,router_verification:null}, {...stableSwap,transaction:txId(1202),incoming:[{token:spam,raw:'1',units:'1'}]});
+ctx.report2.events.push(arb(safe,router,201,{transaction:stableTx,raw:'20000000',day:otherDay,timestamp:Date.parse(otherDay)/1000}),arb(router,safe,202,{transaction:stableTx,token:dai,raw:'100000000',day:otherDay,timestamp:Date.parse(otherDay)/1000}));
+assert.equal(run('supportedWalletExchanges(report2.wallet_exchange_candidates).filter(r=>r.transaction==="'+stableTx+'"&&r.verified).length'),1);
+assert.equal(run('protocolFlowRows(report2).filter(r=>r.transaction==="'+stableTx+'"&&r.scope==="Verified wallet exchange").length'),2);
+assert.equal(run('protocolFlowSummary(report2,protocolFlowRows(report2)).verified.some(r=>r.transaction==="'+stableTx+'")'),false);
+assert.equal(run('supportedWalletExchanges(report2.wallet_exchange_candidates).find(r=>r.transaction==="'+candidateTx+'").verified'),false);
+const noGns=run('protocolFlowPanel(report2,[])');
+assert.match(noGns,/GNS ↗/);assert.match(noGns,/None retained/);assert.equal(run('protocolFlowSummary(report2,[]).groups.length'),0);
+const swapsHtml=run('dailyMovementFrom="'+otherDay+'";dailyMovementTo="'+otherDay+'";dailyMovementGroup="day";dailyMovementPanel("treasury","external")');
+assert.match(swapsHtml,/Wallet swaps &amp; exchange evidence/);assert.match(swapsHtml,/1 verified wallet swaps/);assert.match(swapsHtml,/Unverified exchange candidate/);assert.match(swapsHtml,new RegExp(stableTx));assert.doesNotMatch(swapsHtml,new RegExp(swapTx));assert.doesNotMatch(swapsHtml,new RegExp(spam));
+assert.equal(run('protocolFlowDrills.has(JSON.stringify(["arbitrum","'+dai+'",null,"exchange"]))'),true);
+assert.equal(run('JSON.stringify(viewState("treasury")[1])'),'["balances","history","liquidity","fees","activity","transactions"]');
+assert.equal(run('supportedWalletExchanges([{...report2.wallet_exchange_candidates.find(r=>r.transaction==="'+stableTx+'")},{...report2.wallet_exchange_candidates.find(r=>r.transaction==="'+stableTx+'"),outgoing:[{token:"'+counter+'",raw:"1",units:"1"}]}]).length'),0);
+console.log('All supported wallet swaps: non-GNS reconciliation, GNS visibility, date scope, duplicates, conflicting evidence, spam exclusion and tab order passed.');
