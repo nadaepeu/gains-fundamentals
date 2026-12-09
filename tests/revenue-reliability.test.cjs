@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#overview'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={observed_at:'2026-12-09T16:00:00Z',aggregates:{},financials:[]};var g={protocol:'gains-network',fees_1d:520,fees_7d:77577,revenue_1d:386,revenue_7d:56930,fees_coverage_1d:1,fees_coverage_7d:7,revenue_coverage_1d:1,revenue_coverage_7d:7,market_data_coverage:{fees:{last_day:'2026-12-08'},revenue:{last_day:'2026-12-08'}},p_revenue_1d:27.7,market_cap:3900000,valuation_scope_eligible:true};`);
+assert.equal(run('revenueReliability(g,data.observed_at).sharp'),true);
+assert.equal(run("peerRankValue(g,'p_revenue','1d',1)"),null);
+assert.match(run('revenueReliabilityPanel(g)'),/review required/);
+assert.match(run('independentRevenuePanel()'),/unavailable/);
+run(`data.aggregates.independent_revenue={status:'observed_only',day_utc:'2026-12-08',chains:{arbitrum:{observed_components_usd:{governance:'12.34'}}}}`);
+assert.match(run('independentRevenuePanel()'),/12\.34/);
+assert.match(run('independentRevenuePanel()'),/not additive/);
+run(`data.aggregates.independent_revenue.day_utc='2026-12-07'`);
+assert.match(run('independentRevenuePanel()'),/unavailable/);
+run(`g.market_data_coverage={}`);
+assert.equal(run('revenueReliability(g,data.observed_at).sharp'),false);
+console.log('Revenue anomaly, ranking suppression, date alignment and independent components passed.');

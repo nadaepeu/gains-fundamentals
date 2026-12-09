@@ -555,7 +555,7 @@ function revenueReconciliation(metrics,stats=activityStatistics(metrics)){
 function revenueReconciliationPanel(stats){
     const r=revenueReconciliation(data,stats), label=k=>k==='fees'?'Fees':'Revenue', difference=v=>v===null?'—':usd(v), coverage=x=>x.known+'/'+x.expected+' observed rows';
     return panel('Revenue reconciliation','Provider totals are checked against retained completed UTC days. Agreement is not independent proof of event completeness.',
-        '<p class="sub">DeFiLlama revenue is source-defined, not treasury cash, net earnings or verified holder distributions. '+link('https://defillama.com/protocol/gains-network','Financial source')+'</p>'+
+        revenueReliabilityPanel(gains())+'<p class="sub">DeFiLlama revenue is source-defined, not treasury cash, net earnings or verified holder distributions. '+link('https://defillama.com/protocol/gains-network','Financial source')+'</p>'+
         table(['Period','Metric','Daily coverage','Observed subtotal','Published period','Difference'],r.periods,x=>[x.days+'D',label(x.field),x.observed+'/'+x.days,activityMoney(x.subtotal),activityMoney(x.reported),difference(x.delta)])+
         '<p class="sub">Differences are available only for complete matching daily windows. Missing days are not zero; partial subtotals are not complete totals.</p>'+
         table(['7D chain reconciliation','Configured chains','Four-chain subtotal','Global provider total','Difference'],r.byChain,x=>[label(x.field),x.known+'/4',activityMoney(x.total),activityMoney(x.reported),difference(x.delta)])+
@@ -627,9 +627,35 @@ function overviewRewardKpi(p){
     const w=a().vault_reward_periods?.[p]||{},valid=Number.isFinite(Date.parse(w.from_utc))&&Date.parse(w.to_utc)>Date.parse(w.from_utc)&&w.vault_count>0&&w.vault_count===arr(data.vaults).length&&w.reward_covered===w.vault_count;
     return kpi('Vault reward increase · '+overviewPeriodLabel(p),usd(valid?w.reward_usd:null),valid?(p==='all'?'Retained history only · ':'Observed interval · ')+fmt((Date.parse(w.to_utc)-Date.parse(w.from_utc))/86400000,2)+'d':'Selected interval unavailable',valid?'Actual interval: '+dt(w.from_utc)+' to '+dt(w.to_utc)+'. Current price marks; not claimable cash or a completed UTC-day flow.':'Comparable counter observations are missing.');
 }
+// Calendar coverage is not proof of provider completeness. Keep raw figures visible.
+function revenueReliability(g,observed){
+    const valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+    const t=Date.parse(observed),day=Number.isFinite(t)?new Date(t-86400000).toISOString().slice(0,10):null;
+    const flags=[],ratios={};
+    for(const k of ['fees','revenue']){
+        const one=g[k+'_1d'],week=g[k+'_7d'];
+        if(day&&g.market_data_coverage?.[k]?.last_day===day&&g[k+'_coverage_1d']===1&&g[k+'_coverage_7d']===7&&valid(one)&&valid(week)&&week>one){
+            ratios[k]=one/((week-one)/6);if(ratios[k]<0.25)flags.push(k+' sharp decline');
+        }
+        for(const [p,n] of [['30d',30],['365d',365]])if(Number.isInteger(g[k+'_coverage_'+p])&&g[k+'_coverage_'+p]>=0&&g[k+'_coverage_'+p]<n)flags.push(k+' '+p+' incomplete');
+    }
+    return {day,flags,ratios,review:flags.length>0,sharp:Object.values(ratios).some(v=>v<0.25)};
+}
+function independentRevenuePanel(){
+    const r=a().independent_revenue, day=revenueReliability(gains(),data.observed_at).day;
+    if(r?.status!=='observed_only'||r.day_utc!==day)return '<p class="sub">Independent fee observations unavailable for this completed UTC day. No verified protocol revenue or discrepancy.</p>';
+    const kinds=['governance','vault','gns_otc','referral','trigger','borrowing'];
+    const rows=['arbitrum','base','polygon','megaeth'].map(c=>({name:c,...r.chains?.[c]}));
+    return '<p class="sub">Independent observed fee components · '+esc(day)+' UTC · historical USD estimates · not additive. Missing values are unknown. Historical ABI and allocation completeness unverified. ApeChain excluded.</p>'+table(['Chain','Governance','Vault rewards','GNS OTC','Referral','Trigger','Borrowing','Block coverage','Signature coverage','Index match'],rows,x=>[esc(chain(x.name)),...kinds.map(k=>usd(num(x.observed_components_usd?.[k]))),esc(x.block_coverage||'unknown'),esc(x.signature_coverage||'unknown'),esc(x.allocation_status||'unknown')])+'<p class="sub">No verified protocol revenue or discrepancy. Worker observation: '+esc(dt(r.generated_at))+'</p>';
+}
+function revenueReliabilityPanel(g){
+    const r=revenueReliability(g,data.observed_at);
+    return '<div class="callout revenue-reliability" role="note"><strong>'+ (r.review?'Revenue · review required':'Revenue · provider reported')+'</strong><p>DeFiLlama figures are not independently verified. '+(r.day?'Latest completed UTC day: '+esc(r.day)+'. ':'')+(r.flags.length?esc(r.flags.join(' · '))+'. ':'')+'</p>'+(r.sharp?'<p>Daily valuation multiples and peer ranking are withheld for review; raw provider figures remain visible.</p>':'')+independentRevenuePanel()+'</div>';
+}
+function revenueMultipleUnderReview(r,p){return r.protocol==='gains-network'&&p==='1d'&&revenueReliability(r,data.observed_at).sharp;}
 function overviewPeriodFinancialPanel(g,p,f){
     const label=overviewPeriodLabel(p);
-    return panel('Revenue & fees · '+label,p==='all'?'Provider-reported lifetime counters; not annualized.':'Completed UTC days; provider fallback. Missing periods are not zero.',bars([['Fees',f.fees],['Revenue',f.revenue,'accent'],['Verified holder revenue',f.holder]],usd)+kpis(kpi('Revenue / fees',pct(revenueCapture(g,p)),'Same period · not profit margin',captureHelp),kpi('Revenue vs prior equal period',f.growth===null?'—':signed(f.growth)+'%',p==='all'?'Not applicable to lifetime':'Completed UTC days','',f.growth)));
+    return panel('Revenue & fees · '+label,p==='all'?'Provider-reported lifetime counters; not annualized.':'Completed UTC days; provider fallback. Missing periods are not zero.',revenueReliabilityPanel(g)+bars([['Fees',f.fees],['Revenue',f.revenue,'accent'],['Verified holder revenue',f.holder]],usd)+kpis(kpi('Revenue / fees',pct(revenueCapture(g,p)),'Same period · not profit margin',captureHelp),kpi('Revenue vs prior equal period',f.growth===null?'—':signed(f.growth)+'%',p==='all'?'Not applicable to lifetime':'Completed UTC days','',f.growth)));
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
@@ -640,11 +666,11 @@ function overview(){
     const summary=kpis(
         kpi('Trading volume · '+valuationLabel,compact(f.volume),f.volumeSource),
         kpi('Trading fees · '+valuationLabel,compact(f.fees),basis),
-        kpi('Revenue · '+valuationLabel,compact(f.revenue),basis),
+        kpi('Revenue · '+valuationLabel,compact(f.revenue),basis+' · DeFiLlama (unverified)'),
         kpi('GNS market cap',compact(m.market_cap_usd),m.apechain_included?'Escrow-adjusted 5-chain estimate':'4-chain effective supply estimate'),
         kpi('Est. gross assets',compact(sum(oc.total,operatingSubtotal())),'Not net assets or cash','Includes estimated protocol-owned positive standard vault OC and identified operating wallet. Excludes ownership-unknown OC. Missing component coverage suppresses the total.'),
         kpi('Total vault collateral',compact(vaultCashTotal()),'Physical token balances · LP capital included','USD-marked collateral physically held across all configured vaults; not protocol-owned assets or LP claims.').replace('<div class="value','<div title="'+esc(vaultCashTotal()==null?'Unavailable':'$'+String(vaultCashTotal()))+'" class="value'),
-        kpi('P / revenue · '+valuationLabel,mul(multiple),vp==='all'?'Lifetime · not annualized':'Annualized · selected period','Same completed-period valuation and scope checks as Peer ranking. Not P/E.'),
+        kpi('P / revenue · '+valuationLabel,mul(multiple),revenueMultipleUnderReview(g,vp)?'Withheld · provider anomaly':vp==='all'?'Lifetime · not annualized':'Annualized · selected period · provider reported','Same completed-period valuation and scope checks as Peer ranking. Not P/E.'),
         kpi('GNS price',num(priceMark())===null?'—':'$'+fmt(priceMark(),6),'Arbitrum price mark')
     );
     const financialEvidence=protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Ownership and restrictions not established.'))+overviewChainFees(vp);
