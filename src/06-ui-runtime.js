@@ -334,7 +334,8 @@ const rawObjectText=fields=>'{'+[...fields].map(([k,v])=>JSON.stringify(k)+':'+v
 let splitMetricsCache=null,overviewMetricsCache=null;
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['position_risk','timelocks','legacy_nfts','market_history','vault_coverage_history','vault_hourly_coverage']);
+// market_history is eager because Overview renders provider revenue history.
+const OVERVIEW_DEFERRED_FIELDS=new Set(['position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage']);
 // Hash routes work on static hosting and retain old section-only anchors.
 function parseViewHash(hash){const [path,query='']=String(hash||'').replace(/^#/,'').split('?'),[page,view]=path.split('/'),route=pages.includes(page)?page:'overview',params={};for(const part of query.split('&')){const [key,value]=part.split('=');if(!value||!['chain','pool','zoom','aggregateZoom','detail','series','sort'].includes(key))continue;try{params[key]=decodeURIComponent(value);}catch{}}return {route,view,params};}
 const currentRoute=()=>parseViewHash(location.hash).route;
