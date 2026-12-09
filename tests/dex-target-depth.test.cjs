@@ -20,6 +20,15 @@ r=run('dexTargetDepth(cp,2,"sell")');assert.equal(r.status,'Modeled');near(r.g,1
 assert.equal(run('dexTargetDepth(cp,8,"buy").status'),'Already at or beyond target');
 for(const bad of ['{total_reserve_gns:0}','{total_reserve_quote:null}','{window_only:true}','{block_hash:null}','{quote_price_timestamp:9999}'])assert.equal(run(`dexTargetDepth({...cp,...${bad}},32,"buy").g`),null);
 assert.equal(run('dexTargetDepthSummary([pool,cp,cp],18,"buy").modeled'),2);
+// Liquidity Book fixed-price output reserves, including sparse bins and reversed ID orientation.
+ctx.lb={...ctx.pool,address:'0x'+'6'.repeat(40),profile_kind:'liquidity_book',full_range_status:'reconciled',reserve_status:'observed',active_bin:100,total_reserve_gns:30,total_reserve_quote:50,bins:[{bin_id:100,price_quote_per_gns:4,gns:10,quote:20},{bin_id:99,price_quote_per_gns:5,gns:5,quote:0},{bin_id:101,price_quote_per_gns:3,gns:0,quote:12}],sparse_bins_outside_window:[{bin_id:97,price_quote_per_gns:7,gns:15,quote:0},{bin_id:103,price_quote_per_gns:2,gns:0,quote:18}]};
+r=run('dexTargetDepth(lb,12,"buy")');assert.equal(r.status,'Modeled');near(r.g,15);near(r.q,65);near(r.usd,130);near(r.landingUsd,14);
+r=run('dexTargetDepth(lb,5,"sell")');assert.equal(r.status,'Modeled');near(r.g,9);near(r.q,32);near(r.usd,64);near(r.landingUsd,4);
+assert.equal(run('dexTargetDepth(lb,10,"buy").g'),10);assert.equal(run('dexTargetDepth(lb,15,"buy").g'),null);
+assert.equal(run('dexTargetDepth(lb,8,"buy").status'),'Already at or beyond target');
+for(const bad of ['{window_only:true}','{reserve_status:"unknown"}','{total_reserve_gns:31}','{active_bin:98}','{quote_price_timestamp:9999}','{block_hash:null}','{sparse_bins_outside_window:[lb.bins[0]]}'])assert.equal(run(`dexTargetDepth({...lb,...${bad}},12,"buy").g`),null);
+assert.equal(run('dexTargetDepth({...lb,total_reserve_gns:20,bins:[{...lb.bins[0],gns:0},...lb.bins.slice(1)]},9,"buy").g'),null);
+assert.equal(run('dexTargetDepthSummary([pool,cp,lb,lb],12,"buy").modeled'),3);
 // Custody weighting uses only known nonnegative pool values and separates already-beyond pools.
 ctx.coverRows=[{pool:ctx.pool,status:'Modeled'},{pool:{...ctx.pool,address:'0x'+'2'.repeat(40)},status:'Full tick profile required'},{pool:{...ctx.pool,address:'0x'+'3'.repeat(40)},status:'Already at or beyond target'},{pool:{...ctx.pool,address:'0x'+'4'.repeat(40)},status:'Full tick profile required'}];
 ctx.custody={rows:[{key:'arbitrum/'+ctx.pool.address,v:60},{key:'arbitrum/0x'+'2'.repeat(40),v:30},{key:'arbitrum/0x'+'3'.repeat(40),v:10},{key:'arbitrum/0x'+'4'.repeat(40),v:null}]};

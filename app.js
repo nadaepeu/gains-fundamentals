@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.50';
+const DASHBOARD_VERSION='3.51';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1506,6 +1506,34 @@ function dexTargetDepth(r,targetUsd,side){
         if(!(g>0&&q>0&&Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)))return fail('Invalid modeled amount');
         return {status:'Modeled',g,q,usd:q*mark,spot:p*mark};
     }
+    if(r.profile_kind==='liquidity_book'){
+        // Fixed price within each bin. Clear output reserves before the first
+        // funded bin at or beyond the target; entering that bin requires a
+        // further positive trade, which is not included in this lower bound.
+        if(!r.block_hash||!Number.isInteger(r.block)||!(mark>0&&spot>0))return fail('Missing pin or USD mark');
+        if(!dexFullRange(r)||r.full_range_status!=='reconciled'||r.reserve_status!=='observed')return fail('Reconciled full bin profile required');
+        const t=target/mark,ids=new Set(),bins=[];
+        if(!(t>0&&Number.isFinite(t))||!Number.isInteger(r.active_bin))return fail('Invalid bin profile');
+        for(const b of [...arr(r.bins),...arr(r.sparse_bins_outside_window)]){
+            const p=num(b.price_quote_per_gns),g=num(b.gns),q=num(b.quote),id=b.bin_id;
+            if(!Number.isInteger(id)||id<0||id>=2**24||ids.has(id)||!(p>0)||g===null||q===null||g<0||q<0)return fail('Invalid bin profile');
+            ids.add(id);bins.push({id,p,g,q});
+        }
+        bins.sort((a,b)=>a.p-b.p);
+        const active=bins.find(b=>b.id===r.active_bin),tg=num(r.total_reserve_gns),tq=num(r.total_reserve_quote);
+        const sum=k=>bins.reduce((s,b)=>s+b[k],0),same=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=Math.max(Math.abs(a),Math.abs(b))*1e-10;
+        if(!active||!same(active.p,spot)||tg===null||tq===null||tg<0||tq<0||!same(sum('g'),tg)||!same(sum('q'),tq))return fail('Bin reserves do not reconcile');
+        if(!bins.every((b,i)=>(!i||b.p>bins[i-1].p)&&!(b.id!==r.active_bin&&(b.p<spot&&b.g>0||b.p>spot&&b.q>0))))return fail('Invalid bin profile');
+        if(tg===0&&tq===0)return fail('Empty bin reserves');
+        if(buy?t<=spot:t>=spot)return fail('Already at or beyond target');
+        const path=(buy?bins:bins.slice().reverse()).filter(b=>(buy?b.p>=active.p:b.p<=active.p)&&(buy?b.g>0:b.q>0));
+        const landing=path.findIndex(b=>buy?b.p>=t:b.p<=t);
+        if(landing<0)return fail('No funded bin at or beyond target');
+        let g=0,q=0;
+        for(const b of path.slice(0,landing)){if(buy){g+=b.g;q+=b.g*b.p;}else{q+=b.q;g+=b.q/b.p;}}
+        if(!(g>0&&q>0&&Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)))return fail('Target bin is first available; entry amount unknown');
+        return {status:'Modeled',g,q,usd:q*mark,spot:spot*mark,landingUsd:path[landing].p*mark};
+    }
     if(r.profile_kind!=='concentrated_ticks'||!dexFullRange(r))return fail('Full tick profile required');
     if(!r.block_hash||!Number.isInteger(r.block)||!(mark>0&&spot>0))return fail('Missing pin or USD mark');
     const t=target/mark;if(!(t>0&&Number.isFinite(t)))return fail('Invalid target');
@@ -1552,8 +1580,8 @@ function dexTargetDepthPanel(){
     const results=targets.map(target=>{const side=target>ref?'buy':'sell',depth=dexTargetDepthSummary(profiles,target,side);return {target,side,...depth,custody:dexTargetCustodyCoverage(depth.rows,custody)};});
     const fmt=v=>'$'+dexPriceText(v),label=x=>esc(chain(x.chain)+' · '+(x.venue||'DEX')+' · '+(x.pair||x.address));
     const headline=table(['Target USD / GNS','Direction','GNS units','Quote USD (gross)','Modeled pools','Known custody covered','Already beyond'],results,x=>[esc(fmt(x.target)),x.side==='buy'?'Buy GNS':'Sell GNS',vaultAmount(x.g),vaultDollar(x.usd),x.modeled+'/'+x.total,x.custody.share===null?'—':pct(x.custody.share),x.already]);
-    const details=results.map(x=>`<details class="holdings-detail"><summary>${esc(fmt(x.target))} · ${x.side} · ${x.modeled}/${x.total} pools modeled</summary>${kpis(kpi('Modeled pool custody',vaultDollar(x.custody.knownPools?x.custody.modeled:null)),kpi('Excluded pool custody',vaultDollar(x.custody.knownPools?x.custody.excluded:null)),kpi('Already-beyond custody',vaultDollar(x.custody.knownPools?x.custody.already:null)),kpi('Fully priced custody',vaultDollar(x.custody.knownPools?x.custody.known:null),x.custody.knownPools+'/'+x.total+' pools'),kpi('Unknown custody',String(x.custody.unknownPools),'Pools excluded from capital denominator'))}${table(['Pool','GNS units','Quote units','Quote asset','Quote USD','Status'],x.rows,z=>[label(z.pool),vaultAmount(z.g),vaultAmount(z.q),esc(dexQuoteAsset(z.pool)),vaultDollar(z.usd),esc(z.status)])}</details>`).join('');
-    return panel('Modeled cumulative depth to target price','Frictionless movement from each pool’s own observed spot to a common USD target, across validated full-range concentrated-liquidity profiles and complete constant-product reserves. Buy rows show GNS removed and quote deposited; sell rows show GNS deposited and quote removed. Values exclude fees, rounding, dynamic fee changes, gas, routing and market movements. Not executable quotes.',`<p class="sub">Reference ${esc(fmt(ref))}. Full tick profiles require continuous positive liquidity to the target; constant-product pools use x × y = k and the reserve ratio. Both require valid USD quote marks. Already-beyond pools, zero-liquidity gaps, bounded profiles, invalid reserves and Liquidity Book pools are excluded; their amounts are unknown or not applicable, never assumed zero. Independent pools may have different pinned blocks. Known custody covered measures the share of fully priced, pinned pool contract balances in modeled pools, not the share of executable market depth. Unknown custody is excluded from that denominator. See each target for the capital breakdown.</p>`+headline+`<details class="holdings-detail"><summary>Per-target pool amounts and exclusions</summary>${details}</details>`);
+    const details=results.map(x=>`<details class="holdings-detail"><summary>${esc(fmt(x.target))} · ${x.side} · ${x.modeled}/${x.total} pools modeled</summary>${kpis(kpi('Modeled pool custody',vaultDollar(x.custody.knownPools?x.custody.modeled:null)),kpi('Excluded pool custody',vaultDollar(x.custody.knownPools?x.custody.excluded:null)),kpi('Already-beyond custody',vaultDollar(x.custody.knownPools?x.custody.already:null)),kpi('Fully priced custody',vaultDollar(x.custody.knownPools?x.custody.known:null),x.custody.knownPools+'/'+x.total+' pools'),kpi('Unknown custody',String(x.custody.unknownPools),'Pools excluded from capital denominator'))}${table(['Pool','GNS units','Quote units','Quote asset','Quote USD','Target bin USD','Status'],x.rows,z=>[label(z.pool),vaultAmount(z.g),vaultAmount(z.q),esc(dexQuoteAsset(z.pool)),vaultDollar(z.usd),z.landingUsd>0?esc(fmt(z.landingUsd)):'—',esc(z.status)])}</details>`).join('');
+    return panel('Modeled cumulative depth to target price','Frictionless movement from each pool’s own observed spot to a common USD target, across validated full-range concentrated-liquidity profiles, complete constant-product reserves and reconciled Liquidity Book bins. Buy rows show GNS removed and quote deposited; sell rows show GNS deposited and quote removed. Values exclude fees, rounding, dynamic fee changes, gas, routing and market movements. Not executable quotes.',`<p class="sub">Reference ${esc(fmt(ref))}. Full tick profiles require continuous positive liquidity to the target; constant-product pools use x × y = k and the reserve ratio. Liquidity Book depth clears funded bins before the first funded bin at or beyond the target (a discrete price step); the additional positive trade to enter that bin is omitted, so amounts are lower bounds. All models require valid USD quote marks. Already-beyond pools, tick liquidity gaps, bounded profiles, empty or invalid reserves and unreachable bin targets are excluded; their amounts are unknown or not applicable, never assumed zero. Independent pools may have different pinned blocks. Known custody covered measures the share of fully priced, pinned pool contract balances in modeled pools, not the share of executable market depth. Unknown custody is excluded from that denominator. See each target for the capital breakdown.</p>`+headline+`<details class="holdings-detail"><summary>Per-target pool amounts and exclusions</summary>${details}</details>`);
 }
 function dexPoolStatus(r){
     if(r.status==='observed_reserves')return 'Constant-product reserves';
