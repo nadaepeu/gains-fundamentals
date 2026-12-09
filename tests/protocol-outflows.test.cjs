@@ -59,6 +59,14 @@ assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"important","2026-
 assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"all",today).matching.length'),19);
 assert.match(run('flowAssetCell({chain:"base",token:fixture.chains[0].token})'),/class="flow-asset-contract"/);
 assert.match(run('flowAssetCell({chain:"base",token:fixture.chains[0].token})'),new RegExp('https://basescan.org/address/'+token));
+assert.match(run('flowAssetCell({chain:"base",token:fixture.chains[0].token})'),/GNS · 0x444444…4444/);
+const previousAssets=ctx.fixture.wallet_tokens;ctx.fixture.wallet_tokens=[];
+const compactAsset=run('flowAssetCell({chain:"base",token:fixture.chains[0].token})');
+assert.match(compactAsset,/>GNS ↗<\/a>/);
+assert.ok(!compactAsset.includes(token.slice(0,8)+'…'+token.slice(-4)));
+assert.ok(compactAsset.includes('title="'+token+'"'));
+assert.equal((compactAsset.match(/class="copy-wallet-address"/g)||[]).length,1);
+ctx.fixture.wallet_tokens=previousAssets;
 assert.match(run('flowAssetContract({chain:"base",token:fixture.chains[0].token},true)'),new RegExp('data-address="'+token+'"'));
 assert.match(fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),/id="flowDrillMode"><option value="important" selected>/);
 console.log('Important asset transactions: material multi-log ranking, today UTC, latest retained day, direction, all view and exact contract links passed.');

@@ -240,6 +240,27 @@ function overviewCoverageRows(mode,rows){
         return {...r,collateralization_pct:ratio!==null&&ratio>=0?ratio:null,coverageNet:net===null||r.price===null?null:net*r.price};
     });
 }
+// Use the same coherent evolving accounting basis as the Overview vault table.
+// A 5 percentage-point buffer is a dashboard watch threshold, not a protocol rule.
+function overviewVaultRiskRows(rows,now=Date.now()){
+    return overviewCoverageRows('evolving',rows).map(r=>{
+        const ratio=r.collateralization_pct, stamp=Date.parse(r.group?.utc);
+        const stale=!Number.isFinite(stamp)||!Number.isFinite(now)||stamp>now+300000||now-stamp>PUBLISHED_VAULT_MAX_AGE_MS;
+        return {...r,stale,risk:ratio===null?'unavailable':ratio<100?'shortfall':ratio<105?'watch':'normal'};
+    }).sort((a,b)=>(a.collateralization_pct??Infinity)-(b.collateralization_pct??Infinity));
+}
+function overviewVaultRisk(){
+    const rows=overviewVaultRiskRows(liveVaultRows(arr(data.vaults),'evolving')), flagged=rows.filter(r=>r.risk==='shortfall'||r.risk==='watch');
+    const missing=rows.filter(r=>r.risk==='unavailable'),stale=rows.filter(r=>r.stale&&r.risk!=='unavailable');
+    const counts=`${rows.length-missing.length}/${rows.length} observed · ${rows.filter(r=>r.risk==='shortfall').length} below 100% · ${rows.filter(r=>r.risk==='watch').length} within watch band${stale.length?' · '+stale.length+' stale':''}`;
+    const cards=flagged.map(r=>{
+        const ratio=r.collateralization_pct, short=r.risk==='shortfall',label=short?'Below 100%':'Thin buffer',net=vaultNetFor(r,'evolving'),amount=r.coverageNet===null?'USD unavailable':usd(Math.abs(r.coverageNet));
+        return `<div class="vault-risk-item ${short?'vault-risk-shortfall':'vault-risk-watch'}"><div class="vault-risk-heading"><strong>${link(r.contract,chain(r.chain)+' / '+r.vault)}</strong><span>${label}</span></div><div class="vault-risk-value">${fmt(ratio,3)}%</div><div class="vault-risk-track" role="img" aria-label="${esc(fmt(ratio,3)+'% evolving coverage; 100% reference line; scale 0 to 120%')}"><span class="vault-risk-fill" style="width:${Math.min(100,ratio/120*100)}%"></span><span class="vault-risk-threshold"></span></div><div class="vault-risk-detail">${net===null?'Accounting amount unavailable':esc(amount+' accounting '+(short?'shortfall':'surplus')+' · ')+vaultAmount(rawVaultNet(r,'evolving'),r.asset_symbol,true)}</div><small>${esc(r.group?.source||'Observation unavailable')} · ${esc(dt(r.group?.utc))}${r.stale?' · Stale or unverified time':''}</small></div>`;
+    }).join('');
+    const empty=flagged.length?'':`<p class="sub">${rows.length&&!missing.length&&!stale.length?'No observed vaults below 105%.':'No flagged readings available; coverage or freshness is incomplete.'}</p>`;
+    const gaps=missing.length?`<p class="sub">Unavailable: ${esc(missing.map(r=>chain(r.chain)+' / '+r.vault).join(', '))}</p>`:'';
+    return panel('Vault risk watch','Current evolving accounting coverage, not cash solvency or proof of ownership. Below 100% is an accounting shortfall; 100–<105% is a dashboard watch band. Dashed line = 100%.',`<p class="overview-basis">Current coverage · independent of reporting period · ${esc(counts)}</p><div class="vault-risk-grid">${cards}</div>${empty}${gaps}<div class="sub vault-risk-footer">Watch band: 100%–under 105% · Dashed line: 100% · USD marks from snapshot. <a href="#vaults">View vault health →</a></div>`);
+}
 function overviewVaultCoverage(p=valuationPeriod){
     const mode='evolving';
     const rows=overviewCoverageRows(mode,liveVaultRows(arr(data.vaults),mode)), basis=vaultBasisLabel(mode);

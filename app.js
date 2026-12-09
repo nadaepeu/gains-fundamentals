@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.24';
+const DASHBOARD_VERSION='4.25';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1290,7 +1290,7 @@ function overview(){
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`);
     const financialEvidence=protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Ownership and restrictions not established.'))+overviewChainFees(vp);
     return head('Protocol overview','Financial snapshot')+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
-        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${traderPnlPanel(true,vp)}${summary}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
+        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${summary}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.
@@ -1472,11 +1472,18 @@ function protocolFlowDrillRows(drill,direction='all',page=1,mode='all',today=new
     const current=Math.min(pages,Math.max(1,Number.isInteger(page)?page:1));
     return {matching,rows:matching.slice((current-1)*FLOW_DRILL_PAGE_SIZE,current*FLOW_DRILL_PAGE_SIZE),current,pages,total:eligible.length,recentDay,today,large,transactionCount:new Set(matching.map(r=>r.transaction)).size};
 }
-function flowAssetContract(g,full=false){
-    const token=addressKey(g.token);if(!token||!explorers[g.chain])return esc(g.token||'—');
-    return link(explorers[g.chain]+'/address/'+token,full?token:token.slice(0,8)+'…'+token.slice(-4))+`<button type="button" class="copy-wallet-address" data-address="${esc(token)}" title="Copy asset contract" aria-label="Copy asset contract ${esc(token)}">⧉</button>`;
+function flowAssetContract(g,full=false,label=null){
+    const token=addressKey(g.token);if(!token||!explorers[g.chain])return esc(label||g.token||'—');
+    const text=full?token:label||token.slice(0,8)+'…'+token.slice(-4);
+    return `<a href="${esc(explorers[g.chain]+'/address/'+token)}" target="_blank" rel="noopener noreferrer" title="${esc(token)}" aria-label="${esc(text+' contract '+token)}">${esc(text)} ↗</a><button type="button" class="copy-wallet-address" data-address="${esc(token)}" title="Copy asset contract ${esc(token)}" aria-label="Copy asset contract ${esc(token)}">⧉</button>`;
 }
-function flowAssetCell(g){return `<span class="flow-asset-symbol">${esc(displayTokenSymbol(walletKnownToken(g)))}</span><span class="flow-asset-contract">${flowAssetContract(g)}</span>`;}
+function flowAssetLabel(g){
+    const symbol=displayTokenSymbol(walletKnownToken(g)),token=addressKey(g.token);
+    const candidates=[...arr(data.chains).filter(r=>r.chain===g.chain).map(r=>r.token),...arr(data.wallet_tokens).filter(r=>r.chain===g.chain).map(r=>r.token),...arr(data.vaults).filter(r=>r.chain===g.chain).map(r=>r.asset),...arr(data.dex_positions).filter(r=>r.chain===g.chain).flatMap(r=>arr(r.tokens).map(t=>t.token)),'0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9'];
+    const collision=token&&candidates.some(t=>addressKey(t)&&addressKey(t)!==token&&displayTokenSymbol(walletKnownToken({chain:g.chain,token:t}))===symbol);
+    return collision?symbol+' · '+token.slice(0,8)+'…'+token.slice(-4):symbol;
+}
+function flowAssetCell(g){return `<span class="flow-asset-contract">${flowAssetContract(g,false,flowAssetLabel(g))}</span>`;}
 function protocolFlowDrillButton(g,rows,value,period=null,activePeriod='all'){
     const key=JSON.stringify([g.chain,g.token,period]);
     protocolFlowDrills.set(key,{group:g,period,rows,value,symbol:displayTokenSymbol(walletKnownToken(g)),archive:dailyMovementMonth,from:dailyMovementFrom,to:dailyMovementTo,activePeriod});
@@ -2719,6 +2726,27 @@ function overviewCoverageRows(mode,rows){
         const ratio=vaultRatioFor(r,mode), net=vaultNetFor(r,mode);
         return {...r,collateralization_pct:ratio!==null&&ratio>=0?ratio:null,coverageNet:net===null||r.price===null?null:net*r.price};
     });
+}
+// Use the same coherent evolving accounting basis as the Overview vault table.
+// A 5 percentage-point buffer is a dashboard watch threshold, not a protocol rule.
+function overviewVaultRiskRows(rows,now=Date.now()){
+    return overviewCoverageRows('evolving',rows).map(r=>{
+        const ratio=r.collateralization_pct, stamp=Date.parse(r.group?.utc);
+        const stale=!Number.isFinite(stamp)||!Number.isFinite(now)||stamp>now+300000||now-stamp>PUBLISHED_VAULT_MAX_AGE_MS;
+        return {...r,stale,risk:ratio===null?'unavailable':ratio<100?'shortfall':ratio<105?'watch':'normal'};
+    }).sort((a,b)=>(a.collateralization_pct??Infinity)-(b.collateralization_pct??Infinity));
+}
+function overviewVaultRisk(){
+    const rows=overviewVaultRiskRows(liveVaultRows(arr(data.vaults),'evolving')), flagged=rows.filter(r=>r.risk==='shortfall'||r.risk==='watch');
+    const missing=rows.filter(r=>r.risk==='unavailable'),stale=rows.filter(r=>r.stale&&r.risk!=='unavailable');
+    const counts=`${rows.length-missing.length}/${rows.length} observed · ${rows.filter(r=>r.risk==='shortfall').length} below 100% · ${rows.filter(r=>r.risk==='watch').length} within watch band${stale.length?' · '+stale.length+' stale':''}`;
+    const cards=flagged.map(r=>{
+        const ratio=r.collateralization_pct, short=r.risk==='shortfall',label=short?'Below 100%':'Thin buffer',net=vaultNetFor(r,'evolving'),amount=r.coverageNet===null?'USD unavailable':usd(Math.abs(r.coverageNet));
+        return `<div class="vault-risk-item ${short?'vault-risk-shortfall':'vault-risk-watch'}"><div class="vault-risk-heading"><strong>${link(r.contract,chain(r.chain)+' / '+r.vault)}</strong><span>${label}</span></div><div class="vault-risk-value">${fmt(ratio,3)}%</div><div class="vault-risk-track" role="img" aria-label="${esc(fmt(ratio,3)+'% evolving coverage; 100% reference line; scale 0 to 120%')}"><span class="vault-risk-fill" style="width:${Math.min(100,ratio/120*100)}%"></span><span class="vault-risk-threshold"></span></div><div class="vault-risk-detail">${net===null?'Accounting amount unavailable':esc(amount+' accounting '+(short?'shortfall':'surplus')+' · ')+vaultAmount(rawVaultNet(r,'evolving'),r.asset_symbol,true)}</div><small>${esc(r.group?.source||'Observation unavailable')} · ${esc(dt(r.group?.utc))}${r.stale?' · Stale or unverified time':''}</small></div>`;
+    }).join('');
+    const empty=flagged.length?'':`<p class="sub">${rows.length&&!missing.length&&!stale.length?'No observed vaults below 105%.':'No flagged readings available; coverage or freshness is incomplete.'}</p>`;
+    const gaps=missing.length?`<p class="sub">Unavailable: ${esc(missing.map(r=>chain(r.chain)+' / '+r.vault).join(', '))}</p>`:'';
+    return panel('Vault risk watch','Current evolving accounting coverage, not cash solvency or proof of ownership. Below 100% is an accounting shortfall; 100–<105% is a dashboard watch band. Dashed line = 100%.',`<p class="overview-basis">Current coverage · independent of reporting period · ${esc(counts)}</p><div class="vault-risk-grid">${cards}</div>${empty}${gaps}<div class="sub vault-risk-footer">Watch band: 100%–under 105% · Dashed line: 100% · USD marks from snapshot. <a href="#vaults">View vault health →</a></div>`);
 }
 function overviewVaultCoverage(p=valuationPeriod){
     const mode='evolving';

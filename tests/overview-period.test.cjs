@@ -6,6 +6,15 @@ const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,documen
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);run('data=validate(JSON.parse(JSON.stringify(snapshot)))');
 const get=s=>JSON.parse(run(`JSON.stringify(${s})`));
+const riskHtml=run('overviewVaultRisk()');
+assert.match(riskHtml,/Vault risk watch/);
+assert.match(riskHtml,/Current coverage · independent of reporting period/);
+assert.doesNotMatch(riskHtml,/&lt;span class=/);
+const now=Date.parse(snapshot.observed_at);
+ctx.riskFixture=[{evolvingRatio:55.5,evolvingNet:-200,price:1,group:{utc:snapshot.observed_at}},{evolvingRatio:100,evolvingNet:0,price:1,group:{utc:snapshot.observed_at}},{evolvingRatio:104.999,evolvingNet:1,price:null,group:{utc:snapshot.observed_at}},{evolvingRatio:105,evolvingNet:5,price:1,group:{utc:snapshot.observed_at}},{evolvingRatio:null,evolvingNet:null,price:null},{evolvingRatio:0,evolvingNet:-10,price:1,group:{utc:new Date(now-10800000).toISOString()}}];
+const risk=get(`overviewVaultRiskRows(riskFixture,${now})`);
+assert.deepEqual(risk.map(r=>r.risk),['shortfall','shortfall','watch','watch','normal','unavailable']);
+assert.equal(risk[0].stale,true);assert.equal(risk[1].coverageNet,-200);assert.equal(risk[2].coverageNet,0);assert.equal(risk[3].coverageNet,null);assert.equal(risk[5].collateralization_pct,null);
 for(const [p,label] of [['1d','Day'],['7d','Week'],['30d','Month (30 days)'],['365d','Year (365 days)'],['all','All time']]){
   run(`valuationPeriod='${p}';yieldPeriod='30d';distributionPeriod='365d'`);
   const html=run('overview()'),f=get(`overviewFinancialPeriod(gains(),'${p}')`);
@@ -18,6 +27,7 @@ for(const [p,label] of [['1d','Day'],['7d','Week'],['30d','Month (30 days)'],['3
   assert.match(html,/Unchanged:<\/strong> current balances/);
   assert.match(html,/Current snapshot · independent of reporting period/);
   assert.ok(html.includes('Historical APY follows '+label));
+  assert.ok(html.includes(riskHtml));assert.ok(html.indexOf('Vault risk watch')<html.indexOf('Trader P&amp;L · vault settlement proxy'));
   assert.ok(html.includes('Trader P&amp;L · vault settlement proxy · '+label));
   assert.match(html,/Fixed 30 completed UTC days · independent of reporting period|Historical trader settlement data unavailable/);
   assert.equal((html.match(/overview-selected-period/g)||[]).length,1);

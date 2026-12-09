@@ -176,11 +176,18 @@ function protocolFlowDrillRows(drill,direction='all',page=1,mode='all',today=new
     const current=Math.min(pages,Math.max(1,Number.isInteger(page)?page:1));
     return {matching,rows:matching.slice((current-1)*FLOW_DRILL_PAGE_SIZE,current*FLOW_DRILL_PAGE_SIZE),current,pages,total:eligible.length,recentDay,today,large,transactionCount:new Set(matching.map(r=>r.transaction)).size};
 }
-function flowAssetContract(g,full=false){
-    const token=addressKey(g.token);if(!token||!explorers[g.chain])return esc(g.token||'—');
-    return link(explorers[g.chain]+'/address/'+token,full?token:token.slice(0,8)+'…'+token.slice(-4))+`<button type="button" class="copy-wallet-address" data-address="${esc(token)}" title="Copy asset contract" aria-label="Copy asset contract ${esc(token)}">⧉</button>`;
+function flowAssetContract(g,full=false,label=null){
+    const token=addressKey(g.token);if(!token||!explorers[g.chain])return esc(label||g.token||'—');
+    const text=full?token:label||token.slice(0,8)+'…'+token.slice(-4);
+    return `<a href="${esc(explorers[g.chain]+'/address/'+token)}" target="_blank" rel="noopener noreferrer" title="${esc(token)}" aria-label="${esc(text+' contract '+token)}">${esc(text)} ↗</a><button type="button" class="copy-wallet-address" data-address="${esc(token)}" title="Copy asset contract ${esc(token)}" aria-label="Copy asset contract ${esc(token)}">⧉</button>`;
 }
-function flowAssetCell(g){return `<span class="flow-asset-symbol">${esc(displayTokenSymbol(walletKnownToken(g)))}</span><span class="flow-asset-contract">${flowAssetContract(g)}</span>`;}
+function flowAssetLabel(g){
+    const symbol=displayTokenSymbol(walletKnownToken(g)),token=addressKey(g.token);
+    const candidates=[...arr(data.chains).filter(r=>r.chain===g.chain).map(r=>r.token),...arr(data.wallet_tokens).filter(r=>r.chain===g.chain).map(r=>r.token),...arr(data.vaults).filter(r=>r.chain===g.chain).map(r=>r.asset),...arr(data.dex_positions).filter(r=>r.chain===g.chain).flatMap(r=>arr(r.tokens).map(t=>t.token)),'0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9'];
+    const collision=token&&candidates.some(t=>addressKey(t)&&addressKey(t)!==token&&displayTokenSymbol(walletKnownToken({chain:g.chain,token:t}))===symbol);
+    return collision?symbol+' · '+token.slice(0,8)+'…'+token.slice(-4):symbol;
+}
+function flowAssetCell(g){return `<span class="flow-asset-contract">${flowAssetContract(g,false,flowAssetLabel(g))}</span>`;}
 function protocolFlowDrillButton(g,rows,value,period=null,activePeriod='all'){
     const key=JSON.stringify([g.chain,g.token,period]);
     protocolFlowDrills.set(key,{group:g,period,rows,value,symbol:displayTokenSymbol(walletKnownToken(g)),archive:dailyMovementMonth,from:dailyMovementFrom,to:dailyMovementTo,activePeriod});
