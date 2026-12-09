@@ -27,3 +27,6 @@ assert.match(run('data=fixture;treasuryLpInventoryPanel()'),/Current underlying 
 assert.match(run('treasuryLpInventoryPanel()'),/40 GNS/);
 assert.doesNotMatch(run('treasuryLpInventoryPanel()'),/&lt;span class=&quot;vault-amount/);
 console.log('Treasury LP native inventory: grouped assets, chain filter, missing balances and ownership guards passed.');
+
+assert.doesNotMatch(run('data=fixture;treasuryGnsLiquidityPanel()'),/&lt;span class=&quot;vault-amount/);
+assert.match(run('treasuryGnsLiquidityPanel()'),/aria-label="LP principal 40 GNS"/);

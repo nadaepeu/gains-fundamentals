@@ -41,3 +41,5 @@ assert.match(run("referencePeriodComparison(periods,g,'2026-12-08','7d')"),/123\
 assert.match(run("referencePeriodComparison(periods,g,'2026-12-08','7d')"),/2 \/ 7/);
 assert.match(run("referencePeriodComparison(periods,g,'2026-12-07','7d')"),/unavailable/);
 assert.match(run("referencePeriodComparison(periods,g,'2026-12-08','30d')"),/unavailable/);
+
+assert.match(run('data.aggregates.independent_revenue={status:"observed_only",day_utc:"2026-12-08",...periods};independentRevenuePanel("7d")'),/Latest completed day · 2026-12-08 UTC/);
