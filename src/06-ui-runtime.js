@@ -111,7 +111,7 @@ registerMetricHelp('Side','Long or short direction of the position. Long gains f
 registerMetricHelp('Entry price','Opening price recorded for the position, in the market pair’s price units.');
 registerMetricHelp('Mark price','Observed reference price in the market pair’s units. May differ from the execution or oracle price; see the timestamp and source.');
 registerMetricHelp('Index price','Separate timestamped gTrade v4 reference for liquidation checks, not the execution mark. Not a verified liquidation threshold.');
-registerMetricHelp('Price kind','Origin of the gross valuation mark: gTrade v4 feed, explicitly mapped external crypto fallback, or a legacy unspecified source. Core market skew remains uncalculated.');
+registerMetricHelp('Price kind','Origin of the gross valuation mark: gTrade v4 feed, explicitly mapped external crypto or forex fallback, or a legacy unspecified source. Core market skew remains uncalculated.');
 registerMetricHelp('Gross PnL (asset)','Indicative signed gross price-move PnL in original collateral units, before fees and funding. Compare native values only within the same collateral denomination.');
 registerMetricHelp('Gross PnL %','Estimated gross unrealized profit or loss divided by current position collateral, times 100. Excludes funding, borrowing and trading fees and is unavailable without valid inputs.');
 registerMetricHelp('Gross PnL USD|Gross PnL','Estimated gross unrealized profit or loss from the entry-to-mark move and leveraged exposure, before fees and funding. Priced positions only.');

@@ -17,3 +17,11 @@ run('data=JSON.parse(JSON.stringify(sample));data.aggregates.gns_distribution.tr
 let mixed=run('positionMarkSources()[0]');assert.equal(mixed.native,3);assert.equal(mixed.stream,2);assert.equal(mixed.snapshot,1);assert.equal(mixed.nativeUsd,1100);
 assert.equal(run('positionMarkKind({mark_kind:"gtrade_charts_mark",mark_source:"https://backend-pricing.eu.gains.trade/charts",mark_price:110})'),'gTrade snapshot');
 run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.mark_coverage.push({kind:"gtrade_charts_mark",positions:1,nominal_exposure_usd:300})');assert.equal(run('positionMarkSources().length'),0);
+run('data=JSON.parse(JSON.stringify(sample));data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.mark_coverage.push({kind:"external_forex_reference",positions:2,nominal_exposure_usd:250});data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.included_rows=5');
+let forex=run('positionMarkSources()[0]');assert.equal(forex.native,2);assert.equal(forex.external,3);assert.equal(forex.externalCrypto,1);assert.equal(forex.externalForex,2);assert.equal(forex.externalUsd,350);
+assert.match(run('positionMarkSourcePanel()'),/Crypto \/ forex/);
+ctx.fxRow={pair:'USD/JPY',side:'long',collateral_index:1,collateral_symbol:'USDC',collateral_units:'100',leverage:'2',entry_price:'100',mark_price:'110',mark_timestamp:stamp,mark_kind:'external_forex_reference',mark_source:'https://www.live-rates.com/rates',collateral_usd:100,gross_pnl_usd:20};
+assert.equal(run('positionMarkKind(fxRow)'),'External forex');assert.ok(Math.abs(run('positionNativePnl(fxRow,time).units')-20)<1e-8);
+assert.equal(run('positionNativePnl({...fxRow,pair:"MKR/USD"},time)'),null);
+assert.equal(run('positionNativePnl({...fxRow,mark_timestamp:fxRow.mark_timestamp-901},time)'),null);
+assert.equal(run('positionNativePnl({...fxRow,mark_source:"https://example.invalid"},time)'),null);

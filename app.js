@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.18';
+const DASHBOARD_VERSION='4.19';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -666,7 +666,7 @@ function positionGrossPct(r){const p=riskNumber(r.gross_pnl_usd),c=riskNumber(r.
 function positionNativePnl(r,observed){
     const amount=riskNumber(r.collateral_units),lev=riskNumber(r.leverage),entry=riskNumber(r.entry_price),mark=riskNumber(r.mark_price),ts=riskNumber(r.mark_timestamp),at=Date.parse(observed)/1000;
     if(!Number.isSafeInteger(r.collateral_index)||r.collateral_index<=0||typeof r.collateral_symbol!=='string'||! /^[A-Za-z0-9._-]{1,20}$/.test(r.collateral_symbol)||!(amount>0&&lev>0&&entry>0&&mark>0)||!['long','short'].includes(r.side)||!Number.isSafeInteger(ts)||!Number.isFinite(at))return null;
-    const kind=positionMarkKind(r),native=kind==='gTrade v4'||kind==='gTrade snapshot',external=kind==='External crypto'&&typeof r.mark_source==='string'&&r.mark_source.startsWith('https://coins.llama.fi/prices/current/coingecko:');
+    const kind=positionMarkKind(r),native=kind==='gTrade v4'||kind==='gTrade snapshot',external=(kind==='External crypto'&&typeof r.mark_source==='string'&&r.mark_source.startsWith('https://coins.llama.fi/prices/current/coingecko:'))||(kind==='External forex'&&r.mark_source==='https://www.live-rates.com/rates'&&['USD/JPY','GBP/USD','GBP/CAD','USD/CAD'].includes(r.pair));
     if(!(native||external)||at-ts>(native?60:900)||ts-at>(native?5:60))return null;
     const roi=(mark/entry-1)*lev*(r.side==='long'?100:-100),units=amount*roi/100;
     if(!Number.isFinite(roi)||!Number.isFinite(units)||Math.abs(units)>=1e30)return null;
@@ -701,21 +701,22 @@ function positionMarkKind(row){
     if(row.mark_kind==='gtrade_v4_mark'&&row.mark_source==='wss://backend-pricing.eu.gains.trade/v4')return 'gTrade v4';
     if(row.mark_kind==='gtrade_charts_mark'&&row.mark_source==='https://backend-pricing.eu.gains.trade/charts')return 'gTrade snapshot';
     if(row.mark_kind==='external_crypto_reference')return 'External crypto';
+    if(row.mark_kind==='external_forex_reference'&&row.mark_source==='https://www.live-rates.com/rates')return 'External forex';
     return riskNumber(row.mark_price)>0?'Legacy / unspecified':'—';
 }
 function positionMarkSources(chains=filtered(data.chains)){
     const source=arr(a().gns_distribution?.trader_staking), result=[];
     for(const c of chains){const e=source.find(r=>r.chain===c.chain)?.open_pnl_estimate, f=e?.input_status?.protocol_feed;if(!e||!Array.isArray(e.mark_coverage))continue;
         const groups=e.mark_coverage,lookup=k=>{const matches=groups.filter(r=>r?.kind===k);return matches.length===1?matches[0]:null;};
-        const n=lookup('gtrade_v4_mark'),h=lookup('gtrade_charts_mark'),x=lookup('external_crypto_reference'), valid=r=>r===null||Number.isSafeInteger(r.positions)&&r.positions>=0&&riskNumber(r.nominal_exposure_usd)!==null&&riskNumber(r.nominal_exposure_usd)>=0;
-        if(!valid(n)||!valid(h)||!valid(x)||groups.length!==(n?1:0)+(h?1:0)+(x?1:0)||(n?.positions||0)+(h?.positions||0)+(x?.positions||0)!==e.included_rows)continue;
-        result.push({chain:c.chain,native:(n?.positions||0)+(h?.positions||0),stream:n?.positions||0,snapshot:h?.positions||0,external:x?.positions||0,nativeUsd:(n?riskNumber(n.nominal_exposure_usd):0)+(h?riskNumber(h.nominal_exposure_usd):0),externalUsd:x?riskNumber(x.nominal_exposure_usd):0,feed:f?.status||'Unknown',pairs:f?.active_pair_count,markPairs:f?.mark_pairs,indexPairs:f?.index_pairs,mismatch:f?.registry_mismatch_pairs});
+        const n=lookup('gtrade_v4_mark'),h=lookup('gtrade_charts_mark'),x=lookup('external_crypto_reference'),fx=lookup('external_forex_reference'), valid=r=>r===null||Number.isSafeInteger(r.positions)&&r.positions>=0&&riskNumber(r.nominal_exposure_usd)!==null&&riskNumber(r.nominal_exposure_usd)>=0;
+        if(!valid(n)||!valid(h)||!valid(x)||!valid(fx)||groups.length!==(n?1:0)+(h?1:0)+(x?1:0)+(fx?1:0)||(n?.positions||0)+(h?.positions||0)+(x?.positions||0)+(fx?.positions||0)!==e.included_rows)continue;
+        result.push({chain:c.chain,native:(n?.positions||0)+(h?.positions||0),stream:n?.positions||0,snapshot:h?.positions||0,external:(x?.positions||0)+(fx?.positions||0),externalCrypto:x?.positions||0,externalForex:fx?.positions||0,nativeUsd:(n?riskNumber(n.nominal_exposure_usd):0)+(h?riskNumber(h.nominal_exposure_usd):0),externalUsd:(x?riskNumber(x.nominal_exposure_usd):0)+(fx?riskNumber(fx.nominal_exposure_usd):0),feed:f?.status||'Unknown',pairs:f?.active_pair_count,markPairs:f?.mark_pairs,indexPairs:f?.index_pairs,mismatch:f?.registry_mismatch_pairs});
     }
     return result;
 }
 function positionMarkSourcePanel(chains=filtered(data.chains)){
     const rows=positionMarkSources(chains);if(!rows.length)return '<p class="sub">Price-source breakdown is not included in this snapshot. Update Monitor and collect fresh data.</p>';
-    return '<h3>Position price sources</h3>'+table(['Network','gTrade priced positions','Stream / snapshot','External priced positions','gTrade nominal exposure','External nominal exposure','Feed mark / active pairs','Feed index / active pairs','Registry mismatches','Feed status'],rows,r=>[esc(chain(r.chain)),fmt(r.native,0),fmt(r.stream,0)+' / '+fmt(r.snapshot,0),fmt(r.external,0),compact(r.nativeUsd),compact(r.externalUsd),fmt(r.markPairs,0)+' / '+fmt(r.pairs,0),fmt(r.indexPairs,0)+' / '+fmt(r.pairs,0),fmt(r.mismatch,0),esc(r.feed)])+'<p class="sub">Gross estimates use timestamped gTrade v4 marks or current official chart snapshots when available, with explicit external crypto fallback. Core-market skew, closing fees, funding and realized adjustments are not calculated. Feed counts measure observed prices, not verified net valuations. '+link('https://docs.gains.trade/developer/integrators/guides/mark-%2B-index-introduction','Mark/index methodology')+'</p>';
+    return '<h3>Position price sources</h3>'+table(['Network','gTrade priced positions','Stream / snapshot','External priced positions','Crypto / forex','gTrade nominal exposure','External nominal exposure','Feed mark / active pairs','Feed index / active pairs','Registry mismatches','Feed status'],rows,r=>[esc(chain(r.chain)),fmt(r.native,0),fmt(r.stream,0)+' / '+fmt(r.snapshot,0),fmt(r.external,0),fmt(r.externalCrypto,0)+' / '+fmt(r.externalForex,0),compact(r.nativeUsd),compact(r.externalUsd),fmt(r.markPairs,0)+' / '+fmt(r.pairs,0),fmt(r.indexPairs,0)+' / '+fmt(r.pairs,0),fmt(r.mismatch,0),esc(r.feed)])+'<p class="sub">Gross estimates use timestamped gTrade v4 marks or current official chart snapshots when available, with explicit external crypto or forex fallback. Core-market skew, closing fees, funding and realized adjustments are not calculated. Feed counts measure observed prices, not verified net valuations. '+link('https://docs.gains.trade/developer/integrators/guides/mark-%2B-index-introduction','Mark/index methodology')+'</p>';
 }
 function positionRiskPanel(chains=filtered(data.chains)){
     const d=positionRiskData(chains),priced=d.rows.filter(r=>riskNumber(r.gross_pnl_usd)!==null),native=d.rows.filter(r=>r.nativePnl!==null),liq=d.rows.filter(r=>r.liq!==null),near=liq.filter(r=>r.liq.distance>0&&r.liq.distance<=2),crossed=liq.filter(r=>r.liq.distance<=0);
@@ -842,7 +843,7 @@ function openPnlPanel(chains=arr(data.chains)){
     const collateralLabel=r=>{const matches=arr(data.vaults).filter(v=>v.chain===r.chain&&num(v.collateral_index)!==null&&num(v.collateral_index)===num(r.collateral_index));return matches.length===1?(displayTokenSymbol(matches[0].asset_symbol)||r.collateral_symbol||matches[0].vault):r.collateral_symbol|| (num(r.collateral_index)!==null?'Collateral #'+r.collateral_index:'—');};
     const rows=(key,sign)=>table(['Network','Market','Position','Collateral asset','Collateral size','Collateral USD','Leverage','Position size','Gross PnL','Gross PnL (asset)','Gross PnL %'],top(key,sign),r=>[esc(chain(r.chain)),esc(r.pair),esc(r.side),esc(collateralLabel(r)),vaultAmount(r.collateral_units),usd(r.collateral_usd),num(r.leverage)>0?fmt(r.leverage,2)+'×':'—',usd(r.notional_usd),colored(usd(r.gross_pnl_usd),r.gross_pnl_usd),positionNativeCell({...r,nativePnl:positionNativePnl(r,estimates.find(e=>e.chain===r.chain)?.open_pnl_estimate?.observed_at)},false),positionRiskCell(positionGrossPct(r),n=>(n>0?'+':'')+compactAmountLabel(n)+'%')]).replace('<th scope="col" class="num">Gross PnL (asset)</th>','<th scope="col" class="num" data-no-sort="true">Gross PnL (asset)</th>');
     const vs=arr(data.vaults).filter(v=>chains.some(c=>c.chain===v.chain)), vaultGroups=estimates.flatMap(r=>arr(r.open_pnl_estimate.vaults).map(x=>({...x,chain:r.chain})));
-    const help='Indicative gross unrealized trader PnL on covered markets from the Gains backend using timestamped gTrade feed or external crypto prices. Core-market skew is not calculated. Not actual net PnL: funding, borrowing, closing fees, realized adjustments and liquidation are excluded. Unpriced positions and duplicate identities are excluded. Rankings are positions, not wallets.';
+    const help='Indicative gross unrealized trader PnL on covered markets from the Gains backend using timestamped gTrade feed or external crypto / forex references. Core-market skew is not calculated. Not actual net PnL: funding, borrowing, closing fees, realized adjustments and liquidation are excluded. Unpriced positions and duplicate identities are excluded. Rankings are positions, not wallets.';
     const values=covered?groups.map(x=>num(x.gross_net_usd)):[], total=values.length&&values.every(x=>x!==null)?values.reduce((n,x)=>n+x,0):null;
     if(!estimates.length)return panel('Open PnL · indicative trader marks',help,'<p class="empty">Open PnL estimates are not included in this snapshot. Position counts remain available under trading activity.</p>');
     if(!covered)return panel('Open PnL · indicative trader marks',help,'<p class="empty">No positions with validated price marks in this snapshot.</p>'+table(['Network','Priced / returned','Coverage'],records,r=>[esc(chain(r.chain)),r.open_pnl_estimate?fmt(r.open_pnl_estimate.included_rows,0)+' / '+fmt(r.open_pnl_estimate.observed_rows,0):'—',esc([r.open_pnl_estimate?.status||'Not collected',r.open_pnl_estimate?.reason].filter(Boolean).join(' · '))])+missingDetails);
@@ -4676,7 +4677,7 @@ registerMetricHelp('Side','Long or short direction of the position. Long gains f
 registerMetricHelp('Entry price','Opening price recorded for the position, in the market pair’s price units.');
 registerMetricHelp('Mark price','Observed reference price in the market pair’s units. May differ from the execution or oracle price; see the timestamp and source.');
 registerMetricHelp('Index price','Separate timestamped gTrade v4 reference for liquidation checks, not the execution mark. Not a verified liquidation threshold.');
-registerMetricHelp('Price kind','Origin of the gross valuation mark: gTrade v4 feed, explicitly mapped external crypto fallback, or a legacy unspecified source. Core market skew remains uncalculated.');
+registerMetricHelp('Price kind','Origin of the gross valuation mark: gTrade v4 feed, explicitly mapped external crypto or forex fallback, or a legacy unspecified source. Core market skew remains uncalculated.');
 registerMetricHelp('Gross PnL (asset)','Indicative signed gross price-move PnL in original collateral units, before fees and funding. Compare native values only within the same collateral denomination.');
 registerMetricHelp('Gross PnL %','Estimated gross unrealized profit or loss divided by current position collateral, times 100. Excludes funding, borrowing and trading fees and is unavailable without valid inputs.');
 registerMetricHelp('Gross PnL USD|Gross PnL','Estimated gross unrealized profit or loss from the entry-to-mark move and leveraged exposure, before fees and funding. Priced positions only.');
