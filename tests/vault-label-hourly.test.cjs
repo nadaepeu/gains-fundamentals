@@ -7,7 +7,11 @@ run('data=snapshot;selectedChain="all"');
 for(const c of ['Arbitrum','Polygon']){const i=c==='Arbitrum'?0:1;assert.match(run(`vaultLink(data.vaults[${i}])`),new RegExp(c+' / gDAI<'));assert.match(run(`aliasButton(aliasRows()[${i}])`),new RegExp(c+' / gDAI<'));}
 assert.equal(run('aliasRows()[0].alias'),'gDAI Vault');
 assert.equal(run('aliasDisplayName({chain:"base",address:aliasRows()[0].address,alias:"Other Vault"})'),'Other Vault');
-ctx.fake={href:v.contract,outerHTML:''};run('applyWalletAliases({querySelectorAll:()=>[fake]})');assert.match(ctx.fake.outerHTML,/Arbitrum \/ gDAI</);assert.doesNotMatch(ctx.fake.outerHTML,/gDAI Vault/);
+// Mirror Element.closest(): normal links have no protected asset-contract ancestor.
+ctx.fake={href:v.contract,outerHTML:'',closest:()=>null};run('applyWalletAliases({querySelectorAll:()=>[fake]})');assert.match(ctx.fake.outerHTML,/Arbitrum \/ gDAI</);assert.doesNotMatch(ctx.fake.outerHTML,/gDAI Vault/);
+// Known vault addresses inside asset-contract cells must retain their explorer links.
+ctx.protectedLink={href:v.contract,outerHTML:'<a>Asset contract</a>',closest:selector=>selector==='.flow-asset-contract'?{}:null};
+run('applyWalletAliases({querySelectorAll:()=>[protectedLink]})');assert.equal(ctx.protectedLink.outerHTML,'<a>Asset contract</a>');
 const key='arbitrum/'+addr+'/'+asset,mark=(hour,block,share)=>({block,block_hash:'0x'+block.toString(16).padStart(64,'0'),block_utc:hour,assets_per_share:share,share_decimals:18,asset_decimals:18}),entry=(h,m)=>({hour:h,vaults:{[key]:m}}),h=n=>`2026-12-09T${String(n).padStart(2,'0')}:00:00Z`;
 ctx.rows=[entry(h(8),mark(h(8),8,1)),entry(h(9),mark(h(9),9,1.01)),entry(h(11),mark(h(11),11,1.02)),entry(h(12),{...mark(h(12),12,1.03),asset_decimals:6}),entry(h(13),mark('2026-12-09T12:59:00Z',13,1.04))];
 let result=run('vaultHourlyShareSeries(data.vaults[0],"24h",rows,data.observed_at)');assert.equal(result.length,3);assert.equal(result[0].return_pct,null);assert.ok(Math.abs(result[1].return_pct-1)<1e-8);assert.equal(result[2].return_pct,null);
