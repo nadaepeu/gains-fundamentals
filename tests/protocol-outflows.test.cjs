@@ -19,3 +19,26 @@ assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Inflow").length'
 assert.equal(run('String(protocolFlowSummary(report,protocolFlowRows(report)).groups[0].inRaw)'), '1000000');
 assert.equal(run('String(protocolFlowSummary(report,protocolFlowRows(report)).groups[0].outRaw)'), '2000000');
 console.log('Protocol outflows: mirrored log deduplication, conflicts, self transfers, burns, scope, UTC and route integration passed.');
+// Drill-down must use exactly the same chain/contract/period rows as the summary.
+ctx.report.daily=[{day,chain:'base',token,price_usd:2}];
+const secondDay=new Date((ts+86400)*1000).toISOString().slice(0,10),token2=addr(8);
+ctx.fixture.wallet_tokens=[{chain:'base',token:token2,symbol:'GNS'}]; // same ticker, different contract
+ctx.report.events.push(event(other,safe,10,{token:token2}),event(other,safe,11,{timestamp:ts+86400,day:secondDay}),event(other,safe,12,{chain:'arbitrum'}));
+ctx.report.events.push(...Array.from({length:205},(_,i)=>event(other,safe,100+i,{raw:'123456789012345678901',decimals:18}))); // exact native precision
+run('data=fixture;selectedChain="base";dailyMovementGroup="day";protocolFlowPanel(report,protocolFlowRows(report))');
+ctx.key=JSON.stringify(['base',token,null]);ctx.periodKey=JSON.stringify(['base',token,day]);
+assert.equal(run('protocolFlowDrills.get(key).rows.length'),209);
+assert.equal(run('protocolFlowDrillRows(protocolFlowDrills.get(key),"Inflow",3).rows.length'),7);
+assert.equal(run('protocolFlowDrillRows(protocolFlowDrills.get(key),"Outflow",1).matching.length'),2);
+assert.equal(run('protocolFlowDrills.get(periodKey).rows.length'),208);
+assert.equal(run('protocolFlowDrills.get(key).rows.every(r=>r.chain==="base"&&r.token===JSON.parse(key)[1])'),true);
+assert.equal(run('protocolFlowDrills.get(key).rows.reduce((n,r)=>n+(r.scope==="Inflow"?BigInt(r.raw):0n),0n)===protocolFlowDrills.get(key).group.inRaw'),true);
+assert.match(run('protocolFlowDrillTable(protocolFlowDrills.get(key),protocolFlowDrillRows(protocolFlowDrills.get(key)).rows)'),/123\.456789012345678901 GNS/);
+assert.match(run('protocolFlowDrillTable(protocolFlowDrills.get(key),protocolFlowDrillRows(protocolFlowDrills.get(key)).rows)'),/https:\/\/basescan\.org\/tx\/0x[a-f0-9]{64}/);
+run('dailyGovernance=report;dailyMovementDay='+JSON.stringify(secondDay)+';dailyMovementPanel("treasury")');
+assert.equal(run('protocolFlowDrills.get(key).rows.length'),1);
+assert.equal(run('protocolFlowDrills.get(key).activePeriod'),secondDay);
+run('dailyMovementFrom='+JSON.stringify(day)+';dailyMovementTo='+JSON.stringify(day)+';dailyMovementPanel("treasury")');
+assert.equal(run('protocolFlowDrills.get(key).rows.length'),208);
+assert.equal(run('protocolFlowDrills.get(key).activePeriod'),'all'); // stale active period falls back to all
+console.log('Asset drill-down: exact identity, 200+ logs, pagination, direction, precision, explorer links and active date range passed.');

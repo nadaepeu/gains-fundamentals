@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.17';
+const DASHBOARD_VERSION='4.18';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1387,7 +1387,44 @@ function protocolFlowSummary(report,rows){
     }
     return {external,verified,unknown:external.filter(r=>!walletKnownToken(r)),internal:rows.filter(r=>!['Inflow','Outflow'].includes(r.scope)),value,groups:[...groups.values()].sort((a,b)=>String(walletKnownToken(a)).localeCompare(String(walletKnownToken(b)))||a.chain.localeCompare(b.chain))};
 }
-function protocolFlowPanel(report,rows){
+// Keep drill-down evidence derived from the exact filtered, deduplicated summary rows.
+let protocolFlowDrills=new Map(), activeProtocolFlowDrill=null;
+const FLOW_DRILL_PAGE_SIZE=100;
+function protocolFlowDrillRows(drill,direction='all',page=1){
+    const matching=drill.rows.filter(r=>direction==='all'||r.scope===direction);
+    const pages=Math.max(1,Math.ceil(matching.length/FLOW_DRILL_PAGE_SIZE));
+    const current=Math.min(pages,Math.max(1,Number.isInteger(page)?page:1));
+    return {matching,rows:matching.slice((current-1)*FLOW_DRILL_PAGE_SIZE,current*FLOW_DRILL_PAGE_SIZE),current,pages};
+}
+function protocolFlowDrillButton(g,rows,value,period=null,activePeriod='all'){
+    const key=JSON.stringify([g.chain,g.token,period]);
+    protocolFlowDrills.set(key,{group:g,period,rows,value,symbol:displayTokenSymbol(walletKnownToken(g)),archive:dailyMovementMonth,from:dailyMovementFrom,to:dailyMovementTo,activePeriod});
+    return `<button type="button" class="flow-drill-button" data-flow-drill="${esc(key)}" aria-label="View ${rows.length} ${esc(walletKnownToken(g))} transfer logs on ${esc(chain(g.chain))}${period?' for '+esc(period):''}">Transactions (${fmt(rows.length,0)})</button>`;
+}
+function protocolFlowDrillTable(drill,rows){
+    const addr=(r,a,label)=>link(explorers[r.chain]+'/address/'+a,label?label+' · '+a.slice(0,8)+'…'+a.slice(-4):a);
+    const exact=r=>{const units=signedWalletRawUnits(r.raw,r.decimals);return units===null?esc(r.raw+' raw'):esc((units.includes('.')?units.replace(/0+$/,'').replace(/\.$/,''):units)+' '+drill.symbol);};
+    return table(['UTC time','Direction','Amount · exact','USD · day mark','From','To','Transaction','Log index'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().replace('T',' ').replace('.000Z',' UTC')),`<span class="${r.scope==='Inflow'?'flow-in':'flow-out'}">${esc(r.scope)}</span>`,exact(r),usd(drill.value(r)),addr(r,r.from,r.source),addr(r,r.to,r.recipient),txLink(r.chain,r.transaction),esc(r.log_index)]);
+}
+function renderProtocolFlowDrill(){
+    const state=activeProtocolFlowDrill;if(!state)return;
+    const d=state.drill,g=d.group,p=protocolFlowDrillRows(d,state.direction,state.page);state.page=p.current;
+    const valued=p.matching.map(r=>({side:r.scope,usd:d.value(r)})).filter(r=>r.usd!==null);
+    const subtotal=side=>{const rs=valued.filter(r=>r.side===side);return rs.length?usd(rs.reduce((a,b)=>a+b.usd,0)):'—';};
+    $('flowDrillStats').textContent=`${p.matching.length} matching transfer logs · ${valued.length} priced · In ${subtotal('Inflow')} · Out ${subtotal('Outflow')}`;
+    $('flowDrillTable').innerHTML=protocolFlowDrillTable(d,p.rows);
+    $('flowDrillPage').textContent=`Page ${p.current} / ${p.pages} · ${p.matching.length?(p.current-1)*FLOW_DRILL_PAGE_SIZE+1:0}–${Math.min(p.current*FLOW_DRILL_PAGE_SIZE,p.matching.length)} of ${p.matching.length} logs`;
+    $('flowDrillPrev').disabled=p.current===1;$('flowDrillNext').disabled=p.current===p.pages;
+}
+function openProtocolFlowDrill(key){
+    const d=protocolFlowDrills.get(key);if(!d)return;
+    activeProtocolFlowDrill={drill:d,direction:'all',page:1};
+    $('flowDrillTitle').textContent=chain(d.group.chain)+' · '+d.symbol+' transactions';
+    $('flowDrillScope').innerHTML=link(explorers[d.group.chain]+'/address/'+d.group.token,d.group.token)+' · '+esc((d.archive==='recent'?'Recent archive':d.archive)+(d.from?' · From '+d.from:'')+(d.to?' · To '+d.to:'')+(d.activePeriod!=='all'?' · Active period '+d.activePeriod:'')+(d.period?' · Bucket '+d.period:''));
+    $('flowDrillDirection').value='all';renderProtocolFlowDrill();$('flowDrillDialog').showModal();
+}
+function protocolFlowPanel(report,rows,activePeriod='all'){
+    protocolFlowDrills=new Map();
     const s=protocolFlowSummary(report,rows), scans=arr(report?.intervals).filter(r=>['treasury','operating','protocol_contract'].includes(r.role)&&(selectedChain==='all'||r.chain===selectedChain));
     const relevantScans=scans.filter(r=>{const lo=String(r.before_utc||'').slice(0,10),hi=String(r.after_utc||'').slice(0,10);return (!dailyMovementFrom||hi>=dailyMovementFrom)&&(!dailyMovementTo||lo<=dailyMovementTo);});
     const contracts=relevantScans.filter(r=>r.role==='protocol_contract');
@@ -1398,8 +1435,9 @@ function protocolFlowPanel(report,rows){
     const split=[['DAO / operating wallet',s.verified.filter(walletBoundary)],['Vault / Diamond / other tracked contract',s.verified.filter(r=>!walletBoundary(r))]].map(([label,rs])=>{const v=protocolFlowSummary(report,rs),sum=k=>v.groups.reduce((a,g)=>a+g[k],0);return {label,inUsd:sum('inUsd'),outUsd:sum('outUsd'),inCount:sum('inCount'),outCount:sum('outCount'),inPriced:sum('inPriced'),outPriced:sum('outPriced')};});
     const buckets=new Map();for(const r of s.verified){const k=movementBucket(r.day,dailyMovementGroup);if(!k)continue;if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(r);}
     const byPeriod=[...buckets].sort((a,b)=>b[0].localeCompare(a[0])).flatMap(([period,rs])=>protocolFlowSummary(report,rs).groups.map(g=>({...g,period})));
-    const flowCells=g=>[esc(chain(g.chain)),addressLink(g.chain,g.token,displayTokenSymbol(walletKnownToken(g))),amount(g,'in'),amount(g,'out'),amount(g,'net'),partialUsd(g.inUsd,g.inPriced,g.inCount),partialUsd(g.outUsd,g.outPriced,g.outCount),g.inPriced+g.outPriced?usd(g.inUsd-g.outUsd):'—',fmt(g.inPriced+g.outPriced,0)+' / '+fmt(g.inCount+g.outCount,0)];
-    const flowHeaders=['Network','Asset','Inflow · units','Outflow · units','Net · units','Inflow USD','Outflow USD','Net USD · priced subset','Priced logs'];
+    const matchingGroups=new Map();for(const r of s.verified){const k=JSON.stringify([r.chain,r.token,null]),pk=JSON.stringify([r.chain,r.token,movementBucket(r.day,dailyMovementGroup)]);for(const id of [k,pk]){if(!matchingGroups.has(id))matchingGroups.set(id,[]);matchingGroups.get(id).push(r);}}
+    const flowCells=g=>[esc(chain(g.chain)),addressLink(g.chain,g.token,displayTokenSymbol(walletKnownToken(g))),amount(g,'in'),amount(g,'out'),amount(g,'net'),partialUsd(g.inUsd,g.inPriced,g.inCount),partialUsd(g.outUsd,g.outPriced,g.outCount),g.inPriced+g.outPriced?usd(g.inUsd-g.outUsd):'—',fmt(g.inPriced+g.outPriced,0)+' / '+fmt(g.inCount+g.outCount,0),protocolFlowDrillButton(g,matchingGroups.get(JSON.stringify([g.chain,g.token,g.period??null]))||[],s.value,g.period??null,activePeriod)];
+    const flowHeaders=['Network','Asset','Inflow · units','Outflow · units','Net · units','Inflow USD','Outflow USD','Net USD · priced subset','Priced logs','Transactions'];
     const expected=new Map();const expect=(c,t)=>{const token=addressKey(t);if(token&&(selectedChain==='all'||c===selectedChain)&&walletKnownToken({chain:c,token}))expected.set(c+'/'+token,{chain:c,token});};
     for(const c of arr(data?.chains))expect(c.chain,c.token);
     for(const v of arr(data?.vaults))expect(v.chain,v.asset);
@@ -1416,7 +1454,7 @@ function protocolFlowPanel(report,rows){
         (noEvidence.length?`<details class="holdings-detail"><summary>Supported assets without retained external observations (${noEvidence.length})</summary>${table(['Network','Asset','Inflow','Outflow','Net'],noEvidence,g=>[esc(chain(g.chain)),addressLink(g.chain,g.token,displayTokenSymbol(walletKnownToken(g))),'—','—','—'])}<p class="sub">No observations retained in this selection; not proof of zero activity.</p></details>`:'')+
         '<h3>External flows by custody type</h3>'+table(['Tracked endpoint','Inflow USD','Outflow USD','Net USD · priced subset','Priced logs'],split,g=>[esc(g.label),partialUsd(g.inUsd,g.inPriced,g.inCount),partialUsd(g.outUsd,g.outPriced,g.outCount),g.inPriced+g.outPriced?usd(g.inUsd-g.outUsd):'—',fmt(g.inPriced+g.outPriced,0)+' / '+fmt(g.inCount+g.outCount,0)])+
         `<details class="holdings-detail"><summary>Flows by selected time grouping (${byPeriod.length})</summary>${table(['UTC period',...flowHeaders],byPeriod,g=>[esc(g.period),...flowCells(g)])}</details>`+
-        `<details class="holdings-detail"><summary>Supported-token transactions (${s.verified.length})</summary>${renderRows(s.verified)}</details>`+
+        `<details class="holdings-detail"><summary>Supported-token transactions (${s.verified.length})</summary>${renderRows(s.verified)}${s.verified.length>200?'<p class="sub">Latest 200 logs shown here. Use the asset transaction buttons for all retained matching logs.</p>':''}</details>`+
         `<details class="holdings-detail"><summary>Internal transfers and mint / burn (${s.internal.length})</summary>${renderRows(s.internal)}</details>`+
         `<details class="holdings-detail"><summary>Unverified external tokens (${s.unknown.length})</summary>${renderRows(s.unknown)}</details>`+
         `<details class="holdings-detail"><summary>Recorded scan coverage (${relevantScans.length})</summary><p class="sub">${contracts.length} recorded contract intervals; ${contracts.filter(r=>r.incoming_complete===true&&r.outgoing_complete===true).length} complete in both directions. Counts do not establish continuous coverage. Date range only; active bucket may be narrower.</p>${table(['Network / address','Interval end UTC','Incoming','Outgoing'],relevantScans.slice(0,100),r=>[esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet,r.source_label||r.role),esc(dt(r.after_utc)),esc(r.incoming_complete===true?'Complete as reported':'Incomplete'),esc(r.outgoing_complete===true?'Complete as reported':'Incomplete')])}</details>`);
@@ -1447,7 +1485,7 @@ function dailyMovementPanel(role){
     const dateForm=`<form id="walletMovementRange" class="wallet-date-range"><div class="filters"><label for="walletMovementFrom">From (UTC)</label><input id="walletMovementFrom" type="date" value="${esc(dailyMovementFrom)}"></div><div class="filters"><label for="walletMovementTo">To (UTC)</label><input id="walletMovementTo" type="date" value="${esc(dailyMovementTo)}"></div><div class="wallet-date-actions"><button type="submit">Apply</button><button type="button" id="walletMovementClear">Clear</button></div></form>`;
     return panel(title,desc,'<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+
         `<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`+
-        (!staking?protocolFlowPanel(report,outgoing.filter(choose))+protocolGnsTradesPanel(filtered(report.wallet_exchange_candidates).filter(r=>inRange(r)&&choose(r)),dailyMovementGroup,periodLabel)+'<h3>Daily wallet movements</h3>':'')+
+        (!staking?protocolFlowPanel(report,outgoing.filter(choose),day)+protocolGnsTradesPanel(filtered(report.wallet_exchange_candidates).filter(r=>inRange(r)&&choose(r)),dailyMovementGroup,periodLabel)+'<h3>Daily wallet movements</h3>':'')+
         `<p class="sub wallet-movement-summary"><strong>${new Set(dailyRows.map(r=>r.day)).size} active UTC days · ${rows.length} aggregated token / wallet rows</strong> · Selected archive only. ${info('Dates use actual block timestamps. Observed totals are not guaranteed complete calendar days. Zero in a row means no event of that direction was retained. Token units are never added across assets. USD summaries use retained daily marks; unknown tokens are not valued. Weekly and monthly boundary periods may be partial.')}</p>`+
         `<details class="holdings-detail wallet-source-links"><summary>Sources &amp; archive</summary>${source}</details>`+
         (rows.length?table([periodLabel,'Chain / wallet','Token','In','Out','Between wallets in','Between wallets out','Claimed','Events','Active days'],rows,r=>[esc(r.day),esc(chain(r.chain)+' / '+roleLabel(r))+(r.wallet?' · '+auditAddr(r.chain,r.wallet):''),tokenLabel(r),r.role==='governance_claim'?'—':transferAmount(r,'in'),r.role==='governance_claim'?'—':transferAmount(r,'out'),r.role==='governance_claim'?'—':transferAmount(r,'internal_in'),r.role==='governance_claim'?'—':transferAmount(r,'internal_out'),r.role==='governance_claim'?transferAmount(r,'claim'):'—',fmt(r.transfers+r.claims,0),fmt(r.activeDays,0)]):callout('No dated events retained for this selection. Check scan coverage; this is not evidence of zero movements.'))+
@@ -5040,6 +5078,11 @@ $('theme').onclick=()=>{setTheme(themeNames[(themeNames.indexOf(currentTheme)+1)
 $('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const candidate=validate(JSON.parse(await f.text()));++sourceGeneration;++governanceRequest;++dailyMovementRequest;data=candidate;overviewMetricsOnly=false;overviewCoreText=null;overviewMetricsCache=null;local=true;pendingRender=false;pendingData=false;pendingCode=false;advertisedVersion=null;codeUpdateWarning='';refreshFeedback='';showUpdate();versionLabel();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);$('download').href=objectUrl;notice('Viewing local JSON. Automatic refresh is disabled until Refresh is pressed.');render()}catch(err){notice(err.message)}e.target.value=''};
 window.addEventListener('hashchange',()=>{restoreViewHash();if(overviewMetricsOnly&&currentRoute()!=='overview')void ensureFullMetrics();render();window.scrollTo(0,0);if(focusPageOnNavigation){focusPageOnNavigation=false;$('content').focus({preventScroll:true});}});setInterval(checkUpdates,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkUpdates();}});setInterval(updateStatus,60000);setInterval(maybeRefreshLiveVaults,30000);cleanDashboardLocation();restoreViewHash();showUpdate();load();
 
+document.addEventListener('click',e=>{const b=e.target.closest?.('button[data-flow-drill]');if(b)openProtocolFlowDrill(b.dataset.flowDrill);});
+$('flowDrillDirection').onchange=e=>{if(activeProtocolFlowDrill){activeProtocolFlowDrill.direction=e.target.value;activeProtocolFlowDrill.page=1;renderProtocolFlowDrill();}};
+$('flowDrillPrev').onclick=()=>{if(activeProtocolFlowDrill){activeProtocolFlowDrill.page--;renderProtocolFlowDrill();}};
+$('flowDrillNext').onclick=()=>{if(activeProtocolFlowDrill){activeProtocolFlowDrill.page++;renderProtocolFlowDrill();}};
+$('flowDrillDialog').addEventListener('close',()=>{activeProtocolFlowDrill=null;});
 document.addEventListener("click",async e=>{let b=e.target.closest?.("button.contract-details");if(!b)return;const route=currentRoute();if(overviewMetricsOnly){notice('Loading wallet history…');if(!await ensureFullMetrics()||local||route!==currentRoute())return;}showContractDetails(b);});
 
 function filterAliasDirectory(){const root=document.querySelector('.wallet-directory');if(!root)return;const q=$('aliasSearch').value.toLowerCase(),c=$('aliasChain').value;for(const r of root.querySelectorAll('tbody tr'))r.hidden=!(r.textContent.toLowerCase().includes(q)&&(!c||r.cells[0]?.textContent.trim()===c));}
