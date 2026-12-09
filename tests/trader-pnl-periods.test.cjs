@@ -27,3 +27,14 @@ for(const [period,key,label,seconds] of [['1d','24h','Day',86400],['7d','7d','We
  assert.match(run(`traderPnlPanel(true, '${period}')`),/Awaiting matching UTC boundary observations/);
 }
 for(const period of ['365d','all'])assert.match(run(`traderPnlPanel(true, '${period}')`),/Period not collected/);
+
+assert.match(run('data=fixture;dailyTraderCounterPanel()'),/Historical counter data unavailable/);
+ctx.fixture.aggregates.trader_pnl_periods.observed_at='2026-12-09T12:00:00Z';
+ctx.fixture.aggregates.trader_pnl_periods.daily_history={schema:1,rows:[
+ {day:'2026-12-08',expected_vaults:4,observed_vaults:4,priced_vaults:4,observed_counter_change_end_mark_usd:'-125',configured_scope_counter_change_end_mark_usd:'-125'},
+ {day:'2026-12-07',expected_vaults:4,observed_vaults:3,priced_vaults:3,observed_counter_change_end_mark_usd:'987654',configured_scope_counter_change_end_mark_usd:'987654'},
+ {day:'2026-12-06',expected_vaults:4,observed_vaults:4,priced_vaults:4,observed_counter_change_end_mark_usd:'0',configured_scope_counter_change_end_mark_usd:'0'},
+ {day:'2026-12-09',expected_vaults:4,observed_vaults:4,priced_vaults:4,observed_counter_change_end_mark_usd:'99999',configured_scope_counter_change_end_mark_usd:'99999'}]};
+let daily=run('data=fixture;dailyTraderCounterPanel()');assert.match(daily,/2 \/ 30/);assert.match(daily,/125/);assert.doesNotMatch(daily,/987654|987\.65K|99999|100K/);assert.match(daily,/not verified net trader profit/);
+ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows.push(ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows[0]);
+assert.match(run('dailyTraderCounterPanel()'),/1 \/ 30/);

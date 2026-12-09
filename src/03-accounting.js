@@ -718,11 +718,36 @@ function traderPnlBreakdown(){
             researchDetails('trading/counter-'+key,'Vault evidence · '+key,table(['Vault','Native counter change','Current-mark USD','Elapsed hours','Status'],rows,r=>[esc(chain(r.chain)+' · '+r.vault),esc(r.status==='counter_delta_observed'?signed(r.delta_units):'—'),esc(r.status==='counter_delta_observed'?compact(r.current_mark_usd):'—'),esc(num(r.elapsed_seconds)===null?'—':fmt(num(r.elapsed_seconds)/3600)),esc(status[r.status]||'Unknown') ]));
     }).join(''));
 }
+function dailyTraderCounterPanel(){
+    const history=a().trader_pnl_periods?.daily_history;
+    if(history?.schema!==1)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
+    const observed=Date.parse(a().trader_pnl_periods?.observed_at), boundary=Math.floor(observed/86400000)*86400000;
+    const dates=new Map();
+    for(const r of arr(history.rows)){
+        const day=activityDay(r?.day);
+        if(day===null||!Number.isFinite(boundary)||day<boundary-30*86400000||day>=boundary)continue;
+        if(dates.has(day)){dates.set(day,null);continue;}
+        dates.set(day,r);
+    }
+    const rows=[];const count=n=>Number.isSafeInteger(n)&&n>=0;
+    for(let i=30;i>=1;i--){
+        if(!Number.isFinite(boundary))break;
+        const date=boundary-i*86400000,r=dates.get(date),day=new Date(date).toISOString().slice(0,10);
+        const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(r.priced_vaults)&&r.priced_vaults<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
+        const full=valid&&r.priced_vaults===r.expected_vaults&&riskNumber(r.configured_scope_counter_change_end_mark_usd)!==null&&riskNumber(r.configured_scope_counter_change_end_mark_usd)===riskNumber(r.observed_counter_change_end_mark_usd);
+        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null});
+    }
+    const n=rows.filter(r=>r.value!==null).length;
+    return panel('Daily vault PnL counter history','Last 30 completed UTC days · end-observation USD marks · not verified net trader profit.',
+        kpis(kpi('Days with all configured vaults priced',fmt(n,0)+' / 30','Not an independent settlement census'))+
+        chartGroup(chart('Daily counter change · configured vault scope',rows,'value'),chart('Daily priced vault coverage',rows,'coverage',pct,null,86400000,false,100))+
+        '<p class="sub">Target UTC boundaries use observations within 15 minutes. Missing or partial days are not plotted as full totals. Vault scope is the current configured set; counter changes are not fee-adjusted trader profit.</p>');
+}
 function trading(){
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
     return head('Trading activity','gTrade protocol volume, fees, revenue and open positions.')+
         p.core+traderPnlPanel()+'<div class="trading-scope"><p class="sub">Network filter: current positions and network activity. Financial totals and historical activity remain global.</p>'+chooseChain()+'</div>'+
-        p.positionPanel+pnlSidePanel()+pnlCollateralPanel()+traderPnlBreakdown()+activityHistoryPanel(stats)+
+        p.positionPanel+pnlSidePanel()+pnlCollateralPanel()+traderPnlBreakdown()+dailyTraderCounterPanel()+activityHistoryPanel(stats)+
         researchDetails('trading/financial-details','Period totals, efficiency and financial reconciliation',p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel())+
         researchDetails('trading/position-risk','Individual positions and exposure diagnostics',positionRiskPanel())+
         researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)))+
