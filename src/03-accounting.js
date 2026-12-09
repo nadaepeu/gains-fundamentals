@@ -664,6 +664,19 @@ function referenceRevenueComparison(r,g,day){
     const rows=[['Trading fees',provider('fees'),fees],['Protocol revenue',provider('revenue'),revenue]];
     return '<h3>Independent vs DeFiLlama · '+esc(day)+' UTC</h3>'+table(['Metric','DeFiLlama · reported','Our observed reference estimate'],rows,x=>[esc(x[0]),esc(observedFeeDisplay(x[1])),esc(observedFeeDisplay(x[2]))])+ '<p class="sub">Partial reference estimates using the ApeChain event-adapter convention: governance + GNS OTC for revenue; six observed fee categories for gross fees. Historical allocation and ABI coverage unverified. Missing reference chains: '+esc(missing.length?missing.map(chain).join(', '):'None reported')+'. No verified discrepancy or valuation multiple.</p>';
 }
+function referencePeriodComparison(r,g,day,p){
+    const spec={ '1d':['day',1], '7d':['week',7], '30d':['month',30], '365d':['year',365], all:['all',null]}[p];
+    if(!spec)return '';
+    const [key,n]=spec,q=r?.reference_periods?.periods?.[key],end=Date.parse(day)+86400000;
+    const start=Date.parse(q?.from_utc),days=q?.calendar_days;
+    const valid=q?.status==='observed_proxy_only'&&Number.isFinite(end)&&q.to_exclusive_utc===new Date(end).toISOString().slice(0,10)&&Number.isSafeInteger(days)&&days>0&&start===end-days*86400000&&(n===null||days===n);
+    if(!valid)return '<p class="sub">Independent '+esc(overviewPeriodLabel(p))+' estimates unavailable for the selected window.</p>';
+    const count=k=>q[k==='revenue'?'revenue_days_observed':'fee_days_observed'];
+    const amount=k=>Number.isSafeInteger(count(k))&&count(k)>0&&count(k)<=days?observedFeeAmount(q[k]):null;
+    const provider=k=>n!==null&&g.market_data_coverage?.[k]?.last_day===day&&g[k+'_coverage_'+p]===n&&typeof g[k+'_'+p]==='number'&&Number.isFinite(g[k+'_'+p])&&g[k+'_'+p]>=0?g[k+'_'+p]:null;
+    const rows=[['Trading fees','fees'],['Protocol revenue','revenue']];
+    return '<h3>Independent vs DeFiLlama · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(q.from_utc)+' to '+esc(day)+' UTC (inclusive). '+(n===null?'Retained dated observations only; provider lifetime is not comparable. ':'')+'Observed days are not verified complete days.</p>'+table(['Metric','DeFiLlama · reported','Our partial estimate','Observed days'],rows,([label,k])=>[esc(label),esc(observedFeeDisplay(provider(k))),esc(observedFeeDisplay(amount(k))),esc(amount(k)===null?'Unknown':count(k)+' / '+days)])+'<p class="sub">Reference accounting only; ApeChain excluded. No verified protocol revenue, discrepancy or valuation multiple.</p>';
+}
 function independentRevenueHistory(r,day){
     const h=r?.reference_history;
     if(h?.status!=='observed_proxy_only')return '';
@@ -675,22 +688,22 @@ function independentRevenueHistory(r,day){
     const coverage=rows.filter(x=>Number.isInteger(x.chains_with_revenue)&&x.chains_with_revenue>=0&&x.chains_with_revenue<=4);
     return '<h3>Independent financial history · 90 completed UTC days</h3><p class="sub">Partial reference estimates, not verified totals. ApeChain excluded. Coverage counts chains with an observed revenue amount, not complete chains; missing dates are not zero.</p>'+chartGroup(comparisonChart('Daily revenue · observed proxy vs reported',series('revenue'),provider('revenue'),'Our partial estimate','DeFiLlama','independent events and DeFiLlama',usd,compact,'linear'),comparisonChart('Daily fees · observed proxy vs reported',series('fees'),provider('fees'),'Our partial estimate','DeFiLlama','independent events and DeFiLlama',usd,compact,'linear'),chart('Chains with observed revenue (out of 4)',coverage,'chains_with_revenue',v=>fmt(v,0),'linear'));
 }
-function independentRevenuePanel(){
+function independentRevenuePanel(p=valuationPeriod){
     const r=a().independent_revenue, day=revenueReliability(gains(),data.observed_at).day;
     if(r?.status!=='observed_only'||r.day_utc!==day)return '<p class="sub">Independent fee observations unavailable for this completed UTC day. No verified protocol revenue or discrepancy.</p>';
     const kinds=['governance','vault','gns_otc','referral','trigger','borrowing'];
     const rows=['arbitrum','base','polygon','megaeth'].map(c=>({name:c,...r.chains?.[c]}));
     const summary=observedGovernanceSummary(rows);
-    return referenceRevenueComparison(r,gains(),day)+independentRevenueHistory(r,day)+kpis(kpi('Our observed governance fees',observedFeeDisplay(summary.subtotal),summary.chains+'/4 chains with USD observations · partial estimate','Sum of historically USD-valued governance charge events across chains. Not total protocol revenue.'),kpi('Our verified protocol revenue','—','Historical allocation unverified'))+'<p class="sub">Independent observed fee components · '+esc(day)+' UTC · historical USD estimates · not additive. Missing values are unknown. Historical ABI and allocation completeness unverified. ApeChain excluded.</p>'+table(['Chain','Governance','Vault rewards','GNS OTC','Referral','Trigger','Borrowing','Governance events valued / dated','Block coverage','Signature coverage','Index match'],rows,x=>[esc(chain(x.name)),...kinds.map(k=>esc(observedFeeDisplay(observedFeeAmount(x.observed_components_usd?.[k])))),esc(observedGovernanceCoverage(x)),esc(x.block_coverage||'unknown'),esc(x.signature_coverage||'unknown'),esc(x.allocation_status||'unknown')])+'<p class="sub">No verified protocol revenue or discrepancy. Worker observation: '+esc(dt(r.generated_at))+'</p>';
+    return (p==='1d'&&!r.reference_periods?referenceRevenueComparison(r,gains(),day):referencePeriodComparison(r,gains(),day,p))+independentRevenueHistory(r,day)+kpis(kpi('Our observed governance fees',observedFeeDisplay(summary.subtotal),summary.chains+'/4 chains with USD observations · partial estimate','Sum of historically USD-valued governance charge events across chains. Not total protocol revenue.'),kpi('Our verified protocol revenue','—','Historical allocation unverified'))+'<p class="sub">Independent observed fee components · '+esc(day)+' UTC · historical USD estimates · not additive. Missing values are unknown. Historical ABI and allocation completeness unverified. ApeChain excluded.</p>'+table(['Chain','Governance','Vault rewards','GNS OTC','Referral','Trigger','Borrowing','Governance events valued / dated','Block coverage','Signature coverage','Index match'],rows,x=>[esc(chain(x.name)),...kinds.map(k=>esc(observedFeeDisplay(observedFeeAmount(x.observed_components_usd?.[k])))),esc(observedGovernanceCoverage(x)),esc(x.block_coverage||'unknown'),esc(x.signature_coverage||'unknown'),esc(x.allocation_status||'unknown')])+'<p class="sub">No verified protocol revenue or discrepancy. Worker observation: '+esc(dt(r.generated_at))+'</p>';
 }
-function revenueReliabilityPanel(g){
+function revenueReliabilityPanel(g,p=valuationPeriod){
     const r=revenueReliability(g,data.observed_at);
-    return '<div class="callout revenue-reliability" role="note"><strong>'+ (r.review?'Revenue · review required':'Revenue · provider reported')+'</strong><p>DeFiLlama figures are not independently verified. '+(r.day?'Latest completed UTC day: '+esc(r.day)+'. ':'')+(r.flags.length?esc(r.flags.join(' · '))+'. ':'')+'</p>'+(r.sharp?'<p>Daily valuation multiples and peer ranking are withheld for review; raw provider figures remain visible.</p>':'')+independentRevenuePanel()+'</div>';
+    return '<div class="callout revenue-reliability" role="note"><strong>'+ (r.review?'Revenue · review required':'Revenue · provider reported')+'</strong><p>DeFiLlama figures are not independently verified. '+(r.day?'Latest completed UTC day: '+esc(r.day)+'. ':'')+(r.flags.length?esc(r.flags.join(' · '))+'. ':'')+'</p>'+(r.sharp?'<p>Daily valuation multiples and peer ranking are withheld for review; raw provider figures remain visible.</p>':'')+independentRevenuePanel(p)+'</div>';
 }
 function revenueMultipleUnderReview(r,p){return r.protocol==='gains-network'&&p==='1d'&&revenueReliability(r,data.observed_at).sharp;}
 function overviewPeriodFinancialPanel(g,p,f){
     const label=overviewPeriodLabel(p);
-    return panel('Revenue & fees · '+label,p==='all'?'Provider-reported lifetime counters; not annualized.':'Completed UTC days; provider fallback. Missing periods are not zero.',revenueReliabilityPanel(g)+bars([['Fees',f.fees],['Revenue',f.revenue,'accent'],['Verified holder revenue',f.holder]],usd)+kpis(kpi('Revenue / fees',pct(revenueCapture(g,p)),'Same period · not profit margin',captureHelp),kpi('Revenue vs prior equal period',f.growth===null?'—':signed(f.growth)+'%',p==='all'?'Not applicable to lifetime':'Completed UTC days','',f.growth)));
+    return panel('Revenue & fees · '+label,p==='all'?'Provider-reported lifetime counters; not annualized.':'Completed UTC days; provider fallback. Missing periods are not zero.',revenueReliabilityPanel(g,p)+bars([['Fees',f.fees],['Revenue',f.revenue,'accent'],['Verified holder revenue',f.holder]],usd)+kpis(kpi('Revenue / fees',pct(revenueCapture(g,p)),'Same period · not profit margin',captureHelp),kpi('Revenue vs prior equal period',f.growth===null?'—':signed(f.growth)+'%',p==='all'?'Not applicable to lifetime':'Completed UTC days','',f.growth)));
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';

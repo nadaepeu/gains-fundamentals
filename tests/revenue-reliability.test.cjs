@@ -36,3 +36,8 @@ assert.match(history,/386/);
 assert.doesNotMatch(history,/999/);
 assert.match(history,/Chains with observed revenue/);
 assert.equal(run("independentRevenueHistory({},'2026-12-08')"),'');
+run(`g.market_data_coverage={fees:{last_day:'2026-12-08'},revenue:{last_day:'2026-12-08'}}; var periods={reference_periods:{periods:{week:{status:'observed_proxy_only',from_utc:'2026-12-02',to_exclusive_utc:'2026-12-09',calendar_days:7,revenue_days_observed:2,fee_days_observed:3,revenue:'123.45',fees:'234.56'}}}}`);
+assert.match(run("referencePeriodComparison(periods,g,'2026-12-08','7d')"),/123\.45/);
+assert.match(run("referencePeriodComparison(periods,g,'2026-12-08','7d')"),/2 \/ 7/);
+assert.match(run("referencePeriodComparison(periods,g,'2026-12-07','7d')"),/unavailable/);
+assert.match(run("referencePeriodComparison(periods,g,'2026-12-08','30d')"),/unavailable/);
