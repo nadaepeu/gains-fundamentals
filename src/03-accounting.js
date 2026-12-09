@@ -245,6 +245,27 @@ function sizeReferencePanel(chains){
         (collateral.length?'<h3>Collateral volume reference · unverified</h3>'+table(['Network','Collateral','Reference USD','Execution records'],collateral,r=>[esc(chain(r.chain)),esc(asset(r)),activityMoney(r.reference_usd),fmt(r.execution_records,0)]):'')+
         (rows.length?'<details><summary>Candidate model diagnostics</summary>'+table(['Network','Model','Candidate USD','Difference vs provider','Invalid records','Aggregate match'],rows.flatMap(r=>arr(r.size_reconciliation.models).map(m=>({...m,chain:r.chain}))),r=>[esc(chain(r.chain)),esc(models[r.model]||r.model),exact(r.candidate_usd_exact),num(r.difference_usd_exact)===null?'—':usd(num(r.difference_usd_exact)),fmt(r.invalid_records,0),yes(r.aggregate_match)])+'</details>':'');
 }
+function dailyPairVolumePanel(){
+    const h=a().daily_pair_volume||{}, cutoff=String(data.observed_at||'').slice(0,10), end=Date.parse(cutoff+'T00:00:00Z'), days=Math.min(90,activityLookbackDays==='all'?90:Number(activityLookbackDays)||90), start=new Date(Number.isFinite(end)?end-days*86400000:0).toISOString().slice(0,10);
+    const models=['size_usd','size_times_collateral_price','size_times_leverage_times_collateral_price'];
+    const rows=filtered(arr(h.days)).filter(r=>r.day>=start&&r.day<cutoff&&r.status!=='conflicting_observations'&&Number.isSafeInteger(r.activity_records)&&r.activity_records>=0&&Number.isSafeInteger(r.execution_records)&&r.execution_records>=0&&r.execution_records<=r.activity_records);
+    const dates=[...new Set(rows.map(r=>r.day))].sort().reverse(), chosen=dates.includes(dailyPairDay)?dailyPairDay:'all', chosenRows=chosen==='all'?rows:rows.filter(r=>r.day===chosen);
+    const groups=new Map(), byChain=new Map(), chosenByChain=new Map();
+    for(const r of chosenRows){if(!chosenByChain.has(r.chain))chosenByChain.set(r.chain,[]);chosenByChain.get(r.chain).push(r);}
+    for(const r of rows){if(!byChain.has(r.chain))byChain.set(r.chain,[]);byChain.get(r.chain).push(r);}
+    const reference=r=>{if(!models.includes(r.model))return null;const xs=arr(r.rows).map(p=>num(p.reference_usd_exact));return xs.every(v=>v!==null&&v>=0)?xs.reduce((n,v)=>n+v,0):null;};
+    for(const r of chosenRows)for(const p of arr(r.rows)){
+        if(typeof p.pair!=='string'||!Number.isInteger(p.pair_index)||!Number.isInteger(p.collateral_index)||!Number.isSafeInteger(p.activity_records)||p.activity_records<0||!Number.isSafeInteger(p.execution_records)||p.execution_records<0)continue;
+        const key=JSON.stringify([r.chain,p.pair_index,p.pair,p.collateral_index]);if(!groups.has(key))groups.set(key,{chain:r.chain,pair:p.pair,pair_index:p.pair_index,collateral_index:p.collateral_index,activity_records:0,execution_records:0,reference:0,valid:true});
+        const g=groups.get(key),v=num(p.reference_usd_exact);g.activity_records+=p.activity_records;g.execution_records+=p.execution_records;if(!models.includes(r.model)||v===null||v<0)g.valid=false;else g.reference+=v;
+    }
+    const scopeRows=[...byChain].map(([chain,rs])=>({chain,observed:rs.length,referenceDays:rs.filter(r=>reference(r)!==null).length,model:new Set(rs.map(r=>r.model)).size===1?rs[0].model:null}));
+    const canReference=c=>{const rs=chosenByChain.get(c)||[];return rs.length>0&&models.includes(rs[0].model)&&rs.every(r=>r.model===rs[0].model&&reference(r)!==null);};
+    const summary=table(['Network','Observed UTC days','Candidate USD days'],scopeRows,r=>[esc(chain(r.chain)),fmt(r.observed,0)+' / '+days,fmt(r.referenceDays,0)+' / '+days]);
+    const daily=table(['UTC day','Network','Activity records','Execution records','USD reference · unverified'],[...rows].sort((a,b)=>b.day.localeCompare(a.day)||a.chain.localeCompare(b.chain)),r=>[esc(r.day),esc(chain(r.chain)),fmt(r.activity_records,0),fmt(r.execution_records,0),activityMoney(reference(r))]);
+    const markets=table(['Network','Market','Collateral index','Activity records','Execution records','USD reference · unverified'],[...groups.values()].sort((a,b)=>b.execution_records-a.execution_records),r=>[esc(chain(r.chain)),esc(r.pair)+' <small>#'+esc(r.pair_index)+'</small>',fmt(r.collateral_index,0),fmt(r.activity_records,0),fmt(r.execution_records,0),activityMoney(r.valid&&canReference(r.chain)?r.reference:null)]);
+    return panel('Historical market activity · completed UTC days','Selected network and history lookback (maximum 90 days). Counts are observed backend records, not unique trades. Candidate USD is unverified and is never added to official volume. Collateral indices are historical backend labels; current contract identity is not assumed. Missing days are not zero.',rows.length?summary+'<h3>Market &amp; collateral · observed-day subtotal</h3><div class="filters"><label for="dailyPairDay">UTC day</label><select id="dailyPairDay">'+[['all','All observed days'],...dates.map(d=>[d,d])].map(([v,l])=>`<option value="${esc(v)}"${v===chosen?' selected':''}>${esc(l)}</option>`).join('')+'</select></div>'+markets+'<details><summary>Daily network history</summary>'+daily+'</details>':'<p class="empty">No completed daily buckets retained yet. Collect and publish Monitor v0.7.94 or later; older rolling aggregates cannot reconstruct daily market activity.</p>')+(arr(h.chains).length?'<details><summary>Latest collection diagnostics</summary>'+table(['Network','Status'],filtered(arr(h.chains)),r=>[esc(chain(r.chain)),esc(r.status)])+'</details>':'');
+}
 function nativeGranularVolume(){
     const data=a().granular_volume||{}, rows=arr(data.chains), native=arr(a().native_volume), ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326,apechain:33139}, windows=['24h','48h','72h'];
     const api=(c,w,stats)=>'https://backend-global.gains.trade/api/trading-history/'+w+(stats?'/stats':'')+'?chainId='+ids[c];
@@ -880,7 +901,7 @@ function trading(view=tradingView){
     if(view==='open-pnl')return heading+scoped()+tradingExposureSummary()+pnlSidePanel()+pnlCollateralPanel()+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)));
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+dailyOpenPnlPanel();
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
-    if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+nativeGranularVolume()+reconciledActivityPanel();
+    if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+dailyPairVolumePanel()+nativeGranularVolume()+reconciledActivityPanel();
     if(view==='coverage')return heading+scoped()+p.positionPanel+openPositionCoverage()+revenueReconciliationPanel(stats)+researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence());
     return heading+p.core+traderPnlPanel()+traderRealizedPnlHistoryPreviewPanel('trading')+scoped()+tradingExposureSummary(true);
 }
