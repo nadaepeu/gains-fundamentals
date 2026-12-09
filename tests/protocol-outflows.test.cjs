@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/activity'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),addr=n=>'0x'+String(n).repeat(40),tx='0x'+'a'.repeat(64),ts=1796688000;
+const [safe,vault,diamond,token,other]=[1,2,3,4,5].map(addr),day=new Date(ts*1000).toISOString().slice(0,10);
+ctx.fixture={chains:[{chain:'base',configured_treasury:safe,diamond,token}],vaults:[{chain:'base',vault:'gGNS',contract:vault,asset:token}],wallet_tokens:[],aggregates:{}};
+const event=(from,to,idx,more={})=>({kind:'transfer',chain:'base',from,to,token,raw:'1000000',decimals:6,transaction:tx,log_index:idx,timestamp:ts,day,...more});
+ctx.report={daily:[],intervals:[],events:[event(vault,other,1,{wallet:vault,role:'protocol_contract',source_label:'Vault: gGNS'}),event(vault,safe,2,{wallet:safe,role:'treasury'}),event(vault,safe,2,{wallet:vault,role:'protocol_contract'}),event(safe,other,3,{wallet:safe,role:'treasury'}),event(diamond,addr(0),4),event(other,safe,5),event(safe,safe,6),event(safe,other,7),event(safe,other,7,{raw:'999'}),event(safe,other,8,{day:'2026-01-01'}),event(safe,other,9,{kind:'claim'})]};
+run('data=fixture;selectedChain="all"');
+assert.equal(run('protocolOutgoingRows(report).length'),4);
+assert.equal(run('protocolOutgoingRows(report).filter(r=>r.scope==="Outside tracked addresses").length'),2);
+assert.equal(run('protocolOutgoingRows(report).filter(r=>r.scope==="Within tracked addresses").length'),1);
+assert.equal(run('protocolOutgoingRows(report).filter(r=>r.scope==="Burn / sink").length'),1);
+assert.equal(run('protocolOutgoingRows(report,"polygon").length'),0);
+assert.match(run('protocolOutgoingPanel(report,protocolOutgoingRows(report))'),/Outgoing assets/);
+assert.match(run('dailyGovernance=report;dailyMovementPanel("treasury")'),/Outgoing assets/);
+assert.doesNotMatch(run('dailyMovementPanel("staking")'),/Outgoing assets/);
+console.log('Protocol outflows: mirrored log deduplication, conflicts, self transfers, burns, scope, UTC and route integration passed.');

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.11';
+const DASHBOARD_VERSION='4.12';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1288,6 +1288,52 @@ function signedWalletRawUnits(raw,d){
     return (negative?'-':'')+(d?v.slice(0,-d)+'.'+v.slice(-d):v);
 }
 function nonzeroWalletRow(r){return movementFields.some(f=>/^\d+$/.test(String(r[f+'_raw']??''))&&BigInt(r[f+'_raw'])!==0n)||movementFields.some(f=>num(r[f+'_units'])!==null&&num(r[f+'_units'])!==0);}
+// A transfer may be present in both the sender and recipient ledgers. Count the log once.
+function protocolOutgoingRows(report,chainFilter=selectedChain){
+    const known=new Map(), key=(c,x)=>c+'/'+addressKey(x), add=(c,x,label)=>{if(addressKey(x))known.set(key(c,x),label);};
+    for(const c of arr(data?.chains)){
+        add(c.chain,c.configured_treasury,'DAO treasury');add(c.chain,c.diamond,'Trading Diamond');
+        add(c.chain,data?.aggregates?.operating_wallet?.address||'0x467fa8933ec756a52b84bdcdd538b581450ba91f','Operating wallet');
+    }
+    for(const v of arr(data?.vaults))add(v.chain,v.contract,'Vault: '+v.vault);
+    const roleLabel={treasury:'DAO treasury',operating:'Operating wallet',protocol_contract:'Protocol contract'};
+    const events=arr(report?.events), logs=new Map(), conflicts=new Set();
+    for(const e of events){
+        if(e.kind!=='transfer'||chainFilter!=='all'&&e.chain!==chainFilter)continue;
+        const from=addressKey(e.from),to=addressKey(e.to),token=addressKey(e.token),tx=String(e.transaction||'').toLowerCase();
+        if(!from||!to||!token||from===to||/^0x0{40}$/.test(from)||!/^0x[0-9a-f]{64}$/.test(tx)||!Number.isSafeInteger(e.log_index)||e.log_index<0||typeof e.raw!=='string'||!/^\d+$/.test(e.raw)||BigInt(e.raw)<=0n||!Number.isSafeInteger(e.timestamp)||e.timestamp<=0||activityDay(e.day)===null||Math.floor(e.timestamp/86400)*86400000!==Date.parse(e.day))continue;
+        const sender=addressKey(e.wallet)===from&&roleLabel[e.role],source=sender?(e.role==='protocol_contract'?(e.source_label||sender):sender):e.vault_source&&addressKey(e.vault_source_address)===from?'Vault: '+e.vault_source:known.get(key(e.chain,from));
+        if(!source)continue;
+        const id=[e.chain,tx,e.log_index].join('/'), fingerprint=[from,to,token,BigInt(e.raw).toString(),e.timestamp].join('/');
+        const old=logs.get(id);
+        if(old&&old.fingerprint!==fingerprint){conflicts.add(id);continue;}
+        const dec=Number.isInteger(e.decimals)&&e.decimals>=0&&e.decimals<=36?e.decimals:null;
+        if(old&&old.decimals!==null&&dec!==null&&old.decimals!==dec){conflicts.add(id);continue;}
+        const recipient=known.get(key(e.chain,to))|| (e.movement_scope==='treasury_operating'?'Treasury / operating wallet':null);
+        const scope=/^0x0{40}$/.test(to)||to==='0x000000000000000000000000000000000000dead'?'Burn / sink':recipient?'Within tracked addresses':'Outside tracked addresses';
+        if(!old||old.decimals===null&&dec!==null)logs.set(id,{...e,from,to,token,transaction:tx,source,recipient,scope,decimals:dec,fingerprint});
+    }
+    return [...logs].filter(([id])=>!conflicts.has(id)).map(([,e])=>e).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
+}
+function protocolOutgoingPanel(report,rows){
+    const external=rows.filter(r=>r.scope==='Outside tracked addresses'),internal=rows.filter(r=>r.scope!=='Outside tracked addresses');
+    const scans=arr(report?.intervals).filter(r=>r.role==='protocol_contract'&&(selectedChain==='all'||r.chain===selectedChain));
+    const marks=new Map(),ambiguous=new Set();
+    for(const r of arr(report?.daily)){
+        const k=[r.day,r.chain,addressKey(r.token)].join('/'),p=num(r.price_usd);
+        if(p===null||p<=0)continue;
+        if(marks.has(k)&&marks.get(k)!==p)ambiguous.add(k);else marks.set(k,p);
+    }
+    const value=r=>{const k=[r.day,r.chain,r.token].join('/'),p=marks.get(k),n=num(signedWalletRawUnits(r.raw,r.decimals));return !ambiguous.has(k)&&p>0&&n!==null&&Number.isFinite(p*n)?p*n:null;};
+    const renderRows=rs=>table(['UTC time','Network / source','Asset','Amount','USD · day mark','Recipient','Scope','Transaction'],rs.slice(0,200),r=>[esc(auditClaimTime(r)),esc(chain(r.chain))+' · '+addressLink(r.chain,r.from,r.source),addressLink(r.chain,r.token,walletKnownToken(r)||'Unverified token'),r.decimals===null?esc(r.raw+' raw'):vaultAmount(signedWalletRawUnits(r.raw,r.decimals)),walletKnownToken(r)?usd(value(r)):'—',addressLink(r.chain,r.to,r.recipient||r.to),esc(r.scope),txLink(r.chain,r.transaction)]);
+    return panel('Outgoing assets · wallets & contracts','Observed ERC-20 transfers from tracked protocol addresses. Outside the tracked set does not establish third-party ownership, expense, or OC withdrawal. Ordinary trader settlements, LP withdrawals and swaps may be included.',
+        kpis(kpi('Outside tracked addresses',fmt(external.length,0),'Unique observed transfer logs'),kpi('Internal or burn / sink',fmt(internal.length,0),'Kept separate'),kpi('Contract scan coverage',scans.length?fmt(scans.filter(r=>r.outgoing_complete===true).length,0)+' / '+fmt(scans.length,0):'—','Complete recorded outgoing scans · selected archive'))+
+        '<p class="sub">Selected network and dates · latest 200 per group. Recipient classification uses current tracked addresses, not historical ownership. USD uses available retained same-day marks, not settlement-time prices. Unknown tokens are not valued.</p>'+
+        (external.length?renderRows(external):callout(report?'No external-address outflows retained for this selection; incomplete coverage is not zero.':'Wallet archive not loaded.'))+
+        `<details class="holdings-detail"><summary>Internal transfers and burns (${internal.length})</summary>${renderRows(internal)}</details>`+
+        `<details class="holdings-detail"><summary>Contract scan coverage (${scans.length})</summary><p class="sub">Vault underlying tokens and known Diamond collateral/GNS only. Outgoing only; native transfers, other contracts and unobserved historical intervals are not covered.</p>${table(['Network / contract','Interval end UTC','Tokens','Outgoing scan'],scans.slice(0,100),r=>[esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet,r.source_label||'Contract'),esc(dt(r.after_utc)),arr(r.tokens).map(t=>addressLink(r.chain,t,walletKnownToken({...r,token:t})||t)).join(', '),esc(r.outgoing_complete===true?'Complete as reported':'Incomplete')])}</details>`);
+}
+
 function dailyMovementPanel(role){
     const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':'Wallet activity';
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
@@ -1297,7 +1343,8 @@ function dailyMovementPanel(role){
     const scope=r=>(r.role===role||!staking&&['governance_claim','operating'].includes(r.role))&&(selectedChain==='all'||r.chain===selectedChain);
     const inRange=r=>(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo);
     const active=report.daily.filter(r=>scope(r)&&inRange(r)&&activeMovement(r)&&movementBucket(r.day,dailyMovementGroup));
-    const days=[...new Set(active.map(r=>movementBucket(r.day,dailyMovementGroup)))].sort().reverse();
+    const outgoing=staking?[]:protocolOutgoingRows(report).filter(inRange);
+    const days=[...new Set([...active,...outgoing].map(r=>movementBucket(r.day,dailyMovementGroup)))].sort().reverse();
     const day=days.includes(dailyMovementDay)?dailyMovementDay:'all', choose=r=>day==='all'||movementBucket(r.day,dailyMovementGroup)===day;
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup),periodLabel=({day:'UTC day',week:'Week starting (UTC Monday)',month:'UTC month',period:'Selected period'})[dailyMovementGroup];
     const events=report.events.filter(r=>scope(r)&&inRange(r)&&choose(r)).slice(0,200);
@@ -1312,7 +1359,7 @@ function dailyMovementPanel(role){
     const dateForm=`<form id="walletMovementRange" class="wallet-date-range"><div class="filters"><label for="walletMovementFrom">From (UTC)</label><input id="walletMovementFrom" type="date" value="${esc(dailyMovementFrom)}"></div><div class="filters"><label for="walletMovementTo">To (UTC)</label><input id="walletMovementTo" type="date" value="${esc(dailyMovementTo)}"></div><div class="wallet-date-actions"><button type="submit">Apply</button><button type="button" id="walletMovementClear">Clear</button></div></form>`;
     return panel(title,desc,'<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+
         `<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`+
-        (!staking?protocolGnsTradesPanel(filtered(report.wallet_exchange_candidates).filter(r=>inRange(r)&&choose(r)),dailyMovementGroup,periodLabel)+'<h3>Daily wallet movements</h3>':'')+
+        (!staking?protocolOutgoingPanel(report,outgoing.filter(choose))+protocolGnsTradesPanel(filtered(report.wallet_exchange_candidates).filter(r=>inRange(r)&&choose(r)),dailyMovementGroup,periodLabel)+'<h3>Daily wallet movements</h3>':'')+
         `<p class="sub wallet-movement-summary"><strong>${new Set(dailyRows.map(r=>r.day)).size} active UTC days · ${rows.length} aggregated token / wallet rows</strong> · Selected archive only. ${info('Dates use actual block timestamps. Observed totals are not guaranteed complete calendar days. Zero in a row means no event of that direction was retained. Token units are never added across assets. USD summaries use retained daily marks; unknown tokens are not valued. Weekly and monthly boundary periods may be partial.')}</p>`+
         `<details class="holdings-detail wallet-source-links"><summary>Sources &amp; archive</summary>${source}</details>`+
         (rows.length?table([periodLabel,'Chain / wallet','Token','In','Out','Between wallets in','Between wallets out','Claimed','Events','Active days'],rows,r=>[esc(r.day),esc(chain(r.chain)+' / '+roleLabel(r))+(r.wallet?' · '+auditAddr(r.chain,r.wallet):''),tokenLabel(r),r.role==='governance_claim'?'—':transferAmount(r,'in'),r.role==='governance_claim'?'—':transferAmount(r,'out'),r.role==='governance_claim'?'—':transferAmount(r,'internal_in'),r.role==='governance_claim'?'—':transferAmount(r,'internal_out'),r.role==='governance_claim'?transferAmount(r,'claim'):'—',fmt(r.transfers+r.claims,0),fmt(r.activeDays,0)]):callout('No dated events retained for this selection. Check scan coverage; this is not evidence of zero movements.'))+
