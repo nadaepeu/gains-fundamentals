@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#overview'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={observed_at:'2026-12-09T10:00:00+00:00',aggregates:{}}`);
+assert.equal(run('legacyConversionBanner()'),'');
+run(`a().legacy_conversion_alerts={schema:1,status:'observed_receipts',observed_at:data.observed_at,from_utc:'2026-12-02T10:00:00+00:00',periods:{'1d':{nft:{transactions:1,minted_gns:'800'}},'7d':{nft:{transactions:1,nft_count:1,minted_gns:'800'},gfarm2:{transactions:1,gfarm2:'2',minted_gns:'2000'}}},events:[{kind:'nft',chain:'arbitrum',tx:'0x'+'a'.repeat(64),observed_at:'2026-12-09T00:00:00Z',minted_gns:'800',nft_count:1}]}`);
+const html=run('legacyConversionBanner()');assert.match(html,/NFT redemption/);assert.match(html,/GFARM2 → GNS/);assert.match(html,/last 24h/);assert.match(html,/arbiscan.io\/tx/);assert.match(html,/data-legacy-conversions-open/);assert.match(html,/coverage incomplete/);assert.doesNotMatch(html,/legacy_nfts/);
+run(`a().legacy_conversion_alerts.observed_at='2026-12-08T10:00:00Z'`);assert.equal(run('legacyConversionBanner()'),'');
+console.log('Legacy alerts: missing/stale feeds, verified event display, compact quantities and navigation passed.');

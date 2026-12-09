@@ -91,6 +91,7 @@ function sortableTables(root,route){
     });
 }
 const renderers={overview,treasury,supply:supplyPage,distribution,vaults,trading,history,markets,news,timelocks,sources};
+document.addEventListener('click',e=>{const anchor=e.target.closest?.('[data-legacy-conversions-open]');if(!anchor)return;supplyView='legacy';if(location.hash==='#supply'){e.preventDefault();render();window.scrollTo(0,0);}});
 document.addEventListener('click',e=>{const anchor=e.target.closest?.('[data-delisting-open]');if(!anchor)return;distributionView='delisting';if(location.hash==='#distribution'){e.preventDefault();render();window.scrollTo(0,0);}});
 document.addEventListener('click',e=>{const a=e.target.closest?.('a[href="#history"],a[href="#sources"],a[href="#treasury"]');if(!a||a.closest('#nav'))return;const text=a.textContent.toLowerCase();if(a.hash==='#history')historyView=/governance|timelock/.test(text)?'governance':/event history|vault flow/.test(text)?'vault':'mint';if(a.hash==='#sources'){if(/controller|timelock/.test(text))sourceView='governance';else if(/volume/.test(text))sourceView='markets';else sourceView='collection';}if(a.hash==='#treasury'){treasuryView=/receipt|reconciliation|wallet activity|movement/.test(text)?'activity':'balances';}if(a.hash===location.hash){e.preventDefault();render();window.scrollTo(0,0);}});
 // A page-level status is about the evidence, not whether the protocol is solvent.
