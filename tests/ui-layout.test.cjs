@@ -321,6 +321,11 @@ const chainArchive=run(`exchangeFlowsPanel({exchange_flow_archive:{chain_coverag
 assert.match(chainArchive,/Distinct windows/);assert.match(chainArchive,/Conflicting windows/);assert.match(chainArchive,/Base/);assert.doesNotMatch(chainArchive,/Polygon/);
 
 assert.ok(run("protocolAssetsPanel()").includes("Total including operating wallet"));
+assert.match(shell,/Treasury &amp; POL/);
+const treasuryPol=run("treasuryView='balances';treasury()");
+assert.match(treasuryPol,/Treasury &amp; POL/);
+assert.ok(treasuryPol.indexOf('Protocol-owned GNS · Treasury liquidity')<treasuryPol.indexOf('Estimated total protocol assets'));
+assert.equal(count(treasuryPol,/Protocol-owned GNS · Treasury liquidity/g),1);
 assert.doesNotMatch(run("protocolAssetsPanel()"),/excluding operating wallet/i);
 assert.ok(run("protocolAssetsPanel()").includes("Treasury token balances"));
 assert.ok(run("assetHistory()").includes("Treasury token balances"));

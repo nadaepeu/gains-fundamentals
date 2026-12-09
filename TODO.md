@@ -3,6 +3,8 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] Show current pending governance fees in USD with a chain-consistent total or explicitly partial priced subtotal; never sum different native units.
+- [x] Rename Treasury & liquidity to Treasury & POL; show the identified wallet and LP GNS total first as Total, including the operating wallet, without changing its accounting scope.
 - [ ] Track ordinary gGNS and vault LP withdrawal requests, remaining shares and underlying collateral, eligibility and expiry epochs, actual and estimated availability UTC, cancellations, redemptions and historical net queues. Add deduplicated alerts for approaching eligibility and expiry; separate governance OC removal.
 - [ ] Show verified original deposited principal, depositor counts and historical net deposits/withdrawals for gGNS and vaults; distinguish current redemption claims from deposits.
 - [ ] Simplify Trading Activity: headline blocks, signed PnL bars, current vs period scope, detailed tables and expandable technical diagnostics.
