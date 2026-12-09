@@ -14,3 +14,16 @@ assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[]}).principal'
 assert.equal(run('treasuryGnsLiquidity({...fixture,dex_positions:[{...fixture.dex_positions[0],tokens:[{...fixture.dex_positions[0].tokens[0],collectible:null},fixture.dex_positions[0].tokens[1]]}]}).total'),null);
 assert.match(run('data=fixture;treasuryGnsLiquidityPanel()'),/GNS deployed in LPs/);
 console.log('Treasury GNS: ownership, block, duplicates, coverage, zero and ratio checks passed.');
+// Native LP inventory: keep different assets and networks on separate scales.
+assert.equal(run('treasuryLpInventory(fixture).groups.length'),2);
+assert.equal(run('treasuryLpInventory(fixture).groups[0].principal'),40);
+assert.equal(run('treasuryLpInventory(fixture).groups[1].principal'),1);
+assert.equal(run('treasuryLpInventory(fixture).groups[1].claimReads'),0);
+assert.equal(run('treasuryLpInventory(fixture,"polygon").groups.length'),0);
+assert.equal(run('treasuryLpInventory({...fixture,dex_positions:[...fixture.dex_positions,...fixture.dex_positions]}).groups.length'),0);
+assert.equal(run('treasuryLpInventory({...fixture,dex_positions:[{...fixture.dex_positions[0],block:41}]}).groups.length'),0);
+assert.equal(run('treasuryLpInventory({...fixture,dex_positions:[{...fixture.dex_positions[0],tokens:[fixture.dex_positions[0].tokens[0],{...fixture.dex_positions[0].tokens[1],principal:null}]}]}).groups[1].principalReads'),0);
+assert.match(run('data=fixture;treasuryLpInventoryPanel()'),/Current underlying position amounts/);
+assert.match(run('treasuryLpInventoryPanel()'),/40 GNS/);
+assert.doesNotMatch(run('treasuryLpInventoryPanel()'),/&lt;span class=&quot;vault-amount/);
+console.log('Treasury LP native inventory: grouped assets, chain filter, missing balances and ownership guards passed.');

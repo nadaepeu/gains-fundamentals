@@ -323,6 +323,36 @@ function treasuryGnsLiquidity(d=data){
     const claimsComplete=lpComplete&&collectibleReads===positionReads, total=walletComplete&&lpComplete&&claimsComplete?direct+principal+collectible:null;
     return {direct:walletReads?direct:null,principal:positionReads||lpComplete?principal:null,collectible:collectibleReads||claimsComplete?collectible:null,inRange,outRange,unknownRange,walletReads,walletExpected:chains.length,positionReads,positionExpected:expected,collectibleReads,walletComplete,lpComplete,claimsComplete,total,share:safeRatio(lpComplete?principal:null,total,100),rows};
 }
+// Use only positions that passed the ownership, uniqueness and pinned-block checks.
+function treasuryLpInventory(d=data,chainFilter='all'){
+    const g=treasuryGnsLiquidity(d), groups=new Map(), amount=v=>typeof v==='string'&&!v.trim()?null:num(v)!==null&&num(v)>=0?num(v):null;
+    let gnsPositions=0;
+    const rows=g.rows.filter(r=>chainFilter==='all'||r.position.chain===chainFilter);
+    for(const r of rows){
+        const p=r.position,c=arr(d.chains).find(c=>c.chain===p.chain), token=addressKey(c?.token);
+        if(!arr(p.tokens).some(t=>addressKey(t.token)===token))continue;
+        gnsPositions++;
+        for(const t of arr(p.tokens)){
+            const address=addressKey(t.token),isGns=address===token,key=p.chain+'/'+address;
+            if(!groups.has(key))groups.set(key,{chain:p.chain,address,source:t.token,label:isGns?'GNS':displayTokenSymbol(t.symbol||'Token'),isGns,principal:0,collectible:0,principalReads:0,claimReads:0,positions:[]});
+            const a=groups.get(key),principal=amount(t.principal),collectible=amount(t.collectible);
+            if(principal!==null){a.principal+=principal;a.principalReads++;}
+            if(collectible!==null){a.collectible+=collectible;a.claimReads++;}
+            a.positions.push({position:p,principal,collectible});
+        }
+    }
+    return {groups:[...groups.values()].sort((a,b)=>Number(b.isGns)-Number(a.isGns)||a.chain.localeCompare(b.chain)||a.address.localeCompare(b.address)),verified:rows.length,gnsPositions,expected:chainFilter==='all'?g.positionExpected:arr(d.dex_positions).filter(p=>p.chain===chainFilter).length,complete:g.lpComplete};
+}
+function treasuryLpInventoryPanel(chainFilter='all'){
+    const r=treasuryLpInventory(data,chainFilter);
+    return panel('Protocol-owned LP asset inventory','Current underlying position amounts, not whole-pool reserves. Each asset has its own native-unit scale; collectibles are separate from liquidity principal.',
+        `<p class="sub">${r.verified} / ${r.expected??'unknown'} identified positions verified · ${r.gnsPositions} GNS LP positions shown · ${r.complete?'Full inventory coverage across configured chains':'Partial inventory coverage across configured chains'}.</p>`+
+        (r.groups.length?r.groups.map(g=>`<div class="lp-inventory-asset"><h3>${esc(chain(g.chain)+' · '+g.label)} ${link(g.source,'Token')}</h3>`+
+            kpis(tokenKpi('Observed principal · '+g.label,g.principalReads?g.principal:null,g.principalReads+' / '+g.positions.length+' positions'),tokenKpi('Observed collectibles · '+g.label,g.claimReads?g.collectible:null,g.claimReads+' / '+g.positions.length+' positions'))+
+            bars(g.positions.map(x=>[String(x.position.dex||'LP')+' #'+x.position.id,x.principal]),v=>num(v)===null?'—':compactAmountLabel(Number(v))+' '+g.label)+
+            `<details class="holdings-detail"><summary>Position quantities and collectibles</summary>${table(['Position','Principal','Collectibles','Range'],g.positions,x=>[nftLink(x.position),vaultAmount(x.principal,g.label),vaultAmount(x.collectible,g.label),esc(x.position.price_range?.range_status||'Unknown')])}</details></div>`).join(''):callout('No verified GNS LP positions with native asset observations.'))+
+        '<p class="sub">Missing balances are not zero. Historical native quantities require retained position observations; historical USD totals are not converted back into token quantities.</p>');
+}
 function treasuryGnsLiquidityPanel(){
     const g=treasuryGnsLiquidity(), coverage=(n,t)=>n+' / '+(t??'unknown');
     return panel('Protocol-owned GNS · Treasury liquidity','Configured treasury wallets and directly owned, identified LP positions only. Not total protocol-wide ownership. LP claims are already within DEX pool custody; never add them to market inventory.',
