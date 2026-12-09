@@ -44,6 +44,54 @@ function custodyHourlySeries(history,scope,id,key,observed,period){
     }
     return [...marks.values()].sort((a,b)=>a.day.localeCompare(b.day));
 }
+// Completed UTC hours only; a coverage key identifies a comparable address set.
+function hourlyCustodyWindow(history,scope,id,key,observed,period='1d',unit='gns'){
+    const cadence=3600000, now=Date.parse(observed), hours=period==='7d'?168:24, anchor=Math.floor(now/cadence)*cadence;
+    if(!Number.isFinite(anchor))return null;
+    const start=anchor-hours*cadence, buckets=new Map(), conflicts=new Set(), exported=new Set();
+    for(const row of arr(history)){
+        const h=Date.parse(row.hour), t=Date.parse(row.observed_at);
+        if(!Number.isFinite(h)||h%cadence||h<start||h>=anchor||!Number.isFinite(t)||Math.floor(t/cadence)*cadence!==h||t>now)continue;
+        exported.add(h);
+        const mark=row[scope]?.[id], gns=num(mark?.gns), share=num(row.supply_shares_pct?.[scope]?.[id]);
+        const value=unit==='pct'?share:gns;
+        // Choose the latest actual observation, even if its registry changed or its read failed.
+        const valid=!!key&&mark?.coverage_key===key&&gns!==null&&gns>=0&&value!==null&&value>=0;
+        const candidate={day:new Date(h).toISOString(),observed_at:row.observed_at,t,gns,share,value,valid,key:mark?.coverage_key};
+        const prev=buckets.get(h);
+        if(!prev||t>prev.t){buckets.set(h,candidate);conflicts.delete(h);}
+        else if(t===prev.t&&(prev.key!==candidate.key||prev.gns!==gns||prev.value!==value||prev.valid!==valid))conflicts.add(h);
+    }
+    const rows=[],missing=[];let previous=null;
+    for(let h=start;h<anchor;h+=cadence){
+        const r=buckets.get(h);
+        if(!r?.valid||conflicts.has(h)){missing.push(h);previous=null;continue;}
+        const delta=previous===null?null:r.value-previous.value;
+        rows.push({...r,delta});previous=r;
+    }
+    return {hours,rows,missing,exported:exported.size,conflicts:conflicts.size,nonComparable:missing.filter(h=>exported.has(h)).length,anchor};
+}
+function hourlyCustodyPanel(){
+    const d=a().gns_distribution||{}, totals=arr(d.totals).filter(r=>r.scope==='four_chains'), observed=d.observed_at||data.observed_at;
+    const categories=[['identified_holdings','Total identified holdings'],['staking','Official staked GNS'],['legacy_staking','Legacy staking'],['vault','Arbitrum / gGNS backing'],['cex','CEX custody'],['dex','DEX pool custody'],['lending','Lending custody'],['staking_exchanges','Staking & exchanges subtotal']];
+    const current=id=>id==='identified_holdings'?d.identified_holdings:id==='staking_exchanges'?d.staking_exchanges:totals.find(r=>r.category===id);
+    const options=categories.map(([id,label])=>({id,label,scope:'totals',current:current(id)}));
+    for(const r of arr(d.custody_cohorts))if(typeof r.id==='string'&&['chain','venue'].includes(r.scope)&&['staking','cex','dex'].includes(r.category))options.push({id:'cohort:'+r.id,label:(r.scope==='chain'?chain(r.chain):r.venue||'Unidentified')+' · '+({staking:'Staking',cex:'CEX',dex:'DEX'}[r.category]),scope:'cohorts',current:r});
+    const selected=options.find(r=>r.id===hourlyCustodySeriesId)||options[0], id=selected.scope==='cohorts'?selected.current.id:selected.id, unit=hourlyCustodyUnit==='pct'?'pct':'gns', format=unit==='pct'?pct:fmt;
+    const key=selected.id==='identified_holdings'&&selected.current?.complete_identified!==true?null:selected.current?.coverage_key;
+    const w=hourlyCustodyWindow(d.hourly_history,selected.scope,id,key,observed,hourlyCustodyPeriod,unit);
+    const controls=`<div class="dashboard-filter-row">${selector('hourlyCustodyPeriod',[['1d','24 completed hours'],['7d','7 days · hourly']],hourlyCustodyPeriod)}${selector('hourlyCustodySeriesId',options.map(r=>[r.id,r.label]),selected.id)}${selector('hourlyCustodyUnit',[['gns','GNS'],['pct','% of supply']],unit)}</div>`;
+    if(!w||!Array.isArray(d.hourly_history))return panel('Hourly GNS history','Four core chains; chain and venue series overlap.',controls+callout('Hourly history not exported in this snapshot.'));
+    const last=w.rows.at(-1), before=w.rows[0], adjacent=w.rows.filter(r=>r.delta!==null), suffix=unit==='pct'?' percentage points':' GNS', deltaFormat=v=>num(v)===null?'—':signed(v)+suffix;
+    const currentMark=unit==='pct'?d.supply_shares_pct?.[selected.scope]?.[id]:selected.current?.gns;
+    return panel('Hourly GNS history','Completed UTC hours only. Matching current address registry required. Balances are not transfers; chain and venue groups overlap. Supply shares use the recorded historical denominator, not today’s supply.',controls+
+        kpis(kpi('Latest reported value',format(currentMark),esc(dt(observed))),kpi('Comparable hours',w.rows.length+' / '+w.hours),kpi('Last comparable hour',last?format(last.value):'—',last?esc(dt(last.day)):'Unavailable'),kpi('Change between observed endpoints',w.rows.length>1?deltaFormat(last.value-before.value):'—',w.rows.length>1?esc(dt(before.day)+' → '+dt(last.day)):'Requires two observations'))+
+        (!key?callout('Current registry coverage is not verified; comparable history is unavailable.'):'')+
+        chartGroup(chart(selected.label+' ('+(unit==='pct'?'% of supply':'GNS')+')',w.rows,'value',format,null,3600000),chart('Adjacent-hour change',adjacent,'delta',deltaFormat,null,3600000))+
+        `<p class="sub">${w.missing.length} missing comparable hours · ${w.nonComparable} exported but incompatible or unavailable · ${w.missing.length-w.nonComparable} not exported · ${w.conflicts} conflicting latest observations. Current partial hour excluded.</p>`+
+        (w.missing.length?`<details class="holdings-detail"><summary>Missing UTC hours</summary><p>${esc(historicalMissingHours(w.missing))}</p></details>`:'')+
+        `<details class="holdings-detail"><summary>Hourly observations (${w.rows.length})</summary>${table(['UTC hour','Observed UTC','Value','Adjacent-hour change'],w.rows.slice().reverse(),r=>[esc(dt(r.day)),esc(dt(r.observed_at)),format(r.value),deltaFormat(r.delta)])}</details>`);
+}
 function supplyCharts(section="main"){
     let au=audit(),basis=au.valuation?.basis,day=String(data.observed_at).slice(0,10),days=({ '1d':1,'7d':7,'30d':30,'90d':90,'365d':365 })[supplyPeriod],cutoff=days?Date.parse(day)-days*86400000:-Infinity;
     let stocks=stockRows().filter(r=>Date.parse(r.day)>=cutoff).map(r=>r.day===day?{...r,effective_supply:au.four_chain_effective_supply??supply().sum_effective_chain_supply,contract_supply_four_chain:au.four_chain_contract_supply??supply().sum_contract_supply,burn_sink_gns:au.four_chain_burn_sink_balance??supply().sum_dead_balances,legacy_gns_equivalent:au.legacy_theoretical_gns_equivalent,gross_reconstructed_gns:identifiedLegacyAdjusted(au,'four_chain_contract_supply','four_chain_gross_plus_identified_legacy')}:r);

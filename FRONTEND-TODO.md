@@ -95,3 +95,5 @@
 - Display concise canonical vault names with the network in every cross-network table, dialog, chart, selector, governance queue and receipt view (e.g. Arbitrum / gDAI, Polygon / gDAI). Remove redundant “Vault” suffixes in display labels; retain the stored alias and contract identity. Use chain + contract address, not ticker alone, to distinguish deployments. Audit all remaining standalone labels, history and unknown-address fallbacks.
 - v3.39: shared vault links and alias buttons retain the network and compact name; pending fund removals and queue coverage use the shared renderer. Continue auditing other vault labels and mobile layouts.
 - v3.39: hourly share-price and adjacent-hour share-return charts consume existing pinned vault history. Other universal hourly series remain pending Monitor storage/export work.
+
+- v3.40: Staking & markets hourly history offers aggregate, network and venue balances and recorded supply shares for 24/168 completed hours; reports incompatible registries, missing hours and adjacent-hour changes. Actual hourly token supply, hourly USD marks and other universal datasets still require Monitor exports.
