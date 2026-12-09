@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.72';
+const DASHBOARD_VERSION='3.73';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -712,6 +712,26 @@ function pnlCoverageDetails(d){
         (d.missing.length?'<h3>Unpriced markets by nominal exposure</h3>'+table(['Market','Unpriced positions','Unpriced nominal exposure'],d.missing,r=>[esc(r.pair),fmt(r.positions,0),compact(r.exposure)]):'');
 }
 
+// Use reconciled collector counts, including collateral not represented by a vault row.
+function pnlCollateralCoverage(chains=filtered(data.chains)){
+    const source=arr(a().gns_distribution?.trader_staking), result=[];
+    const count=x=>Number.isSafeInteger(x)&&x>=0;
+    for(const c of chains){const matches=source.filter(r=>r.chain===c.chain),r=matches.length===1?matches[0]:{},e=r.open_pnl_estimate, rows=e?.collateral_coverage;
+        if(!Array.isArray(rows)||!count(e.observed_rows)||!count(e.included_rows)||e.observed_rows!==r.open_position_count||r.open_positions_status==='unavailable')continue;
+        const ids=new Set();let valid=true;
+        for(const x of rows){const id=x?.collateral_index;if(!x||!(id===null||count(id)&&id<=255)||ids.has(id)||!count(x.returned_rows)||!count(x.priced_rows)||x.priced_rows>x.returned_rows){valid=false;break;}ids.add(id);}
+        if(!valid||rows.reduce((n,x)=>n+x.returned_rows,0)!==e.observed_rows||rows.reduce((n,x)=>n+x.priced_rows,0)!==e.included_rows)continue;
+        for(const x of rows){const vs=arr(data.vaults).filter(v=>v.chain===c.chain&&x.collateral_index!==null&&v.collateral_index===x.collateral_index), gs=arr(e.vaults).filter(v=>v.collateral_index===x.collateral_index), g=gs.length===1?gs[0]:null;
+            const label=vs.length===1?(vs[0].asset_symbol||vs[0].vault):'Collateral #'+(x.collateral_index??'unknown');
+            result.push({chain:c.chain,label,returned:x.returned_rows,priced:x.priced_rows,gross:g&&g.positions===x.priced_rows&&x.priced_rows>0?riskNumber(g.gross_net_usd):null});}
+    }return result;
+}
+function pnlCollateralPanel(chains=filtered(data.chains)){
+    const rows=pnlCollateralCoverage(chains);if(!rows.length)return panel('Open PnL by collateral','Returned backend positions, not an on-chain census.','<p class="sub">Collateral coverage unavailable. Refresh after updating Monitor.</p>');
+    const covered=new Set(rows.map(r=>r.chain)).size;
+    return panel('Open PnL by collateral','Gross price-move estimates for priced positions only; not net profit. Returned positions are not an on-chain census.',
+        '<p class="sub">Coverage records on '+covered+'/'+chains.length+' selected networks. Unpriced positions are not zero PnL.</p>'+rows.map(r=>'<h3>'+esc(chain(r.chain)+' · '+r.label)+'</h3>'+kpis(kpi('Priced / returned',fmt(r.priced,0)+' / '+fmt(r.returned,0)),kpi('Gross PnL · priced subset',compact(r.gross)),kpi('Unpriced positions',fmt(r.returned-r.priced,0)))+bars([['Priced',r.priced],['Unpriced',r.returned-r.priced]],v=>fmt(v,0))).join(''));
+}
 function openPnlPanel(chains=arr(data.chains)){
     const records=chains.map(c=>({chain:c.chain,...arr(a().gns_distribution?.trader_staking).find(r=>r.chain===c.chain)})), estimates=records.filter(r=>r.open_pnl_estimate), groups=estimates.flatMap(r=>arr(r.open_pnl_estimate.rows).map(x=>({...x,chain:r.chain}))), covered=estimates.reduce((n,r)=>n+(num(r.open_pnl_estimate.included_rows)||0),0), returned=records.reduce((n,r)=>n+(num(r.open_pnl_estimate?.observed_rows)??num(r.open_position_count)??0),0);
     const missingMarks=estimates.flatMap(r=>arr(r.open_pnl_estimate.missing_market_marks).map(x=>({...x,chain:r.chain}))).sort((a,b)=>b.positions-a.positions);
@@ -893,7 +913,7 @@ function trading(){
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
     return head('Trading activity','gTrade protocol volume, fees, revenue and open positions.')+
         traderPnlPanel()+traderPnlBreakdown()+p.core+'<div class="trading-scope"><p class="sub">Network filter applies to positions, network activity and coverage. Financial totals, averages and historical charts remain global.</p>'+chooseChain()+'</div>'+
-        p.positionPanel+positionRiskPanel()+p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel()+
+        p.positionPanel+pnlCollateralPanel()+positionRiskPanel()+p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel()+
         activityHistoryPanel(stats)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)))+
         researchDetails('trading/native-volume','Native volume by market',nativeGranularVolume())+
         researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence())+openPositionCoverage();
