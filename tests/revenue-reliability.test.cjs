@@ -67,3 +67,14 @@ assert.doesNotMatch(headline,/Our partial estimate|Our observed governance fees|
 assert.match(run("revenueReliabilityPanel(g,'7d')"),/Our partial estimate/);
 assert.match(run("overviewPeriodFinancialPanel(g,'30d',overviewFinancialPeriod(g,'30d'))"),/—/);
 assert.match(run("overviewPeriodFinancialPanel(g,'1d',overviewFinancialPeriod(g,'1d'))"),/withheld for review/);
+
+// A source-reported total is a separate reference, never a calendar valuation or rank.
+run(`g.market_cap=3875139.6778466594;g.valuation_scope_eligible=true;g.reported_fees_30d=245901;g.reported_revenue_30d=190301;g.fees_coverage_30d=26;g.revenue_coverage_30d=26;g.fees_30d=null;g.revenue_30d=null;g.p_fees_30d=null;g.p_revenue_30d=null;`);
+assert.ok(Math.abs(run("reported30dMultiple(g,'fees')")-1.29525553395834)<1e-10);
+assert.ok(Math.abs(run("reported30dMultiple(g,'revenue')")-1.6736886882144066)<1e-10);
+assert.equal(run("peerRankValue(g,'p_revenue','30d',30)"),null);
+assert.match(run('allPeriodValuation()'),/Provider-reported 30d/);
+assert.match(run('allPeriodValuation()'),/Excluded from rankings and calendar totals/);
+assert.match(run('reportedFinancialComparison([g])'),/Reference P \/ revenue/);
+assert.equal(run("reported30dMultiple({...g,valuation_scope_eligible:false},'fees')"),null);
+assert.equal(run("reported30dMultiple({...g,reported_revenue_30d:0},'revenue')"),null);

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.16';
+const DASHBOARD_VERSION='4.17';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -510,8 +510,14 @@ function lifetimeFinancialKpi(g,field,label){
     const v=num(g[field+'_all']);
     return kpi(label,compact(v),'DeFiLlama · totalAllTime','Source-reported cumulative USD total, not a sum of the retained daily series. May include the partial current day. Snapshot '+dt(data.observed_at)+'. '+(v===null?'No validated value in this snapshot.':'Archived exact value: '+usd(v)+'.')+' Live source may have changed.',null,true,[[financialApi('gains-network',field),'DeFiLlama JSON'],[gainsFinancialPage,'Protocol page']]);
 }
+// A provider total30d reference is never a completed-calendar multiple or a ranking input.
+function reported30dMultiple(r,field){
+    const cap=num(r.market_cap),flow=num(r['reported_'+field+'_30d']);
+    if(!['fees','revenue'].includes(field)||r.valuation_scope_eligible!==true||!(cap>0)||!(flow>0))return null;
+    return safeRatio(cap,flow,30/365);
+}
 function reportedFinancialComparison(rows){
-    return panel('Provider-reported 30-day financials','DeFiLlama total30d counters are separate from sums of 30 completed UTC days. No gap filling; parent and product scopes can overlap. Revenue capture uses the same provider time basis.',table(['Protocol','Reported fees','Reported revenue',captureLabel,'Verify source'],rows,r=>[marketLabel(r),compact(r.reported_fees_30d),compact(r.reported_revenue_30d),captureCell(revenueCapture(r,'30d',true)),[num(r.reported_fees_30d)!==null?link(financialApi(r.protocol,'fees'),'Fees JSON'):'',num(r.reported_revenue_30d)!==null?link(financialApi(r.protocol,'revenue'),'Revenue JSON'):''].filter(Boolean).join(' · ')||'—'])+`<p class="sub">Snapshot: ${esc(dt(data.observed_at))}. Live API values may have changed. A dash means no validated observation, not zero.</p>`);
+    return panel('Provider-reported 30-day financials','DeFiLlama total30d counters are separate from sums of 30 completed UTC days. Reference multiples use market cap divided by annualized reported totals; not used in rankings or to fill gaps. Parent and product scopes can overlap.',table(['Protocol','Reported fees','Reported revenue','Reference P / fees','Reference P / revenue',captureLabel,'Verify source'],rows,r=>[marketLabel(r),compact(r.reported_fees_30d),compact(r.reported_revenue_30d),mul(reported30dMultiple(r,'fees')),mul(reported30dMultiple(r,'revenue')),captureCell(revenueCapture(r,'30d',true)),[num(r.reported_fees_30d)!==null?link(financialApi(r.protocol,'fees'),'Fees JSON'):'',num(r.reported_revenue_30d)!==null?link(financialApi(r.protocol,'revenue'),'Revenue JSON'):''].filter(Boolean).join(' · ')||'—'])+`<p class="sub">Snapshot: ${esc(dt(data.observed_at))}. Live API values may have changed. A dash means no validated observation, not zero.</p>`);
 }
 function protocolTotals(includeEvidence=true){
     const g=gains(),n=nativeVolume(),h=a().free_volume_history||{},pages=arr(a().volume_sources?.pages),official=pages.find(r=>r.provider==='gains'),llama=pages.find(r=>r.provider==='defillama'),periods=['1d','7d','30d','365d','all'],fields=[['Trading volume — OpenChainBench','ocb'],['Trading volume — DeFiLlama','volume'],['Trading fees','fees'],['Protocol revenue','revenue'],['Verified holder revenue','holder_revenue'],[captureLabel,'capture']];
@@ -3256,7 +3262,8 @@ function valuationPeriodCell(r,field,p){
 }
 function allPeriodValuation(){
     const g=gains(),periods=periodOptions.map(([p,label])=>({p,label}));
-    return panel('gTrade valuation across all periods','Current effective-supply market cap. Day, week, month and year are annualized run rates; all time is an unannualized lifetime ratio. Missing flows and zero denominators are not zero multiples.',table(['Period','Fees','Revenue','P / fees','P / revenue','Revenue days'],periods,r=>[esc(r.label),compact(g['fees_'+r.p]),compact(g['revenue_'+r.p]),valuationPeriodCell(g,'fees',r.p),valuationPeriodCell(g,'revenue',r.p),r.p==='all'?(num(g.revenue_all)!==null?'Source lifetime':'—'):(num(g['revenue_coverage_'+r.p])===null?'—':fmt(g['revenue_coverage_'+r.p],0)+' / '+parseInt(r.p,10))]));
+    const reference=table(['Separate reference','Fees','Revenue','P / fees','P / revenue'],[g],r=>['Provider-reported 30d',compact(r.reported_fees_30d),compact(r.reported_revenue_30d),mul(reported30dMultiple(r,'fees')),mul(reported30dMultiple(r,'revenue'))])+'<p class="sub">Reference uses provider total30d, not 30 completed UTC days. Excluded from rankings and calendar totals.</p>';
+    return panel('gTrade valuation across all periods','Current effective-supply market cap. Day, week, month and year are annualized run rates; all time is an unannualized lifetime ratio. Missing flows and zero denominators are not zero multiples.',table(['Period','Fees','Revenue','P / fees','P / revenue','Revenue days'],periods,r=>[esc(r.label),compact(g['fees_'+r.p]),compact(g['revenue_'+r.p]),valuationPeriodCell(g,'fees',r.p),valuationPeriodCell(g,'revenue',r.p),r.p==='all'?(num(g.revenue_all)!==null?'Source lifetime':'—'):(num(g['revenue_coverage_'+r.p])===null?'—':fmt(g['revenue_coverage_'+r.p],0)+' / '+parseInt(r.p,10))])+reference);
 }
 function retainedFinancialGaps(){
     const fields=a().recovered_financial_windows?.fields;
