@@ -311,7 +311,7 @@ let publicationFiles={},publicResponseCache=new Map();
 function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2]))\.json$/.test(file);}
 async function freshText(file,useManifest=false){
     const cached=publicResponseCache.get(file),expected=publicationFiles[file]?.sha256;
-    if(useManifest&&expected&&cached?.sha256===expected&&Date.now()-cached.checkedAt<300000)return cached.text;
+    if(useManifest&&expected&&cached?.sha256===expected)return cached.text;
     const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('HTTP '+r.status);
     const raw=await r.text();
     if(isPublicDataset(file)&&!/^metrics-part-/.test(file)&&globalThis.crypto?.subtle){try{const bytes=new TextEncoder().encode(raw),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');publicResponseCache.delete(file);publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});while(publicResponseCache.size>6)publicResponseCache.delete(publicResponseCache.keys().next().value);}catch{}}
@@ -372,10 +372,11 @@ function rememberMetricsPart(key,piece,bytes){
 }
 
 async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCore=null){
-    const raw=pinnedCore??await freshText('metrics.json',useManifest), core=JSON.parse(raw), spec=core?.aggregates?._publication_parts;
-    if(spec===undefined)return raw;
+    const raw=pinnedCore??await freshText('metrics.json',useManifest);
     const cache=overviewOnly?overviewMetricsCache:splitMetricsCache;
     if(useManifest&&cache?.core===raw)return cache.full;
+    const core=JSON.parse(raw),spec=core?.aggregates?._publication_parts;
+    if(spec===undefined)return raw;
     if(spec.schema!==METRICS_PARTS_SCHEMA||!Array.isArray(spec.fields)||spec.fields.length>200||!globalThis.crypto?.subtle)throw Error('Unsupported or invalid split metrics');
     const keys=new Set(), files=new Set(), jobs=[];
     for(const f of spec.fields){

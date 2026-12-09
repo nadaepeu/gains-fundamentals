@@ -885,17 +885,35 @@ function dailyOpenPnlPanel(){
         '<p class="sub">Missing or partial observations remain gaps in the financial chart. Position-price coverage is shown only when all four networks are observed. Open P&L is a stock and must not be summed across dates.</p>');
 }
 let tradingView='overview';
-const tradingViews=[['overview','Overview'],['open-pnl','Open P&L'],['settlements','Settlements'],['positions','Positions'],['financials','Volume & fees'],['history','History'],['coverage','Data coverage']];
+const tradingViews=[['overview','Overview'],['open-pnl','Open P&L'],['settlements','Settlements'],['positions','Positions'],['financials','Volume & fees'],['history','History'],['contests','Contests'],['coverage','Data coverage']];
 function tradingExposureSummary(showLink=false){
     const d=pnlCoverageSummary(), gross=d.priced>0&&d.rows.every(r=>r.priced!==null&&(r.priced===0||Number.isFinite(r.gross)))?d.rows.reduce((n,r)=>n+(r.priced===0?0:r.gross),0):null;
     return panel('Current trader exposure','Current returned positions · gross estimates before fees and realized adjustments; not a complete on-chain census.',
         kpis(kpi('Open positions',fmt(d.returned,0),'Returned positions'),kpi('Nominal exposure',compact(d.exposure),'Validated returned-position sizes'),kpi('Gross open P&L · priced subset',gross===null?'—':(gross>0?'+':'')+compact(gross),'Not net trader profit'),kpi('Net open P&L','—','Not verified'),kpi('Position price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' positions'),kpi('Nominal exposure coverage',pct(d.exposurePct),compact(d.pricedExposure)+' / '+compact(d.exposure)))+
         (showLink?'<p><a href="#trading/open-pnl'+(selectedChain!=='all'?'?chain='+encodeURIComponent(selectedChain):'')+'">Open P&amp;L breakdown →</a></p>':''));
 }
+// Curated historical announcements; advertised prize pools are not verified spend.
+const contestArchive=[
+    {name:'Naughty or Nice',network:'Arbitrum',prize:'300K+ USDC',type:'Hybrid',source:'https://gov.gains.trade/t/oc-investment-december-contest/207'},
+    {name:'Trick or Trade',network:'Arbitrum',prize:'400K+ USDC',type:'Hybrid'},
+    {name:'BtcUSD',network:'Base',prize:'10K BtcUSD',type:'DEGEN ROYALE'},
+    {name:'GNS',network:'Arbitrum',prize:'10K GNS',type:'Classic',source:'https://medium.com/gains-network/the-first-gns-trading-contest-is-here-10-000-gns-in-prizes-055cd1944957'},
+    {name:'SPX',network:'Base',prize:'16K SPX',type:'Classic'},
+    {name:'ALPH',network:'Arbitrum',prize:'$10K in ALPH',type:'Classic'},
+    {name:'HIPPO',network:'Arbitrum',prize:'2.75M HIPPO',type:'Classic'},
+    {name:'APU',network:'Base',prize:'11.5M APU',type:'Classic'}
+];
+function contestPanel(){
+    const official='https://gains.trade/contests';
+    return panel('Trading contests','Official contest listings and historical announced incentives. Not verified payouts or protocol expenses.',
+        '<p>'+link(official,'Official contests & leaderboards ↗')+' · '+link('https://gains.trade/contests/view?id=buertrades','BuerTrades contest details ↗')+'</p>'+callout('Live contest status, dates, participants, actual prize payouts and attributable trading volume are not yet indexed. The official page is the source for current status.')+
+        '<h3>Historical contest archive</h3><p class="sub">Source: official contest listing, reviewed December 2026. Network labels follow the listing and may not describe every eligible deployment.</p>'+table(['Contest','Network','Type','Advertised prize pool','Status','Source'],contestArchive,r=>[esc(r.name),esc(r.network),esc(r.type),esc(r.prize),'Ended (listed)',link(r.source||official,'Source')])+ '<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
+}
 function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
     const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,tradingViews);
     const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions and network activity. Global financial totals and historical activity remain global.</p></div>';
+    if(view==='contests')return heading+contestPanel();
     if(view==='settlements')return heading+traderPnlPanel()+traderPnlBreakdown();
     if(view==='positions')return heading+scoped()+positionRiskPanel();
     if(view==='open-pnl')return heading+scoped()+tradingExposureSummary()+pnlSidePanel()+pnlCollateralPanel()+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)));
