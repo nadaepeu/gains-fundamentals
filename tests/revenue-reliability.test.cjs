@@ -78,3 +78,13 @@ assert.match(run('allPeriodValuation()'),/Excluded from rankings and calendar to
 assert.match(run('reportedFinancialComparison([g])'),/Reference P \/ revenue/);
 assert.equal(run("reported30dMultiple({...g,valuation_scope_eligible:false},'fees')"),null);
 assert.equal(run("reported30dMultiple({...g,reported_revenue_30d:0},'revenue')"),null);
+
+// A date-matched subtotal is not a verified discrepancy or a full-period total.
+run(`var matched={date_matched_comparison:{status:'date_matched_proxy_only',protocol_revenue_complete:false,verified_discrepancy_usd:null,history_limit_days:90,to_exclusive_utc:'2026-12-09',periods:{day:{requested_days:1,comparison_days:1,from_utc:'2026-12-08',to_exclusive_utc:'2026-12-09',fees:{provider_days:1,proxy_days:1,matched_days:1,provider_matched_usd:'520',proxy_matched_usd:'795.92',status:'scope_review',proxy_above_provider_dates:['2026-12-08']}}}}}`);
+const sameDate=run("matchedFeeComparison(matched,'2026-12-08','1d')");
+assert.match(sameDate,/Scope review required/);assert.match(sameDate,/795\.92/);assert.match(sameDate,/Not a verified discrepancy/);
+assert.equal(run("matchedFeeComparison(matched,'2026-12-07','1d')"),'');
+run(`matched.date_matched_comparison.periods.day.fees.matched_days=2`);
+assert.doesNotMatch(run("matchedFeeComparison(matched,'2026-12-08','1d')"),/795\.92/);
+assert.match(run(`feeValuationDiagnostics([{name:'arbitrum',component_coverage:{governance:{observed_events:100,valued_events:2}},valuation_gaps:{components:{governance:{missing_mapping:80,missing_price:18}},undated_events_upper_bound:7}}])`),/Missing mapping/);
+assert.equal(run('feeValuationDiagnostics([{}])'),'');
