@@ -219,7 +219,7 @@ assert.equal(run('majorReleaseArchive.length'),12);
 assert.equal(run('new Set(majorReleaseArchive.map(r=>r[3])).size'),12);
 assert.match(run('newsView="releases";news()'),/2022-06-25/);
 assert.match(run('news()'),/v10\.2/);
-assert.doesNotMatch(run('news()'),/updates in selected period/);
+assert.doesNotMatch(run('news()'),/recorded items · .*release sections/);
 assert.match(run('newsView="news";news()'),/Official product updates/);
 assert.doesNotMatch(run('news()'),/Historical major releases/);
 assert.equal(run(`officialReleases({official_releases:[{published_date:'2026-12-04',title:'Test'},{published_date:'2026-12-04',title:' test '}]}).length`),1);

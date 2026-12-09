@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const {readMetricsFixture}=require('./metrics-fixture.cjs');
+(async()=>{
+const snapshot=await readMetricsFixture();
+const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#news'},snapshot});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run('data=validate(JSON.parse(JSON.stringify(snapshot)));newsPeriod="all";newsView="news"');
+const day='2026-12-04';
+const base='https://docs.gains.trade/changelog';
+ctx.rows=[{published_date:day,title:'Same title',source:base+'#one',notes:[{kind:'Added',text:'First market'},{kind:'Fixed',text:'Second change'},{kind:'Fixed',text:'<script>unsafe</script>'}]},{published_date:day,title:'Same title',source:base+'#two',notes:[{kind:'Risk',text:'Third change'}]},{published_date:day,title:'Legacy heading',source:base+'#three'}];
+assert.equal(run('officialReleases({official_releases:[...rows,rows[0]]}).length'),3);
+const html=run(`newsTimeline(officialReleases({official_releases:rows}).map(r=>({...r,date:r.published_date,kind:'Product update'})))`);
+assert.equal((html.match(/class="news-day"/g)||[]).length,1);
+assert.match(html,/5 recorded items/);
+for(const text of ['First market','Second change','Third change','Only the release heading is retained','#one','#two','#three'])assert.ok(html.includes(text),text);
+assert.doesNotMatch(html,/<script>unsafe/);
+assert.match(html,/&lt;script&gt;/);
+const full=run(`(()=>{const old=a().news;try{a().news={official_releases:rows};return news()}finally{a().news=old}})()`);
+assert.match(full,/5 recorded items · 3 release sections/);
+console.log('Daily changelog groups, note counts, legacy compatibility, source links and escaping passed.');
+})().catch(e=>{console.error(e);process.exitCode=1});
