@@ -668,15 +668,18 @@ function revenueReconciliationPanel(stats){
         table(['Network','Vault','From UTC','To UTC','Implied governance accrual','Vault rewards'],r.evidence,x=>[esc(chain(x.chain)),esc(x.vault),esc(dt(x.from_utc)),esc(dt(x.to_utc)),usd(x.implied_gov_accrual_current_mark_usd),usd(x.reward_delta_current_mark_usd)])+
         '<p class="sub">Implied accrual = pending balance change + indexed claims, at current collateral marks; other adjustments not ruled out. Snapshot intervals and provider calendar windows are different. Do not add these amounts or treat them as independently verified protocol revenue.</p>');
 }
-function traderPnlPanel(overviewMode=false){
+function traderPnlPanel(overviewMode=false, selected=valuationPeriod){
     const d=a().trader_pnl_periods||{}, periods=d.schema===1?d.periods||{}:{};
-    const blocks=['24h','7d','30d'].map(key=>{
+    const keyForPeriod={'1d':'24h','7d':'7d','30d':'30d','365d':'365d',all:'all'};
+    const keys=overviewMode?[keyForPeriod[selected]]:['24h','7d','30d'];
+    const blocks=keys.map(key=>{
+        if(key==='365d'||key==='all'||!key)return kpi(overviewPeriodLabel(selected)+' · vault counter change','—','Period not collected');
         const p=periods[key]||{}, n=num(p.expected_vaults), priced=num(p.priced_vaults), v=num(p.observed_counter_change_current_mark_usd);
         const valid=n!==null&&Number.isInteger(n)&&n>0&&priced!==null&&Number.isInteger(priced)&&priced>0&&priced<=n&&v!==null;
         return kpi(key+' · vault counter change',valid?(v>0?'+':'')+compact(v):'—',valid?priced+'/'+n+' vaults priced · '+(priced===n?'configured scope':'partial subtotal'):'Awaiting matching pinned observations');
     });
-    return panel('Trader P&L · vault settlement proxy','Actual net trader profit after fees is not yet verified. These blocks show changes in the signed vault totalClosedPnl counter, converted using current collateral marks; not historical settlement USD or protocol revenue.',kpis(...blocks)+
-        '<p class="sub">Rolling 24h / 7d / 30d relative to the snapshot. Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>'+ (overviewMode?'<p><a href="#trading">View per-vault P&amp;L breakdown →</a></p>':''));
+    return panel('Trader P&L · vault settlement proxy'+(overviewMode?' · '+overviewPeriodLabel(selected):''),'Actual net trader profit after fees is not yet verified. These blocks show changes in the signed vault totalClosedPnl counter, converted using current collateral marks; not historical settlement USD or protocol revenue.',kpis(...blocks)+
+        '<p class="sub">'+(overviewMode?'Selected duration uses a rolling snapshot window, not the completed UTC-day revenue window.':'Rolling 24h / 7d / 30d relative to the snapshot.')+' Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>'+ (overviewMode?'<p><a href="#trading">View per-vault P&amp;L breakdown →</a></p>':''));
 }
 // Detailed signed counter changes are intentionally separate from headline trader profit.
 function traderPnlBreakdown(){
@@ -852,7 +855,7 @@ function overview(){
     const financialEvidence=protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Ownership and restrictions not established.'))+overviewChainFees(vp);
     return head('Protocol overview','Financial snapshot')+legacyConversionBanner()+delistingBanner()+selector('valuationPeriod',periodOptions,valuationPeriod)+`<p class="sub">Reporting period controls financial flows, holdings history, comparable changes and historical APY. Current balances, rolling 24h activity and event alerts keep their own time basis.</p>`+summary+
         `<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`+
-        traderPnlPanel(true)+overviewPeriodFinancialPanel(g,vp,f)+overviewTradingSummary()+overviewVaultCoverage(vp)+overviewHoldingsHistory(vp)+researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence);
+        overviewPeriodFinancialPanel(g,vp,f)+traderPnlPanel(true,vp)+overviewTradingSummary()+overviewVaultCoverage(vp)+overviewHoldingsHistory(vp)+researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence);
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.

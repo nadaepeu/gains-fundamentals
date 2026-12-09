@@ -211,3 +211,6 @@ Maintain with each release; distinguish implementation from live verification.
 ### v2.96 — consolidated Binance monitoring
 - Added exchange service deadlines, public MM evidence, Camelot quote basis, reconciled treasury windows and receipt candidates, archive coverage, vault mint-cap scenarios and rolling claim coverage.
 - Outstanding: authenticated MM inventory, actual recoverability, full cost basis and liabilities, production RPC coverage, cross-venue routes and independently verified ownership. No estimate is included in treasury NAV.
+
+- [x] v3.75: Place Revenue & fees above Trader P&L; select matching rolling P&L duration in Overview.
+- [ ] Align realized settlement P&L to completed UTC reporting windows; add verified year and lifetime coverage. Never substitute rolling counters for completed-day net trader profit.

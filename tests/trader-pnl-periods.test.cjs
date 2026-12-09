@@ -12,4 +12,12 @@ const detail=run('data=fixture;traderPnlBreakdown()');assert.match(detail,/Base 
 
 assert.match(run('data=fixture;traderPnlPanel(true)'),/href="#trading"/);
 assert.doesNotMatch(run('traderPnlPanel()'),/href="#trading"/);
-assert.match(src,/traderPnlPanel\(true\)\+overviewPeriodFinancialPanel/);
+assert.match(src,/overviewPeriodFinancialPanel\(g,vp,f\)\+traderPnlPanel\(true,vp\)/);
+
+for(const [period,key] of [['1d','24h'],['7d','7d'],['30d','30d']]){
+ const selected=run(`traderPnlPanel(true, '${period}')`);
+ assert.ok(selected.includes(key+' · vault counter change'));
+ for(const other of ['24h','7d','30d'].filter(x=>x!==key))assert.ok(!selected.includes(other+' · vault counter change'));
+ assert.match(selected,/rolling snapshot window, not the completed UTC-day revenue window/);
+}
+for(const period of ['365d','all'])assert.match(run(`traderPnlPanel(true, '${period}')`),/Period not collected/);
