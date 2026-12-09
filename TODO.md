@@ -3,6 +3,8 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [ ] Show verified original deposited principal, depositor counts and historical net deposits/withdrawals for gGNS and vaults; distinguish current redemption claims from deposits.
+- [ ] Simplify Trading Activity: headline blocks, signed PnL bars, current vs period scope, detailed tables and expandable technical diagnostics.
 - [ ] Verify live Polygon holdings coverage after Monitor failover update.
 - [ ] Verify matrix fee/spread coverage and original hover/click pop-up behavior in browser, including mobile and keyboard.
 - [ ] Surface stale sources and incomplete coverage consistently; never display missing financial values as zero.
@@ -220,3 +222,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v3.76: Remove duplicate excluding-operating-wallet current asset summaries; include distinct operating wallet in the displayed wallet-and-LP GNS allocation. Keep historical scopes explicit.
 
 - [x] Overview uses completed UTC target windows for vault counter proxy (v3.77); approximate boundary observations, not exact settlement totals. Keep 365d and lifetime unavailable until covered.
+
+- [x] Display vault redemption claims, physical collateral and share supply in visible blocks (v3.82); live verification pending.

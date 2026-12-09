@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.81';
+const DASHBOARD_VERSION='3.82';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2166,7 +2166,7 @@ async function readLiveVaultChain(c,vs,rpc){
         const epoch=await readLiveEpoch(addr,optional,Number(BigInt(b.timestamp)));
         const accounting=browserVaultAccounting(oc,claims,cash,d,await liveVaultMapLimited(['0xbe216e83','0x7fcff2af','0xddd65e31','0x4ea0ddf7','0xea5f2bba'],3,k=>optional(addr,k)));
         const epochPnl=await optional(addr,'0xfaf33f29');if(epochPnl!==null)accounting.raw={...accounting.raw,currentEpochPositiveOpenPnl:String(epochPnl)};
-        rows.push({accounting,vault:v.vault,chain:c,contract:v.contract,unit:vaultCollateralUnit(v),epoch,oc:liveVaultUnits(oc,18),cash:liveVaultUnits(cash,d),claims:liveVaultUnits(claims,d),deplete:liveVaultUnits(deplete,d),share:liveVaultUnits(share,d),mint:liveVaultUnits(mint,18),burn:liveVaultUnits(burn,18),withdraw:withdraw?.toString()??null});
+        rows.push({accounting,vault:v.vault,chain:c,contract:v.contract,unit:vaultCollateralUnit(v),epoch,oc:liveVaultUnits(oc,18),cash:liveVaultUnits(cash,d),claims:liveVaultUnits(claims,d),shareSupply:sd!==null&&sd<=36n?liveVaultUnits(supply,Number(sd)):null,deplete:liveVaultUnits(deplete,d),share:liveVaultUnits(share,d),mint:liveVaultUnits(mint,18),burn:liveVaultUnits(burn,18),withdraw:withdraw?.toString()??null});
     }catch(e){rows.push({vault:v.vault,chain:c,contract:v.contract,error:String(e.message||e)});}}
     const check=await rpc('eth_getBlockByNumber',[b.number,false]);if(check?.hash!==b.hash)throw Error('Block reorganized during reads');
     return {block:Number(BigInt(b.number)),utc:new Date(Number(BigInt(b.timestamp))*1000).toISOString(),rows};
@@ -2261,7 +2261,7 @@ async function refreshLiveVaults(){
 function publishedVaultObservation(v){
     const chainRow=arr(data.chains).find(c=>c.chain===v.chain), block=v.block??chainRow?.block, utc=v.block_utc??chainRow?.utc, hash=v.block_hash??chainRow?.block_hash;
     if(!Number.isSafeInteger(block)||block<0||!hash||!Number.isFinite(Date.parse(utc))||Date.parse(utc)>Date.parse(data.completed_at||data.observed_at)+300000)return null;
-    return {group:{block,utc,source:'Hourly snapshot'},row:{vault:v.vault,contract:v.contract,cash:v.cash,claims:v.lp_claims,oc:v.collateralization_pct,deplete:v.assets_to_deplete_units,share:v.assets_per_share,mint:v.mint_limit_pct,burn:v.losses_burn_pct,withdraw:v.withdraw_epochs,epoch:v.epoch_timing,accounting:v.accounting,oc_basis:v.oc_basis}};
+    return {group:{block,utc,source:'Hourly snapshot'},row:{vault:v.vault,contract:v.contract,cash:v.cash,claims:v.lp_claims,shareSupply:v.share_supply,oc:v.collateralization_pct,deplete:v.assets_to_deplete_units,share:v.assets_per_share,mint:v.mint_limit_pct,burn:v.losses_burn_pct,withdraw:v.withdraw_epochs,epoch:v.epoch_timing,accounting:v.accounting,oc_basis:v.oc_basis}};
 }
 function liveVaultRows(vaults=filtered(data.vaults),mode='current'){
     return vaults.map(v=>{
@@ -2365,6 +2365,16 @@ function observedEpochHistoryPanel(){
     return '<details class="holdings-detail" data-pref="vaults/observed-epochs"><summary>Observed epoch rollover history (selected vault)</summary>'+history+'<p class="sub">Durations require consecutive, consistent observed epoch starts. Historical observations are not revalidated on every run.</p></details>'+(legacy.length?'<details class="holdings-detail" data-pref="vaults/legacy-epoch-history"><summary>Earlier epoch coverage (legacy daily observations)</summary><p class="sub">Older records are keyed by network and vault name, not contract identity.</p>'+chart(chain(v.chain)+' / '+v.vault+' earlier epoch coverage',legacy,r=>r.vault_oc?.[v.chain+'/'+v.vault],pct,collateralScale)+'</details>':'');
 }
 function selectedHistoryVault(rows){return rows.find(r=>r.chain+'/'+r.contract===vaultHistoryChoice)||rows[0];}
+// Redemption claims are current share-converted assets, not historical deposits.
+function vaultStakeBlocks(rows){
+    const valid=x=>num(x)!==null&&num(x)>=0?num(x):null;
+    const units=(x,s)=>valid(x)===null?'—':fmt(x,4)+' '+s;
+    const marked=(x,p)=>valid(x)===null||num(p)===null||num(p)<=0?null:Number(x)*Number(p);
+    return panel('Staked vault capital','Current LP redemption claims and physical collateral are separate. Claims include share-value changes; original deposited principal is not measured.',rows.map(r=>{
+        const claim=valid(r.lp_claims),cash=valid(r.cash),share=valid(r.live?.shareSupply);
+        return '<h3>'+esc(chain(r.chain)+' · '+r.vault)+'</h3>'+kpis(kpi('LP collateral claims',units(claim,r.asset_symbol),compact(marked(claim,r.price))),kpi('Physical collateral',units(cash,r.asset_symbol),compact(marked(cash,r.price))),kpi('Share-token supply',units(share,r.vault),'Outstanding shares'),kpi('Assets per share',units(r.live?.share,r.asset_symbol),r.group?dt(r.group.utc):'Observation unavailable'));
+    }).join('')||'<p class="empty">No vault observations available.</p>');
+}
 function liveVaultPanel(view='all'){
     const rows=liveVaultRows(filtered(data.vaults),vaultCoverageMode), historyVault=selectedHistoryVault(rows), basis=vaultBasisLabel(vaultCoverageMode), coverage=r=>{const x=vaultRatioFor(r,vaultCoverageMode);return x!==null&&x>=0?x:null;}, net=r=>vaultNetFor(r,vaultCoverageMode), amount=(r,k)=>vaultAmount(r.live?.[k],r.asset_symbol);
     const ratio=x=>x===null?'Unknown':colored(pct(x),x-100);
@@ -2381,7 +2391,7 @@ function liveVaultPanel(view='all'){
     const historyPanel=panel(basis+' coverage history','Hourly observations for 24h and 7d; daily observations for longer periods. Retained history: '+fmt(data.aggregates?.vault_coverage_history?.retained_marks,0)+' vault observations. Optional direct RPC readings are session-only.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+selector('vaultHistoryChoice',rows.map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),historyVault?historyVault.chain+'/'+historyVault.contract:'')+(historyVault?chart(chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,vaultCoverageMode),'value',pct,collateralScale,['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000):'<p class="empty">No vault observations available.</p>'));
     const controls=panel('Current vault accounting & controls','Read at the same pinned block as the balances.',table(['Vault','Assets/share','Mint limit','Loss-burn','Withdrawal epochs','Contract'],rows,r=>[vaultLink(r),amount(r,'share'),pct(r.live?.mint),pct(r.live?.burn),fmt(r.live?.withdraw,0),link(r.contract)]));
     const surplus=panel(basis+' collateral surplus / shortfall','Cash uses LP claims; evolving uses validated reward-inclusive capital; epoch uses validated capital where available, otherwise a legacy approximation. Accounting OC is not confirmed recoverable assets.',table(['Vault','Surplus','Shortfall','Surplus · USD','Shortfall · USD'],rows,r=>{const n=net(r),o=n===null?null:Math.max(0,n),u=n===null?null:Math.max(0,-n);return [vaultLink(r),o===null?'Unknown':fmt(o,6)+' '+esc(r.asset_symbol),u===null?'Unknown':fmt(u,6)+' '+esc(r.asset_symbol),usd(o===null||r.price===null?null:o*r.price),usd(u===null||r.price===null?null:u*r.price)];}));
-    if(view==='overview')return readings+aggregate+byVault+accountingPanel+researchDetails('vault/surplus-detail',basis+' collateral surplus / shortfall breakdown',surplus);
+    if(view==='overview')return readings+vaultStakeBlocks(rows)+aggregate+byVault+accountingPanel+researchDetails('vault/surplus-detail',basis+' collateral surplus / shortfall breakdown',surplus);
     if(view==='history')return historyPanel+(historyVault?chartGroup(...['current','epoch','evolving'].map((m,i)=>chart(['Cash coverage','Epoch coverage','Evolving accounting coverage'][i]+' · '+chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,m),'value',pct,collateralScale,['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000))):'')+vaultEpochPanel(rows);
     if(view==='controls')return controls;
     return readings+aggregate+byVault+accountingPanel+historyPanel+controls+surplus+vaultEpochPanel(rows);
@@ -3966,7 +3976,7 @@ function distribution(){
         chart('gGNS collateralization',ggnsHistory,r=>r.vault_oc?.[ggnsVault.chain+'/'+ggnsVault.vault],pct,collateralScale)
     ):'';
     const ggnsPanel=!ggnsInScope&&!rowsFor('vault').length?panel('gGNS vault','','<p class="sub">No gGNS vault is tracked on the selected chain. Choose Arbitrum or Four core chains.</p>'):panel('gGNS vault','Current GNS collateral vault, separate from legacy and direct staking. The token balance is already included in total GNS in staking and exchanges. gGNS shares used for trading discounts do not add more underlying GNS. Historical annualized share return is not a guaranteed yield.',
-        kpis(kpi('GNS backing gGNS',fmt(ggnsAmount,2),'Actual identified token balances'),kpi('Value of underlying GNS',usd(val(ggnsAmount))),kpi('Share of four-chain supply',pct(p(ggnsAmount))),kpi('Vault collateralization',pct(ggnsInScope?ggnsVault?.collateralization_pct:null),'Contract-defined OC', '',ggnsInScope&&num(ggnsVault?.collateralization_pct)!==null?Number(ggnsVault.collateralization_pct)-100:null),kpi('GNS per gGNS share',fmt(ggnsInScope?ggnsVault?.assets_per_share:null,6)),kpi('Historical share-return APY',apy?pct(apy.rate):'—',apy?apy.days+'d observation · '+apy.from+' to '+apy.to:'Insufficient comparable observations'))+
+        kpis(kpi('GNS backing gGNS',fmt(ggnsAmount,2),'Actual identified token balances'),kpi('Value of underlying GNS',usd(val(ggnsAmount))),kpi('Share of four-chain supply',pct(p(ggnsAmount))),kpi('Vault collateralization',pct(ggnsInScope?ggnsVault?.collateralization_pct:null),'Contract-defined OC', '',ggnsInScope&&num(ggnsVault?.collateralization_pct)!==null?Number(ggnsVault.collateralization_pct)-100:null),kpi('LP collateral claims',fmt(ggnsInScope?ggnsVault?.lp_claims:null,2),'GNS · current redemption claims'),kpi('LP claims value',usd(ggnsInScope&&num(ggnsVault?.lp_claims)!==null&&num(ggnsVault?.price_usd)>0?Number(ggnsVault.lp_claims)*Number(ggnsVault.price_usd):null),'Not original deposits'),kpi('gGNS share supply',fmt(ggnsInScope?ggnsVault?.share_supply:null,2),'Outstanding shares'),kpi('GNS per gGNS share',fmt(ggnsInScope?ggnsVault?.assets_per_share:null,6)),kpi('Historical share-return APY',apy?pct(apy.rate):'—',apy?apy.days+'d observation · '+apy.from+' to '+apy.to:'Insufficient comparable observations'))+
         (ggnsInScope&&ggnsVault?`<p class="sub">Arbitrum · Withdrawal: epoch-based${num(ggnsVault.withdraw_epochs)!==null?' · '+fmt(ggnsVault.withdraw_epochs,0)+' epoch timelock':''} · ${detailsButton([['Vault',link(ggnsVault.contract,'Contract')],['Underlying GNS',link(ggnsVault.asset,'Token')]])}</p>`:'')+
         table(['Chain / vault','GNS held','USD value','Withdrawal','Status','Details'],rowsFor('vault'),r=>{let cells=baseRow(r);cells.splice(3,0,esc(withdrawalText(r)));return cells})+
         (vaultChartsForGgns?`<p class="sub">Daily history · ${esc((periodOptions.find(r=>r[0]===distributionPeriod)||[])[1]||distributionPeriod)}</p>`+collateralScaleControl()+vaultChartsForGgns:''));
