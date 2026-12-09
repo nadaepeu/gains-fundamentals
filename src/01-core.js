@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.20';
+const DASHBOARD_VERSION='3.21';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -67,7 +67,23 @@ function aliasRecipientDaily(r){
 }
 function aliasEventDetails(r){const rows=aliasEventRows(r);return `<h4>Exported vault events (${rows.length})</h4><p class="sub">Matching sender, receiver or owner; not full wallet transaction history.</p>`+table(['Vault','Event','Block','Transaction'],rows.slice(0,20),e=>[esc(e.vault),esc(e.event||e.kind),fmt(e.block,0),txLink(r.chain,e.transaction)])+(rows.length>20?'<p>Showing first 20 matches.</p>':'');}
 function aliasRoleHistory(r){const h=data?.aggregates?.address_aliases?.history;if(!Array.isArray(h?.rows))return '<p class="sub">Historical role observations not available in this snapshot.</p>';const rows=h.rows.filter(x=>x.chain===r.chain&&addressKey(x.address)===addressKey(r.address));return `<h4>Retained role observations</h4><p class="sub">First and last positive observations; absence does not prove revocation.</p>`+table(['Role','First observed','Last observed','Latest snapshot'],rows,x=>[esc(x.alias),esc(x.first_observed),esc(x.last_observed),x.observed_in_latest?'Observed':'Not observed'])+aliasRoleTimeline(r,h);}
-function aliasRoleTimeline(r,h){if(!Array.isArray(h.timeline))return '';const snapshots=h.timeline;const matches=snapshots.map(s=>({at:s.observed_at,roles:arr(s.roles).filter(x=>x.chain===r.chain&&addressKey(x.address)===addressKey(r.address))}));return `<details><summary>Role observation timeline</summary><p class="sub">${esc(h.snapshot_count)} stored snapshots; latest ${esc(snapshots.length)} exported. Migrated first/last dates are not individual observations. No observed role does not prove revocation.</p>${table(['Observed UTC','Roles observed'],matches,x=>[esc(x.at),esc(x.roles.map(y=>y.alias).join('; ')||'None observed')])}</details>`;}
+// Read both legacy expanded and compact role history. Invalid references must
+// not masquerade as an empty observed snapshot. Decode only on wallet detail.
+function decodeAliasTimeline(h){
+    if(Array.isArray(h?.timeline))return h.timeline;
+    const c=h?.timeline_compact;
+    if(!c||c.encoding!=='role-dictionary-v1'||!Array.isArray(c.roles)||!Array.isArray(c.snapshots))return null;
+    if(!c.roles.every(r=>r&&typeof r==='object'&&!Array.isArray(r)&&typeof r.chain==='string'&&addressKey(r.address)&&typeof r.alias==='string'))return null;
+    const snapshots=[];
+    for(const s of c.snapshots){
+        if(!s||typeof s.observed_at!=='string'||!Number.isFinite(Date.parse(s.observed_at))||!Array.isArray(s.role_ids)||!s.role_ids.every(i=>Number.isSafeInteger(i)&&i>=0&&i<c.roles.length))return null;
+        const shared=Object.prototype.hasOwnProperty.call(s,'last_observed');
+        if(shared&&(typeof s.last_observed!=='string'||!Number.isFinite(Date.parse(s.last_observed))))return null;
+        snapshots.push({observed_at:s.observed_at,roles:s.role_ids.map(i=>shared?{...c.roles[i],last_observed:s.last_observed}:c.roles[i])});
+    }
+    return snapshots;
+}
+function aliasRoleTimeline(r,h){const snapshots=decodeAliasTimeline(h);if(snapshots===null)return h?.timeline_compact?'<p class="sub">Role observation timeline unavailable: unsupported or invalid history encoding.</p>':'';const matches=snapshots.map(s=>({at:s.observed_at,roles:arr(s.roles).filter(x=>x.chain===r.chain&&addressKey(x.address)===addressKey(r.address))}));return `<details><summary>Role observation timeline</summary><p class="sub">${esc(h.snapshot_count)} stored snapshots; latest ${esc(snapshots.length)} exported. Migrated first/last dates are not individual observations. No observed role does not prove revocation.</p>${table(['Observed UTC','Roles observed'],matches,x=>[esc(x.at),esc(x.roles.map(y=>y.alias).join('; ')||'None observed')])}</details>`;}
 function aliasHistoryPanel(){const h=data?.aggregates?.address_aliases?.history;if(!Array.isArray(h?.rows))return '';const rows=h.rows.filter(x=>!x.observed_in_latest);return panel('Previously observed wallet roles','Roles not observed in the latest retained registry; not evidence of revocation.',`<p class="sub">Latest observation: ${esc(h.latest_observation)}</p>`+table(['Network','Address','Role','First observed','Last observed'],rows,x=>[esc(chain(x.chain)),addressLink(x.chain,x.address),esc(x.alias),esc(x.first_observed),esc(x.last_observed)]));}
 function aliasDirectory(){return panel('Known wallets & contracts','Snapshot attribution only; historical ownership and permissions are not established.',`<div class="wallet-directory"><label for="aliasSearch">Search aliases or addresses</label> <input id="aliasSearch" type="search" placeholder="Treasury, vault, address…"><label for="aliasChain">Network</label><select id="aliasChain"><option value="">All networks</option>${[...new Set(aliasRows().map(r=>r.chain))].map(c=>`<option value="${esc(chain(c))}">${esc(chain(c))}</option>`).join('')}</select>${table(['Chain','Alias','Category','Attribution','Address'],aliasRows(),r=>[esc(chain(r.chain)),aliasButton(r),esc(arr(r.roles).length?r.roles.map(x=>x.alias+' · '+x.category).join('; '):r.category),esc(r.attribution),esc(r.address)])}</div>`);}
 function displayTokenSymbol(value){const s=String(value??'');return /^gns$/i.test(s.trim())?'GNS':s;}
