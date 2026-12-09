@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.20';
+const DASHBOARD_VERSION='4.21';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates

@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={vaults:[{chain:'arbitrum',collateral_index:3,asset_symbol:'USDC'}],aggregates:{}}`);
+assert.match(run('sizeReferencePanel([])'),/not collected/);
+const html=run(`sizeReferencePanel([{chain:'arbitrum',size_reconciliation:{status:'aggregate_match_unverified',model:'size_usd',provider_volume_usd_exact:'100',execution_records:2,excluded_update_records:1,rows:[{pair:'BTC/USD',reference_usd:100,asset_class:'Crypto',execution_records:2}],collateral_rows:[{collateral_index:3,reference_usd:100,execution_records:2}],models:[{model:'size_usd',candidate_usd_exact:'100',difference_usd_exact:'0',aggregate_match:true,invalid_records:0}]}},{chain:'base',size_reconciliation:{status:'no_aggregate_match',rows:[{pair:'FAKE/USD',reference_usd:999}],models:[]}}])`);
+for(const x of ['Aggregate match · unverified','Pair volume reference · unverified','Collateral volume reference · unverified','BTC/USD','USDC (index 3)','No matching model','Candidate model diagnostics'])assert.ok(html.includes(x),x);
+assert.doesNotMatch(html,/FAKE\/USD/);assert.match(html,/data-sort-number="100"/);
+assert.match(run(`sizeReferencePanel([{chain:'base',size_reconciliation:{status:'ambiguous_aggregate_match',models:[]}}])`),/Pair USD reference unavailable/);
+console.log('Pair-volume reference labels, candidate gating, collateral identity and sort values passed.');

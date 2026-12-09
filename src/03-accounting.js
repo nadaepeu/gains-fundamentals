@@ -230,6 +230,21 @@ function reconciledVolumeCell(r){
     const value=compact(r.volume_usd), exact=r.volume_usd_exact;
     return typeof exact==='string'&&/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(exact)?`<span title="${esc('Reconciled USD: '+exact)}">${esc(value)}</span>`:esc(value);
 }
+// Keep derived backend-size hypotheses separate from verified explicit USD volume.
+function sizeReferencePanel(chains){
+    const models={size_usd:'Size already in USD',size_times_collateral_price:'Size × collateral USD price',size_times_leverage_times_collateral_price:'Size × leverage × collateral USD price'};
+    const statuses={aggregate_match_unverified:'Aggregate match · unverified',ambiguous_aggregate_match:'Ambiguous models',no_aggregate_match:'No matching model',unmatched_pair_or_collateral:'Unmatched pair or collateral',no_candidate_records:'No candidate records',explicit_notional_present:'Explicit notional present',provider_total_unavailable:'Provider total unavailable',unavailable:'Activity not reconciled'};
+    const rows=arr(chains).filter(r=>r?.size_reconciliation), eligible=rows.filter(r=>r.size_reconciliation.status==='aggregate_match_unverified');
+    const markets=eligible.flatMap(r=>arr(r.size_reconciliation.rows).map(p=>({...p,chain:r.chain}))).filter(r=>activityValid(r.reference_usd)).sort((a,b)=>b.reference_usd-a.reference_usd);
+    const collateral=eligible.flatMap(r=>arr(r.size_reconciliation.collateral_rows).map(p=>({...p,chain:r.chain}))).filter(r=>activityValid(r.reference_usd)).sort((a,b)=>b.reference_usd-a.reference_usd);
+    const asset=r=>{const vs=arr(data.vaults).filter(v=>v.chain===r.chain&&v.collateral_index===r.collateral_index);return vs.length===1&&vs[0].asset_symbol?vs[0].asset_symbol+' (index '+r.collateral_index+')':'Index '+r.collateral_index;};
+    const exact=v=>num(v)!==null?activityMoney(num(v)):'—';
+    return '<h3>Backend size reconciliation · rolling 72h</h3><p class="sub">Experimental reference only. The backend does not document executed notional in its size field. Opens, closes, liquidations and resizes are tested; leverage-only and P&amp;L updates are excluded. A unique aggregate match does not prove event-level or resize accuracy. Never added to verified volumes or peer rankings.</p>'+
+        (rows.length?table(['Network','Status','Provider total','Execution records','Excluded updates','Model'],rows,r=>{const x=r.size_reconciliation;return [esc(chain(r.chain)),esc(statuses[x.status]||x.status),exact(x.provider_volume_usd_exact),fmt(x.execution_records,0),fmt(x.excluded_update_records,0),esc(models[x.model]||'—')];}):'<p class="empty">Size reconciliation not collected. Update Monitor and publish fresh data.</p>')+
+        (markets.length?'<h3>Pair volume reference · unverified</h3>'+table(['Network','Market','Asset class','Reference USD','Execution records'],markets,r=>[esc(chain(r.chain)),esc(r.pair),esc(r.asset_class||'Unclassified'),activityMoney(r.reference_usd),fmt(r.execution_records,0)]):'<p class="sub">Pair USD reference unavailable until a single complete candidate matches the provider total and all pair and collateral identities are resolved.</p>')+
+        (collateral.length?'<h3>Collateral volume reference · unverified</h3>'+table(['Network','Collateral','Reference USD','Execution records'],collateral,r=>[esc(chain(r.chain)),esc(asset(r)),activityMoney(r.reference_usd),fmt(r.execution_records,0)]):'')+
+        (rows.length?'<details><summary>Candidate model diagnostics</summary>'+table(['Network','Model','Candidate USD','Difference vs provider','Invalid records','Aggregate match'],rows.flatMap(r=>arr(r.size_reconciliation.models).map(m=>({...m,chain:r.chain}))),r=>[esc(chain(r.chain)),esc(models[r.model]||r.model),exact(r.candidate_usd_exact),num(r.difference_usd_exact)===null?'—':usd(num(r.difference_usd_exact)),fmt(r.invalid_records,0),yes(r.aggregate_match)])+'</details>':'');
+}
 function nativeGranularVolume(){
     const data=a().granular_volume||{}, rows=arr(data.chains), native=arr(a().native_volume), ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326,apechain:33139}, windows=['24h','48h','72h'];
     const api=(c,w,stats)=>'https://backend-global.gains.trade/api/trading-history/'+w+(stats?'/stats':'')+'?chainId='+ids[c];
@@ -243,7 +258,7 @@ function nativeGranularVolume(){
       table(['Chain','24h volume','48h volume','72h volume','72h source update UTC'],Object.keys(ids),c=>[esc(chain(c)),...windows.map(w=>value(c,w)),esc(stamp(find(c,'72h')))])+
       (pairs.length?table(['Chain','Pair','Asset class','72h volume','Reported records'],pairs,r=>[esc(chain(r.chain)),esc(r.pair||'Index '+r.pair_index),esc(r.asset_class),reconciledVolumeCell(r),fmt(r.trades,0)]):'<p class="sub">Pair and asset-class breakdown unavailable: raw trade records have not been reconciled. See <a href="#sources">Sources &amp; coverage</a>.</p>')+
       (classes.length?table(['Chain','Asset class','72h volume'],classes,r=>[esc(chain(r.chain)),esc(r.asset_class),reconciledVolumeCell(r)]):'')+
-      '<p class="sub"><a href="#sources">Volume sources &amp; reconciliation</a></p>');
+      sizeReferencePanel(rows)+'<p class="sub"><a href="#sources">Volume sources &amp; reconciliation</a></p>');
 }
 function volumeEvidence(){
     const sources=a().volume_sources||{},pages=arr(sources.pages),n=arr(a().native_volume).filter(r=>r.window==='24h'),archive=arr(a().native_volume_history?.days),own=arr(a().free_volume_history?.venues?.gains?.days).map(([day,v])=>({day,v:num(v)})).filter(r=>r.v!==null&&r.v>=0).sort((a,b)=>a.day.localeCompare(b.day));
@@ -863,7 +878,7 @@ function trading(view=tradingView){
     if(view==='open-pnl')return heading+scoped()+tradingExposureSummary()+pnlSidePanel()+pnlCollateralPanel()+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)));
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+dailyOpenPnlPanel();
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
-    if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+reconciledActivityPanel()+researchDetails('trading/native-volume','Native volume by market · all networks',nativeGranularVolume());
+    if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+nativeGranularVolume()+reconciledActivityPanel();
     if(view==='coverage')return heading+scoped()+p.positionPanel+openPositionCoverage()+revenueReconciliationPanel(stats)+researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence());
     return heading+p.core+traderPnlPanel()+traderRealizedPnlHistoryPreviewPanel('trading')+scoped()+tradingExposureSummary(true);
 }
