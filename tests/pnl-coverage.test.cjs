@@ -23,3 +23,7 @@ reset();assert.match(run("overviewTradingSummary()"),/Gross open PnL · priced s
 reset();run(`Object.assign(data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate,{collateral_coverage:[{collateral_index:4,returned_rows:2,priced_rows:1}],vaults:[{collateral_index:4,positions:1,gross_net_usd:0}],trading_collateral_registry:[{collateral_index:4,status:'verified',asset:'0x'+'ab'.repeat(20),asset_symbol:'GNS'}]})`);
 assert.equal(run('pnlCollateralCoverage()[0].label'),'GNS');
 run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.trading_collateral_registry[0].asset_symbol="<script>"');assert.equal(run('pnlCollateralCoverage()[0].label'),'Collateral #4');
+reset();run(`Object.assign(data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate,{side_pnl:[{side:'long',positions:1,gross_gains_usd:2,gross_losses_usd:-2,gross_net_usd:0}]})`);
+assert.match(run('pnlSidePanel()'),/Long positions/);
+run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.side_pnl[0].gross_net_usd=1');
+assert.match(run('pnlSidePanel()'),/direction data unavailable/);

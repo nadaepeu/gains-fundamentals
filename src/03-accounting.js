@@ -513,6 +513,20 @@ function pnlCollateralCoverage(chains=filtered(data.chains)){
             result.push({chain:c.chain,label,returned:x.returned_rows,priced:x.priced_rows,gross:g&&g.positions===x.priced_rows&&x.priced_rows>0?riskNumber(g.gross_net_usd):null});}
     }return result;
 }
+function pnlSidePanel(chains=filtered(data.chains)){
+    const source=arr(a().gns_distribution?.trader_staking), blocks=[];
+    for(const c of chains){
+        const matches=source.filter(r=>r.chain===c.chain), r=matches.length===1?matches[0]:null,e=r?.open_pnl_estimate;
+        if(!e||!Array.isArray(e.side_pnl)||!Number.isSafeInteger(e.included_rows)||e.included_rows<=0||!Number.isSafeInteger(e.observed_rows)||e.observed_rows!==r.open_position_count||e.included_rows>e.observed_rows)continue;
+        const seen=new Set(), rows=e.side_pnl;
+        if(!rows.every(x=>{if(!x||!['long','short'].includes(x.side)||seen.has(x.side)||!Number.isSafeInteger(x.positions)||x.positions<=0)return false;seen.add(x.side);const g=riskNumber(x.gross_gains_usd),l=riskNumber(x.gross_losses_usd),n=riskNumber(x.gross_net_usd);return g!==null&&l!==null&&n!==null&&g>=0&&l<=0&&Math.abs(g+l-n)<=Math.max(1e-6,Math.abs(g)*1e-12,Math.abs(l)*1e-12);})||rows.reduce((n,x)=>n+x.positions,0)!==e.included_rows)continue;
+        const groups=arr(e.rows);if(!groups.length||groups.some(x=>!Number.isSafeInteger(x.positions)||x.positions<=0||riskNumber(x.gross_net_usd)===null)||groups.reduce((n,x)=>n+x.positions,0)!==e.included_rows)continue;
+        const net=rows.reduce((n,x)=>n+x.gross_net_usd,0), other=groups.reduce((n,x)=>n+riskNumber(x.gross_net_usd),0);
+        if(Math.abs(net-other)>Math.max(1e-6,rows.reduce((n,x)=>n+Math.abs(x.gross_gains_usd)+Math.abs(x.gross_losses_usd),0)*1e-12))continue;
+        blocks.push('<h3>'+esc(chain(c.chain))+' · '+fmt(e.included_rows,0)+' / '+fmt(e.observed_rows,0)+' priced</h3>'+rows.map(x=>kpis(kpi(x.side==='long'?'Long positions':'Short positions',fmt(x.positions,0)),kpi('Gross gains',compact(x.gross_gains_usd)),kpi('Gross losses',compact(x.gross_losses_usd)),kpi('Gross net',compact(x.gross_net_usd)))).join(''));
+    }
+    return panel('Open PnL by direction','Current priced positions only; before fees and realized adjustments.',blocks.length?'<p class="sub">Reconciled direction data on '+blocks.length+'/'+chains.length+' selected networks.</p>'+blocks.join(''):'<p class="sub">Reconciled direction data unavailable. Refresh after updating Monitor.</p>');
+}
 function pnlCollateralPanel(chains=filtered(data.chains)){
     const rows=pnlCollateralCoverage(chains);if(!rows.length)return panel('Open PnL by collateral','Returned backend positions, not an on-chain census.','<p class="sub">Collateral coverage unavailable. Refresh after updating Monitor.</p>');
     const covered=new Set(rows.map(r=>r.chain)).size;
@@ -708,7 +722,7 @@ function trading(){
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
     return head('Trading activity','gTrade protocol volume, fees, revenue and open positions.')+
         traderPnlPanel()+traderPnlBreakdown()+p.core+'<div class="trading-scope"><p class="sub">Network filter applies to positions, network activity and coverage. Financial totals, averages and historical charts remain global.</p>'+chooseChain()+'</div>'+
-        p.positionPanel+pnlCollateralPanel()+positionRiskPanel()+p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel()+
+        p.positionPanel+pnlSidePanel()+pnlCollateralPanel()+positionRiskPanel()+p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel()+
         activityHistoryPanel(stats)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)))+
         researchDetails('trading/native-volume','Native volume by market',nativeGranularVolume())+
         researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence())+openPositionCoverage();
