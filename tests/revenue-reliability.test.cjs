@@ -55,3 +55,15 @@ assert.match(blocks,/&lt;\$0\.01/);
 assert.match(blocks,/1 \/ 7 observed days/);
 assert.match(blocks,/Our partial estimate —/);
 assert.doesNotMatch(blocks,/<table>/);
+
+// The headline overview is provider-only; independent evidence stays in financial research.
+run(`data.financials=[g];g.market_data_coverage={fees:{last_day:'2026-12-08'},revenue:{last_day:'2026-12-08'}};`);
+const headline=run("overviewPeriodFinancialPanel(g,'7d',overviewFinancialPeriod(g,'7d'))");
+assert.match(headline,/\$77\.58K/);
+assert.match(headline,/\$56\.93K/);
+assert.match(headline,/DeFiLlama figures are not independently verified/);
+assert.match(headline,/#markets\/financials/);
+assert.doesNotMatch(headline,/Our partial estimate|Our observed governance fees|Historical comparison charts|123\.45/);
+assert.match(run("revenueReliabilityPanel(g,'7d')"),/Our partial estimate/);
+assert.match(run("overviewPeriodFinancialPanel(g,'30d',overviewFinancialPeriod(g,'30d'))"),/—/);
+assert.match(run("overviewPeriodFinancialPanel(g,'1d',overviewFinancialPeriod(g,'1d'))"),/withheld for review/);

@@ -798,8 +798,8 @@ function revenueReliabilityPanel(g,p=valuationPeriod){
 }
 function revenueMultipleUnderReview(r,p){return r.protocol==='gains-network'&&p==='1d'&&revenueReliability(r,data.observed_at).sharp;}
 function overviewPeriodFinancialPanel(g,p,f){
-    const label=overviewPeriodLabel(p);
-    return panel('Revenue & fees · '+label,p==='all'?'Provider-reported lifetime counters; not annualized.':'Completed UTC days; provider fallback. Missing periods are not zero.',revenueReliabilityPanel(g,p)+'<h3>Provider-reported figures · '+esc(label)+'</h3>'+bars([['Reported fees',f.fees],['Reported revenue',f.revenue,'accent'],['Verified holder revenue',f.holder]],usd)+kpis(kpi('Revenue / fees',pct(revenueCapture(g,p)),'Provider reported · not profit margin',captureHelp),kpi('Revenue vs prior equal period',f.growth===null?'—':signed(f.growth)+'%',p==='all'?'Not applicable to lifetime':'Provider reported · completed UTC days','',f.growth)));
+    const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days';
+    return panel('Revenue & fees · '+label,'DeFiLlama reported figures only. Not independently verified; missing periods are not zero.',kpis(kpi('Trading fees',compact(f.fees),basis+' · DeFiLlama'),kpi('Protocol revenue',compact(f.revenue),basis+' · DeFiLlama'),kpi('Revenue / fees',pct(revenueCapture(g,p)),'Provider reported · not profit margin',captureHelp),kpi('Revenue vs prior equal period',f.growth===null?'—':signed(f.growth)+'%',p==='all'?'Not applicable to lifetime':'Provider reported · completed UTC days','',f.growth))+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'<a href="#markets/financials">Independent accounting and coverage details →</a></p>');
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
