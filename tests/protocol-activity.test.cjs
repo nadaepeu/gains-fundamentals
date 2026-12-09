@@ -23,15 +23,15 @@ const synthetic=get(`(()=>{const m={window_utc:['2026-12-02','2026-12-09'],aggre
 assert.equal(synthetic[0].values.volume.growth,100);assert.equal(synthetic[0].values.fees.total,0);assert.equal(synthetic[0].values.fees.growth,null);assert.equal(synthetic[1].values.volume.complete,false);
 const countHTML=run(`(()=>{const old=a().granular_volume;a().granular_volume={chains:[{chain:'arbitrum',activity:{status:'count_reconciled',activity_records:2,unique_observed_addresses:1,registry_matched_records:2,action_counts:{opened:2},rows:[{pair:'BTC/USD',asset_class:'Crypto',activity_records:2}]}},{chain:'base',activity:{status:'duplicate_identity',activity_records:999}}]};try{return reconciledActivityPanel()}finally{a().granular_volume=old}})()`);
 assert.match(countHTML,/BTC\/USD/);assert.match(countHTML,/duplicate_identity/);assert.doesNotMatch(countHTML,/999/);
-// The page prioritizes current exposure/risk before historical analysis; the chain selector
+// The page prioritizes current exposure and history before supporting records; the chain selector
 // must remain above all scoped widgets and must not alter the global finance panels.
-const ordered=['<h2>Protocol activity · fees, revenue and volume</h2>','id="chainFilter"','<h2>Open positions</h2>','<h2>Open positions · PnL and risk</h2>','<h2>Period totals &amp; growth</h2>','<h2>Average activity &amp; fee efficiency</h2>','<h2>Activity by network</h2>','<h2>Reconciled trading activity · rolling 72h</h2>','<h2>Protocol activity history</h2>','data-pref="trading/pnl-breakdown"','<h2>Open market position coverage</h2>','id="page-data-health"'];
+const ordered=['<h2>Protocol activity · fees, revenue and volume</h2>','id="chainFilter"','<h2>Open positions</h2>','<h2>Protocol activity history</h2>','data-pref="trading/financial-details"','<h2>Period totals &amp; growth</h2>','<h2>Average activity &amp; fee efficiency</h2>','<h2>Activity by network</h2>','<h2>Reconciled trading activity · rolling 72h</h2>','data-pref="trading/position-risk"','<h2>Open positions · PnL and risk</h2>','data-pref="trading/pnl-breakdown"','<h2>Open market position coverage</h2>','id="page-data-health"'];
 for(let i=0;i<ordered.length;i++)assert.ok(html.indexOf(ordered[i])>=0&&(i===0||html.indexOf(ordered[i])>html.indexOf(ordered[i-1])),ordered[i]);
 assert.equal((html.match(/id="chainFilter"/g)||[]).length,1);
 const global=run('protocolActivitySections().core+protocolActivitySections().periodPanel+protocolActivitySections().efficiencyPanel');
 run("selectedChain='base'");
 assert.equal(run('protocolActivitySections().core+protocolActivitySections().periodPanel+protocolActivitySections().efficiencyPanel'),global);
-const scoped=run('trading()');assert.match(scoped,/Selected network: Base/);assert.match(scoped,/Financial totals, averages and historical charts remain global/);
+const scoped=run('trading()');assert.match(scoped,/Selected network: Base/);assert.match(scoped,/Financial totals and historical activity remain global/);
 assert.match(scoped,/data-pref="trading\/pnl-breakdown"/);
 assert.equal((scoped.match(/id="chainFilter"/g)||[]).length,1);
 if(process.argv[2]){run("selectedChain='all'");const positions=get('activityPositionCounts()'),p=get('activityStatistics(data).periods');assert.equal(positions.observed,853);assert.equal(positions.exposure.included,853);assert.equal(positions.pnl.included,509);assert.equal(p[3].values.volume.observed,365);assert.equal(p[3].values.fees.observed,361);assert.equal(p[3].values.revenue.observed,361);console.log('Dec 9 snapshot: exposure 853/853, PnL 509/853; annual volume 365/365, fees and revenue 361/365.');}

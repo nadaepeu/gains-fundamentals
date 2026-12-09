@@ -27,3 +27,8 @@ reset();run(`Object.assign(data.aggregates.gns_distribution.trader_staking[0].op
 assert.match(run('pnlSidePanel()'),/Long positions/);
 run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.side_pnl[0].gross_net_usd=1');
 assert.match(run('pnlSidePanel()'),/direction data unavailable/);
+reset();
+const order=run('trading()');
+assert.ok(order.indexOf('Protocol activity · fees, revenue and volume')<order.indexOf('Open positions'));
+assert.match(order,/data-pref="trading\/financial-details"/);
+assert.match(order,/data-pref="trading\/position-risk"/);

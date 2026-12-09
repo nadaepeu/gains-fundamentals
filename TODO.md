@@ -224,3 +224,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Overview uses completed UTC target windows for vault counter proxy (v3.77); approximate boundary observations, not exact settlement totals. Keep 365d and lifetime unavailable until covered.
 
 - [x] Display vault redemption claims, physical collateral and share supply in visible blocks (v3.82); live verification pending.
+
+- [x] Reorder Trading Activity summary, settlement and current open PnL; collapse supporting financial and position records (v3.83). Further fee and exposure presentation pending.

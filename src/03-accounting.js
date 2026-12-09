@@ -721,9 +721,11 @@ function traderPnlBreakdown(){
 function trading(){
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
     return head('Trading activity','gTrade protocol volume, fees, revenue and open positions.')+
-        traderPnlPanel()+traderPnlBreakdown()+p.core+'<div class="trading-scope"><p class="sub">Network filter applies to positions, network activity and coverage. Financial totals, averages and historical charts remain global.</p>'+chooseChain()+'</div>'+
-        p.positionPanel+pnlSidePanel()+pnlCollateralPanel()+positionRiskPanel()+p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel()+
-        activityHistoryPanel(stats)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)))+
+        p.core+traderPnlPanel()+'<div class="trading-scope"><p class="sub">Network filter: current positions and network activity. Financial totals and historical activity remain global.</p>'+chooseChain()+'</div>'+
+        p.positionPanel+pnlSidePanel()+pnlCollateralPanel()+traderPnlBreakdown()+activityHistoryPanel(stats)+
+        researchDetails('trading/financial-details','Period totals, efficiency and financial reconciliation',p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel())+
+        researchDetails('trading/position-risk','Individual positions and exposure diagnostics',positionRiskPanel())+
+        researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)))+
         researchDetails('trading/native-volume','Native volume by market',nativeGranularVolume())+
         researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence())+openPositionCoverage();
 }
