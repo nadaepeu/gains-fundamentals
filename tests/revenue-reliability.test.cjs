@@ -28,3 +28,11 @@ assert.match(run("referenceRevenueComparison(q,g,'2026-12-08')"),/No verified di
 assert.equal(run("referenceRevenueComparison(q,g,'2026-12-07')"),'');
 run(`g.market_data_coverage={}`);
 assert.doesNotMatch(run("referenceRevenueComparison(q,g,'2026-12-08')"),/386/);
+run(`data.aggregates.market_history={protocols:{'gains-network':{revenue:{days:[['2026-12-07',386],['2026-12-09',999]]}}}}; var hist={reference_history:{status:'observed_proxy_only',days:[{day:'2026-12-06',revenue:'12.34',fees:'15',chains_with_revenue:1},{day:'2026-12-07',revenue:null,fees:null,chains_with_revenue:0},{day:'2026-12-08',revenue:'20',fees:'25',chains_with_revenue:2},{day:'2026-12-09',revenue:'999',fees:'999',chains_with_revenue:4}]}}`);
+const history=run("independentRevenueHistory(hist,'2026-12-08')");
+assert.match(history,/Daily revenue · observed proxy vs reported/);
+assert.match(history,/12\.34/);
+assert.match(history,/386/);
+assert.doesNotMatch(history,/999/);
+assert.match(history,/Chains with observed revenue/);
+assert.equal(run("independentRevenueHistory({},'2026-12-08')"),'');
