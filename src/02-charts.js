@@ -31,23 +31,33 @@ function compactChartAxis(value,format){
     const magnitude=Math.abs(value),unit=magnitude>=1e9?[1e9,'B']:magnitude>=1e6?[1e6,'M']:[1e3,'K'];
     return (value/unit[0]).toLocaleString('en-US',{maximumFractionDigits:4})+unit[1];
 }
+// Zoomed linear coverage axis: always include the 100% threshold when nearby.
+function focusedCoverageDomain(values){
+    const valid=values.map(num).filter(v=>v!==null&&v>=0);
+    if(!valid.length)return null;
+    let lo=Math.min(...valid),hi=Math.max(...valid);
+    if(lo<=105&&hi>=95){lo=Math.min(lo,100);hi=Math.max(hi,100);}
+    const pad=Math.max(.1,(hi-lo)*.12);
+    lo=Math.max(0,lo-pad);hi+=pad;
+    return {lo,hi,position:v=>(v-lo)/(hi-lo),log:false};
+}
 function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDays=false,countMax=null){
     const hourly=cadence===3600000, interval=hourly?'hourly':'daily', timeLabel=d=>new Date(d).toISOString().slice(0,hourly?16:10).replace('T',' ');
     const all=rows.map(r=>({d:Date.parse(r.day),v:num(typeof key==='function'?key(r):r[key])})).filter(p=>Number.isFinite(p.d)&&p.v!==null).sort((a,b)=>a.d-b.d);
-    const points=all.filter(p=>scale==='log'?p.v>0:scale==='linear'?p.v>=0:true),omitted=all.length-points.length;
-    const scaleNote=scale==='log'?' Logarithmic y-axis; nonpositive values are not plotted.':scale==='linear'?' Linear y-axis.':'';
+    const points=all.filter(p=>scale==='log'?p.v>0:['linear','coverage-focus'].includes(scale)?p.v>=0:true),omitted=all.length-points.length;
+    const scaleNote=scale==='log'?' Logarithmic y-axis; nonpositive values are not plotted.':scale==='linear'?' Linear y-axis.':scale==='coverage-focus'?' Zoomed linear y-axis (not zero-based); 100% reference shown when in range.':'';
     if(!points.length)return panel(title,(eventDays?'Retained receipt dates only; unobserved days are unknown.':(hourly?'Hourly':'Daily')+' observations, gaps are not zero.')+scaleNote, '<p class="empty chart-empty">'+(omitted?'No plottable observations for this scale.':(eventDays?'No retained receipt dates.':'No '+interval+' observations yet.'))+'</p>').replace('class="panel"','class="panel chart-card"');
     const countAxis=Number.isSafeInteger(countMax)&&countMax>0;
-    const domain=countAxis?{lo:0,hi:countMax,position:v=>v/countMax}:scale?collateralDomain(points.map(p=>p.v),scale):null;
+    const domain=countAxis?{lo:0,hi:countMax,position:v=>v/countMax}:scale==='coverage-focus'?focusedCoverageDomain(points.map(p=>p.v)):scale?collateralDomain(points.map(p=>p.v),scale):null;
     let t0=points[0].d,t1=points.at(-1).d,lo=domain?domain.lo:Math.min(...points.map(p=>p.v)),hi=domain?domain.hi:Math.max(...points.map(p=>p.v)),x=p=>12+(t1===t0?188:(p.d-t0)/(t1-t0)*376),y=p=>142-(domain?domain.position(p.v):hi===lo?.5:(p.v-lo)/(hi-lo))*110;
     let lines=points.slice(1).map((p,i)=>p.d-points[i].d===cadence?`<line x1="${x(points[i])}" y1="${y(points[i])}" x2="${x(p)}" y2="${y(p)}"/>`:'').join('');
-    const ref=domain&&!countAxis?`<line class="oc-chart-reference" x1="12" x2="388" y1="${y({v:100})}" y2="${y({v:100})}"/><text class="chart-text" x="388" y="${Math.max(30,y({v:100})-4)}" text-anchor="end">100%</text>`:'';
+    const ref=domain&&!countAxis&&domain.lo<=100&&domain.hi>=100?`<line class="oc-chart-reference" x1="12" x2="388" y1="${y({v:100})}" y2="${y({v:100})}"/><text class="chart-text" x="388" y="${Math.max(30,y({v:100})-4)}" text-anchor="end">100%</text>`:'';
     const latest=scale?all.at(-1).v:points.at(-1).v;
     const sparse=points.length<=2&&!domain;
     const gaps=eventDays?0:Math.max(0,Math.round((t1-t0)/cadence)+1-new Set(points.map(p=>p.d)).size);
     const change=points.length===2?points[1].v-points[0].v:null;
     const changeNote=change!==null&&points[0].v!==0?` · ${change>=0?'+':''}${(change/Math.abs(points[0].v)*100).toFixed(3)}% between observations`:'';
-    return panel(title,(eventDays?'Cumulative retained receipts on observed event dates; gaps are not evidence of zero redemptions.':hourly?'Latest recorded observation per UTC hour; line breaks indicate missing hours.':'Latest recorded observation per UTC date; line breaks indicate missing days.')+scaleNote,`<div class="chart-summary"><b>${esc(format(latest))}</b><span>${points.length} ${eventDays?'receipt date':interval+' observation'}${points.length===1?'':'s'}${esc(changeNote)}${gaps?' · '+gaps+' missing '+(hourly?'hour':'day')+(gaps===1?'':'s'):''}${sparse?' · Auto-scaled axis':''}${scale?' · '+(scale==='log'?'Logarithmic':'Linear'):''}${omitted?' · '+omitted+' not plotted':''}</span></div><svg class="trend${sparse?' sparse-trend':''}" viewBox="0 0 400 190" role="img" aria-label="${esc(title+' '+interval+' observations'+scaleNote)}"><g class="chart-grid"><path d="M12 32H388M12 87H388M12 142H388"/></g>${ref}<g class="chart-line">${lines}</g><g class="chart-point">${points.map(p=>`<circle cx="${x(p)}" cy="${y(p)}" r="3" ${pointAttrs(p.d,format===compact?usd(p.v):format(p.v),'',hourly)}></circle>`).join('')}</g><g class="chart-text"><text x="12" y="19">${esc(compactChartAxis(hi,format))}</text><text x="12" y="157">${esc(compactChartAxis(lo,format))}</text><text x="12" y="180">${esc(timeLabel(t0))}</text>${t1!==t0?`<text x="388" y="180" text-anchor="end">${esc(timeLabel(t1))}</text>`:''}</g></svg>`).replace('class="panel"','class="panel chart-card"');
+    return panel(title,(eventDays?'Cumulative retained receipts on observed event dates; gaps are not evidence of zero redemptions.':hourly?'Latest recorded observation per UTC hour; line breaks indicate missing hours.':'Latest recorded observation per UTC date; line breaks indicate missing days.')+scaleNote,`<div class="chart-summary"><b>${esc(format(latest))}</b><span>${points.length} ${eventDays?'receipt date':interval+' observation'}${points.length===1?'':'s'}${esc(changeNote)}${gaps?' · '+gaps+' missing '+(hourly?'hour':'day')+(gaps===1?'':'s'):''}${sparse?' · Auto-scaled axis':''}${scale?' · '+(scale==='log'?'Logarithmic':scale==='coverage-focus'?'Linear · zoomed'+(domain.lo>100?' · 100% below scale':domain.hi<100?' · 100% above scale':''):'Linear'):''}${omitted?' · '+omitted+' not plotted':''}</span></div><svg class="trend${sparse?' sparse-trend':''}" viewBox="0 0 400 190" role="img" aria-label="${esc(title+' '+interval+' observations'+scaleNote)}"><g class="chart-grid"><path d="M12 32H388M12 87H388M12 142H388"/></g>${ref}<g class="chart-line">${lines}</g><g class="chart-point">${points.map(p=>`<circle cx="${x(p)}" cy="${y(p)}" r="3" ${pointAttrs(p.d,format===compact?usd(p.v):format(p.v),'',hourly)}></circle>`).join('')}</g><g class="chart-text"><text x="12" y="19">${esc(compactChartAxis(hi,format))}</text><text x="12" y="157">${esc(compactChartAxis(lo,format))}</text><text x="12" y="180">${esc(timeLabel(t0))}</text>${t1!==t0?`<text x="388" y="180" text-anchor="end">${esc(timeLabel(t1))}</text>`:''}</g></svg>`).replace('class="panel"','class="panel chart-card"');
 }
 // Signed daily flows: retain the entire calendar, including leading and trailing gaps.
 function signedDailyFlowChart(title,rows){

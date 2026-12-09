@@ -40,6 +40,9 @@ vm.runInContext(`data.vaults[0].accounting={status:'formula_matched',capital_bas
 assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'evolving')[0].group.source`,ctx),'Hourly snapshot');
 assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'evolving')[0].evolvingRatio`,ctx),100.04);
 assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'current')[0].group.source`,ctx),'Direct RPC');
+assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'withdrawals')[0].group.source`,ctx),'Hourly snapshot');
+assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'withdrawals')[0].cash`,ctx),9999);
+
 vm.runInContext('delete data.vaults[0].accounting',ctx);
 let current=vm.runInContext('overviewCoverageRows("current",liveVaultRows())[0]',ctx), epoch=vm.runInContext('overviewCoverageRows("epoch",liveVaultRows())[0]',ctx);
 assert.equal(current.collateralization_pct,120);assert.equal(current.coverageNet,200);

@@ -12,7 +12,7 @@ ctx.row.live.epoch.epoch=true;assert.equal(run('vaultWithdrawalTiming(row).epoch
 ctx.row.live.epoch.observed_requests=null;assert.equal(run('vaultWithdrawalTiming(row).phase'),'Unknown');
 console.log('Withdrawal timing, conditional unlock and unavailable queue tests passed.');
 
-assert.ok(src.includes('vaultWithdrawalTimingPanel(liveVaultRows([ggnsVault]))'));
+assert.ok(src.includes("vaultWithdrawalTimingPanel(liveVaultRows([ggnsVault],'withdrawals'))"));
 ctx.row.live.epoch={epoch:0,observed_requests:0};ctx.row.live.withdraw='0';assert.equal(run('vaultWithdrawalTiming(row).target'),0);
 ctx.row.live.withdraw='-1';assert.equal(run('vaultWithdrawalTiming(row).target'),null);
 ctx.row.group.block=20;ctx.row.live.epoch={epoch:7};ctx.row.live.recentWithdrawals={status:'partial_recent_candidates',current_epoch:7,to_block:20,from_block:0,rows:[{unlock_epoch:'9',shares:'4',collateral:'3'}],checked_keys:1,failed_keys:0};
@@ -98,3 +98,9 @@ ctx.row.live.epoch.nominal_next_timestamp=1796900000;
 assert.match(run('recentWithdrawalEpochBars(row,recentWithdrawalSummary(row))'),/Estimated redemption window ends \(UTC\)/);
 ctx.row.live.epoch.nominal_next_timestamp=null;
 assert.doesNotMatch(run('recentWithdrawalEpochBars(row,recentWithdrawalSummary(row))'),/Estimated redemption window ends/);
+
+assert.ok(vm.runInContext('focusedCoverageDomain([100.27,100.44]).lo<100 && focusedCoverageDomain([100.27,100.44]).hi<101',ctx));
+assert.ok(vm.runInContext('focusedCoverageDomain([98.22,98.31]).hi>100',ctx));
+assert.ok(vm.runInContext('focusedCoverageDomain([3432,3433]).lo>3400',ctx));
+assert.ok(vm.runInContext('focusedCoverageDomain([0]).lo===0 && focusedCoverageDomain([0]).hi>0',ctx));
+assert.ok(vm.runInContext(`chart('Focus',[{day:'2026-12-08',value:100.27},{day:'2026-12-09',value:100.44}],'value',pct,'coverage-focus').includes('Linear · zoomed')`,ctx));
