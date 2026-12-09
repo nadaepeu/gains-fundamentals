@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.35';
+const DASHBOARD_VERSION='3.36';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -3062,7 +3062,97 @@ function historicalStockCoverage(){
     const cell=(r,period)=>{const w=arr(r.windows).find(x=>x.period===period);if(!w||!Number.isInteger(w.observed_days)||!Number.isInteger(w.expected_days)||w.expected_days<=0||w.observed_days<0||w.observed_days>w.expected_days)return '—';const count=fmt(w.observed_days,0)+' / '+fmt(w.expected_days,0),missing=arr(w.missing_days);return esc(count)+(missing.length?`<details><summary>${missing.length} missing</summary>${esc(missing.join(', '))}</details>`:'');};
     return panel('Historical stock coverage','Latest observation per UTC date, including today. Missing dates are not interpolated. Valuation observations require the current supply basis.',rows.length?table(['Metric','Retained dates','First day','Last day','7D','30D','365D'],rows,r=>[esc(names[r.metric]||r.metric),fmt(r.observed_days,0),esc(r.first_day||'—'),esc(r.last_day||'—'),cell(r,'7d'),cell(r,'30d'),cell(r,'365d')])+'<p class="muted">Period counts require Monitor v0.6.27 or later. A dash means not collected.</p>':'<p class="empty">Stock coverage not collected in this publication.</p>');
 }
-function sources(){const heading=head('Sources & coverage','Audit trail for each pinned blockchain snapshot, data provenance and limitations.')+sectionTabs('source-view',sourceView,[['collection','Collection'],['history','Historical coverage'],['wallets','Wallets & contracts'],['governance','Governance'],['markets','Markets'],['methods','Methodology']]);if(sourceView==='history')return heading+panel('Historical flow coverage','Completed UTC days; source-reported window availability is separate from locally retained daily history.',table(['Period','Metric','Daily observations','First day','Last day','Source window available','Missing UTC dates'],arr(a().data_quality?.flow_coverage),r=>[esc(r.period),esc(r.metric),fmt(r.observed_days,0)+' / '+fmt(r.expected_days,0),esc(r.first_day),esc(r.last_day),yes(r.current_source_value_available),arr(r.missing_days).length?`<details><summary>${arr(r.missing_days).length} missing</summary>${esc(arr(r.missing_days).join(', '))}</details>`:'—']))+historicalStockCoverage()+stockBackfillPanel()+flowBackfillPanel()+valuationBackfillPanel();if(sourceView==='wallets')return heading+aliasDirectory()+aliasHistoryPanel();if(sourceView==='governance')return heading+timelockPanel()+ocQueueCoveragePanel()+vaultAuthorityPanel()+controllerEvidencePanel();if(sourceView==='markets')return heading+nativeVolumeCoverage();return heading+(sourceView==='methods'?'':panel('Collection status','Chain block numbers, contract links and claim simulations',table(['Chain','Block','UTC','Read errors','Claim simulation','Diamond','GNS'],arr(data.chains),r=>[esc(chain(r.chain)),fmt(r.block,0),esc(dt(r.utc)),fmt(r.error_count,0),yes(r.claim_simulation_succeeded),link(r.diamond),link(r.token)]))+panel('Pinned block hashes','Exact block identifiers',table(['Chain','Hash','Pricing source'],arr(data.chains),r=>[esc(chain(r.chain)),esc(r.block_hash),link(r.price_source,'Price marks')])))+(sourceView==='methods'?panel('Methodology and qualifications','Preserved from the collector',arr(data.notes).map(t=>`<p>${esc(t)}</p>`).join(''))+panel('Data sources','Primary contract data and Gains APIs are preferred. DefiLlama historical fee and revenue data and competitor valuations are fallbacks. External price marks and exchange discovery are retained where needed.',`<div class="linklist">${link('https://backend-global.gains.trade/api/total-supply','Gains supply API')}${link('https://backend-global.gains.trade/api/trading-history/24h/stats?chainId=42161','Gains volume API')}${arr(data.financials).map(r=>link(r.source,r.name)).join('')}${link('https://defillama.com/protocol/gains-network','Historical fee and revenue fallback')}${arr(data.benchmarks).map(r=>link(r.source,r.id)).join('')}</div>`):'');}
+// Historical coverage is evaluated at the publication's observation, not the browser clock.
+// A complete index range is not equivalent to independently reconciled event totals.
+const historicalPeriods=['1d','7d','30d','365d','all'];
+function historicalBlockCount(v){return Number.isSafeInteger(v)&&v>=0?v:null;}
+function historicalCountPair(covered,requested){
+    const n=historicalBlockCount(covered),d=historicalBlockCount(requested);
+    return n!==null&&d!==null&&d>0&&n<=d?{covered:n,requested:d,missing:d-n,pct:100*n/d}:null;
+}
+function historicalIndexRows(snapshot){
+    const h=snapshot?.history||{}, keys=[...new Set([...arr(snapshot?.chains).map(r=>r?.chain),...Object.keys(h.chains||{}),...arr(h.progress).map(r=>r?.chain)].filter(c=>typeof c==='string'&&c))];
+    return keys.map(c=>{
+        const row=h.chains?.[c]||{}, lo=historicalBlockCount(row.scanned_from),hi=historicalBlockCount(row.scanned_to),head=historicalBlockCount(row.head);
+        const ranges=Object.fromEntries(historicalPeriods.map(p=>{const hits=arr(h.progress).filter(r=>r?.chain===c&&r.period===p),r=hits.length===1?hits[0]:null,n=historicalCountPair(r?.covered_blocks,r?.requested_blocks);return [p,n?{...n,validation:r.validation_status,complete:r.complete===true&&n.missing===0}:null];}));
+        return {chain:c,lo,hi,head,forward:lo!==null&&hi!==null&&head!==null&&lo<=hi&&hi<=head?head-hi:null,chunk:historicalBlockCount(row.adaptive_chunk_blocks),status:row.scan_status,failed:row.last_failed_range,failure:row.last_failure_type,ranges};
+    });
+}
+function historicalWindowCell(w){return !w?'—':`<span class="${w.complete&&w.validation!=='mismatch'?'positive':'negative'}" title="${esc(fmt(w.covered,0)+' / '+fmt(w.requested,0)+' blocks · '+(w.validation||'Not checked'))}">${esc(pct(w.pct))}</span><small class="history-window-detail">${esc(w.complete?(w.validation||'Indexed').replace(/_/g,' '):fmt(w.missing,0)+' blocks missing')}</small>`;}
+function historicalIndexPanel(){
+    const rows=historicalIndexRows(data), full=p=>rows.filter(r=>r.ranges[p]?.complete).length;
+    return panel('Shared event index coverage','Configured GNS and vault events. Requested periods use the published block bounds; indexed-only is not independently reconciled.',
+        kpis(kpi('30D indexed chains',rows.length?full('30d')+' / '+rows.length:'—'),kpi('365D indexed chains',rows.length?full('365d')+' / '+rows.length:'—'),kpi('At indexed head',rows.length?rows.filter(r=>r.forward===0).length+' / '+rows.length:'—','Published snapshot, not live RPC'))+
+        table(['Chain','1D','7D','30D','365D','All blocks'],rows,r=>[esc(chain(r.chain)),...historicalPeriods.map(p=>historicalWindowCell(r.ranges[p]))])+
+        '<details class="holdings-detail" data-pref="sources/index-checkpoints"><summary>Index checkpoints & RPC diagnostics</summary>'+table(['Chain','Oldest block','Newest block','Pinned head','Forward gap (blocks)','Adaptive chunk (blocks)','Scan status','Last failure'],rows,r=>[esc(chain(r.chain)),fmt(r.lo,0),fmt(r.hi,0),fmt(r.head,0),fmt(r.forward,0),fmt(r.chunk,0),esc(r.status?.replace(/_/g,' ')||'Not exported'),esc([r.failure,Array.isArray(r.failed)?r.failed.join(' – '):r.failed?JSON.stringify(r.failed):null].filter(Boolean).join(' · ')||'—')])+'</details>'+
+        '<p class="sub">Recovery: run <code>./backfill_history.sh "" 5</code> during idle time. Block counts are not a runtime estimate; older blocks can predate protocol deployment.</p>');
+}
+function historicalIndependentPanel(){
+    const rows=Object.entries(data.history?.chains||{}).flatMap(([c,r])=>[['Supply only',r.independent_supply_history],['Governance claims',r.independent_claim_history]].map(([label,v])=>({chain:c,label,v})));
+    return panel('Independent event indexes','Separate queries can recover supply transfers or claims even when the shared index is incomplete. Missing exports are not zero events.',table(['Chain','Index','Status','Oldest block','Newest block','Adaptive chunk (blocks)','Last failure'],rows,r=>[esc(chain(r.chain)),esc(r.label),esc(r.v?.status?.replace(/_/g,' ')||'Not exported'),fmt(r.v?.indexed_from_block,0),fmt(r.v?.indexed_to_block,0),fmt(r.v?.adaptive_chunk_blocks,0),esc(r.v?.last_failure_type||'—')]));
+}
+const COVERAGE_HOUR=3600000;
+function historicalHour(v){const t=typeof v==='string'?Date.parse(v):NaN;return Number.isFinite(t)?Math.floor(t/COVERAGE_HOUR)*COVERAGE_HOUR:null;}
+function historicalHourSeries(snapshot){
+    const ag=snapshot?.aggregates||{}, anchor=historicalHour(snapshot?.observed_at), result=[];
+    const make=(name,source,valid,getStamp)=>{
+        const marks=new Set(),exported=new Set();
+        if(Array.isArray(source)&&anchor!==null)for(const r of source){const t=getStamp(r);if(t!==null&&t<=anchor){exported.add(t);if(valid(r))marks.add(t);}}
+        const sorted=[...marks].sort((a,b)=>a-b);
+        return {name,anchor,available:Array.isArray(source)&&anchor!==null,marks,exported,first:sorted[0]??null,last:sorted.at(-1)??null};
+    };
+    const vaults=ag.vault_coverage_history?.hourly??ag.vault_hourly_coverage;
+    for(const v of arr(snapshot?.vaults)){
+        const contract=addressKey(v.contract),asset=addressKey(v.asset);if(!contract||!asset||!v.chain)continue;
+        const key=v.chain+'/'+contract+'/'+asset;
+        result.push(make(chain(v.chain)+' / '+v.vault+' · evolving coverage',vaults,r=>{const p=r?.vaults?.[key],n=num(p?.evolving_coverage_pct);return n!==null&&n>=0&&historicalHour(p.block_utc)===historicalHour(r.hour);},r=>historicalHour(r?.hour)));
+    }
+    const d=ag.gns_distribution||{};
+    for(const [id,label] of [['staking','Official staking'],['legacy_staking','Legacy staking'],['vault','GNS vault custody'],['cex','CEX custody'],['dex','DEX custody'],['lending','Lending custody'],['identified_holdings','Identified GNS holdings']]){
+        const current=id==='identified_holdings'?d.identified_holdings:arr(d.totals).find(r=>r.scope==='four_chains'&&r.category===id),key=current?.coverage_key;
+        result.push(make(label,key?d.hourly_history:null,r=>{const p=r?.totals?.[id],n=num(p?.gns);return p?.coverage_key===key&&n!==null&&n>=0&&historicalHour(r.observed_at)===historicalHour(r.hour);},r=>historicalHour(r?.hour)));
+    }
+    return result;
+}
+function historicalHourWindow(series,hours){
+    if(!series.available||![24,168].includes(hours))return null;
+    const missing=[];let observed=0;
+    // Exclude the current publication hour, which may be incomplete on some chains.
+    for(let i=hours;i>=1;i--){const t=series.anchor-i*COVERAGE_HOUR;if(series.marks.has(t))observed++;else missing.push(t);}
+    return {observed,expected:hours,missing,noComparable:missing.filter(t=>series.exported.has(t)).length};
+}
+function historicalMissingHours(missing){
+    const ranges=[];for(const t of missing){const prev=ranges.at(-1);if(prev&&t===prev[1]+COVERAGE_HOUR)prev[1]=t;else ranges.push([t,t]);}
+    const stamp=t=>dt(new Date(t).toISOString());
+    return ranges.map(([lo,hi])=>lo===hi?stamp(lo):stamp(lo)+' – '+stamp(hi)).join('; ');
+}
+function historicalHourCell(w){return !w?'Not exported / comparable':`<span class="${w.missing.length?'negative':'positive'}">${w.observed} / ${w.expected}</span>`+(w.missing.length?`<details class="history-hour-gaps"><summary>${w.missing.length} missing hours</summary><p>${esc(historicalMissingHours(w.missing))}</p><p>${w.noComparable} with an exported bucket but no comparable value · ${w.missing.length-w.noComparable} without an exported bucket.</p></details>`:'');}
+function historicalHourlyPanel(){
+    const rows=historicalHourSeries(data),stamp=t=>t===null?'—':dt(new Date(t).toISOString());
+    return panel('Hourly history coverage','Completed UTC hour buckets before the publication hour. Vault observations use pinned block hours; holdings require the current address-set coverage key. Missing published hours may exist locally.',
+        '<p class="sub">Current hour excluded. Gaps are not interpolated or treated as zero; earlier hours can predate the start of monitoring.</p>'+table(['Series','Last 24H','Last 7D','First comparable hour','Latest comparable hour'],rows,r=>[esc(r.name),historicalHourCell(historicalHourWindow(r,24)),historicalHourCell(historicalHourWindow(r,168)),esc(stamp(r.first)),esc(stamp(r.last))])+
+        '<p class="sub">Recovery: prioritize <code>./run_hourly.sh</code>. Event backfills do not reconstruct historical orderbooks, price marks or missed snapshot observations.</p>');
+}
+function historicalOtherPanel(){
+    const ag=a(), n=ag.legacy_nfts||{}, claims=n.multichain_claims||{}, custody=n.combined_retirement_custody||{};
+    const rows=['arbitrum','polygon'].map(c=>{const r=claims.chains?.[c],w=historicalCountPair(r?.redemption_era_covered_blocks,r?.redemption_era_requested_blocks);return {chain:c,range:w,matched:claims.chain_totals?.[c]?.nfts,custody:custody[c+'_custody_count'],gap:r?.next_era_gap,span:r?.learned_span};});
+    const health=arr(ag.source_health).filter(r=>typeof r?.dataset==='string'&&(/^(Historical APY|Timelock indexes|NFT backing)/.test(r.dataset)));
+    const silo=ag.lending_markets?.silo_v1?.history;
+    return panel('NFT and other historical recovery','Receipt counts, redemption-era search coverage and custody are separate evidence. A matched count does not prove cross-chain identity or redeemability.',table(['Chain','Receipt-matched NFTs','Retirement custody','Redemption-era blocks','Missing blocks','Next gap','Learned span'],rows,r=>[esc(chain(r.chain)),fmt(r.matched,0),fmt(r.custody,0),r.range?esc(r.range.pct>0&&r.range.pct<.1?r.range.pct.toFixed(4)+'%':pct(r.range.pct)):'—',fmt(r.range?.missing,0),esc(r.gap==null?'—':Array.isArray(r.gap)?r.gap.join(' – '):JSON.stringify(r.gap)),fmt(r.span,0)])+'<p class="sub">Recovery: <code>./backfill_nft_claims.sh --seconds 300 --chunks 128</code>; identities: <code>./backfill_nft_identity.sh</code>. Do not overlap collection jobs.</p>'+healthRowsTable(health.map(r=>({...r,freshness:sourceAgeState(r.observed_at)})))+
+        table(['Dataset','Published history','Retained rows','Recovery'],[
+            ['Treasury inventory','Daily',ag.treasury_inventory_history?.rows,'Hourly export needed'],['Operating wallets','Daily',ag.operating_wallet_history?.days,'Hourly export needed'],['Protocol stock metrics','Daily',ag.daily_history?.stocks,'Hourly export needed'],['NFT reconciliation','Daily',n.history,'Hourly export needed'],['Native rolling volume','Daily observations',ag.native_volume_history?.days,'Hourly event or source history needed'],['Silo V1','Retained market observations',silo,'Hourly export / cadence audit needed'],['Open positions & PnL','Current snapshot',null,'Hourly export and verified PnL needed'],['DEX tick/bin & CEX depth','Current snapshot',null,'Hourly export needed'],['Ordinary LP withdrawals','Not indexed',null,'Dedicated event index needed']
+        ],r=>[esc(r[0]),esc(r[2]===undefined?'Not exported':r[1]),Array.isArray(r[2])?fmt(r[2].length,0):'—',esc(r[3])])+'<p class="sub">Published history only; absence of an hourly export does not establish absence of local archive evidence.</p>');
+}
+function historicalAlternativeFlowPanel(){
+    const f=arr(data.financials).find(r=>r.protocol==='gains-network'),alt=f?.alternative_volume, periods=alt?.periods||{};
+    if(!alt&&!f?.holder_revenue_policy)return '';
+    const rows=['1d','7d','30d','365d'].map(p=>({p,w:historicalCountPair(periods[p]?.observed_days,periods[p]?.expected_days)}));
+    return panel('Alternative financial history','Provider histories are not merged. Available source windows do not establish locally retained hourly observations.',
+        (alt?table(['Period','Alternative volume provider','Daily observations','Coverage'],rows,r=>[esc(r.p.toUpperCase()),esc(alt.provider||'Alternative source'),r.w?fmt(r.w.covered,0)+' / '+fmt(r.w.requested,0):'—',r.w?pct(r.w.pct):'—']):'')+
+        (f?.holder_revenue_policy?'<p class="sub">Holder revenue: intentionally excluded where distributions are not verified; missing provider values are not proof of zero distributions.</p>':''));
+}
+function historicalCoverageDashboard(){return historicalIndexPanel()+historicalHourlyPanel()+historicalOtherPanel()+historicalIndependentPanel();}
+function sources(){const heading=head('Sources & coverage','Audit trail for each pinned blockchain snapshot, data provenance and limitations.')+sectionTabs('source-view',sourceView,[['collection','Collection'],['history','Historical coverage'],['wallets','Wallets & contracts'],['governance','Governance'],['markets','Markets'],['methods','Methodology']]);if(sourceView==='history')return heading+historicalCoverageDashboard()+panel('Historical flow coverage','Completed UTC days; source-reported window availability is separate from locally retained daily history.',table(['Period','Metric','Daily observations','First day','Last day','Source window available','Missing UTC dates'],arr(a().data_quality?.flow_coverage),r=>[esc(r.period),esc(r.metric),fmt(r.observed_days,0)+' / '+fmt(r.expected_days,0),esc(r.first_day),esc(r.last_day),yes(r.current_source_value_available),arr(r.missing_days).length?`<details><summary>${arr(r.missing_days).length} missing</summary>${esc(arr(r.missing_days).join(', '))}</details>`:'—']))+historicalAlternativeFlowPanel()+historicalStockCoverage()+stockBackfillPanel()+flowBackfillPanel()+valuationBackfillPanel();if(sourceView==='wallets')return heading+aliasDirectory()+aliasHistoryPanel();if(sourceView==='governance')return heading+timelockPanel()+ocQueueCoveragePanel()+vaultAuthorityPanel()+controllerEvidencePanel();if(sourceView==='markets')return heading+nativeVolumeCoverage();return heading+(sourceView==='methods'?'':panel('Collection status','Chain block numbers, contract links and claim simulations',table(['Chain','Block','UTC','Read errors','Claim simulation','Diamond','GNS'],arr(data.chains),r=>[esc(chain(r.chain)),fmt(r.block,0),esc(dt(r.utc)),fmt(r.error_count,0),yes(r.claim_simulation_succeeded),link(r.diamond),link(r.token)]))+panel('Pinned block hashes','Exact block identifiers',table(['Chain','Hash','Pricing source'],arr(data.chains),r=>[esc(chain(r.chain)),esc(r.block_hash),link(r.price_source,'Price marks')])))+(sourceView==='methods'?panel('Methodology and qualifications','Preserved from the collector',arr(data.notes).map(t=>`<p>${esc(t)}</p>`).join(''))+panel('Data sources','Primary contract data and Gains APIs are preferred. DefiLlama historical fee and revenue data and competitor valuations are fallbacks. External price marks and exchange discovery are retained where needed.',`<div class="linklist">${link('https://backend-global.gains.trade/api/total-supply','Gains supply API')}${link('https://backend-global.gains.trade/api/trading-history/24h/stats?chainId=42161','Gains volume API')}${arr(data.financials).map(r=>link(r.source,r.name)).join('')}${link('https://defillama.com/protocol/gains-network','Historical fee and revenue fallback')}${arr(data.benchmarks).map(r=>link(r.source,r.id)).join('')}</div>`):'');}
 function labelMetricControls(root){
     for(const button of root.querySelectorAll('button.info')){
         const label=button.closest('.label')||button.closest('.panelhead')?.querySelector('h2');
