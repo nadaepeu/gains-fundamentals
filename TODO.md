@@ -250,3 +250,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.07: display reconciled open-PnL valuation exclusion reasons and avoid trusted collateral labels when attempted identity verification fails. Net PnL remains unverified.
 
 - [x] v4.08: use reconciled returned-position nominal exposure coverage independent of the optional inventory row cap; preserve legacy fallback and reject invalid new summaries. Net PnL and independent census remain pending.
+
+- [x] v4.09: Split Trading Activity into Overview, Open P&L, Settlements, Positions, Volume & fees, History and Data coverage. Retain global versus selected-network scope labels and shareable tab links. Net P&L remains unverified.

@@ -675,7 +675,7 @@ function reconciledActivityPanel(){
         (verified.length?table(['Network','Action','Records'],byAction,r=>[esc(chain(r.chain)),esc(actions[r.action]||r.action.replaceAll('_',' ')),fmt(r.count,0)])+table(['Network','Asset class','Records'],byClass,r=>[esc(chain(r.chain)),esc(r.asset_class),fmt(r.activity_records,0)])+`<details class="holdings-detail"><summary>Market activity counts (${byPair.length} rows)</summary>${table(['Network','Market','Asset class','Records'],byPair,r=>[esc(chain(r.chain)),esc(r.pair),esc(r.asset_class),fmt(r.activity_records,0)])}</details>`:callout('No count-reconciled activity in this snapshot. Update Monitor and publish new metrics.')));
 }
 function activityHistoryPanel(stats){
-    const w=stats.windows(activityLookback(stats));return panel('Protocol activity history','Completed UTC days, global protocol scope. Missing observations are gaps, never zero. The history lookback above controls these charts.',chartGroup(chart('Daily volume · OpenChainBench',w.volume.rows,'value'),chart('Daily fees · DeFiLlama',w.fees.rows,'value'),chart('Daily revenue · DeFiLlama',w.revenue.rows,'value')));
+    const w=stats.windows(activityLookback(stats));return panel('Protocol activity history','Completed UTC days, global protocol scope. Missing observations are gaps, never zero. The history lookback controls these volume, fee and revenue charts; P&L series retain 30 completed days.',chartGroup(chart('Daily volume · OpenChainBench',w.volume.rows,'value'),chart('Daily fees · DeFiLlama',w.fees.rows,'value'),chart('Daily revenue · DeFiLlama',w.revenue.rows,'value')));
 }
 // Compare like-for-like provider windows. This is arithmetic reconciliation,
 // not an independent event-level verification of fees or revenue.
@@ -723,7 +723,7 @@ function traderPnlPanel(overviewMode=false, selected=valuationPeriod){
         return kpi(periodLabel+' · vault counter change',valid?(v>0?'+':'')+compact(v):'—',valid?priced+'/'+n+' vaults priced · '+(priced===n?'configured scope':'partial subtotal')+dates:overviewMode?'Awaiting matching UTC boundary observations':'Awaiting matching pinned observations');
     });
     return panel('Trader P&L · vault settlement proxy'+(overviewMode?' · '+overviewPeriodLabel(selected):''),'Actual net trader profit after fees is not yet verified. These blocks show changes in the signed vault totalClosedPnl counter, converted using '+(overviewMode?'end-observation':'current')+' collateral marks; not historical settlement USD or protocol revenue.',kpis(...blocks)+
-        '<p class="sub">'+(overviewMode?'Targets the selected completed UTC-day revenue window; nearest pinned observations may differ from each boundary by up to 15 minutes. Approximate, not exact settlement totals.':'Rolling 24h / 7d / 30d relative to the snapshot.')+' Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>'+ (overviewMode?'<p><a href="#trading">View per-vault P&amp;L breakdown →</a></p>':''));
+        '<p class="sub">'+(overviewMode?'Targets the selected completed UTC-day revenue window; nearest pinned observations may differ from each boundary by up to 15 minutes. Approximate, not exact settlement totals.':'Global configured vault scope · rolling 24h / 7d / 30d relative to the snapshot.')+' Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>'+ (overviewMode?'<p><a href="#trading">View per-vault P&amp;L breakdown →</a></p>':''));
 }
 // Detailed signed counter changes are intentionally separate from headline trader profit.
 function traderPnlBreakdown(){
@@ -782,16 +782,26 @@ function dailyOpenPnlPanel(){
         chartGroup(chart('Gross open P&L · all returned positions',rows,'value'),chart('Daily position price coverage',rows,'coverage',pct,null,86400000,false,100))+
         '<p class="sub">Missing or partial observations remain gaps in the financial chart. Position-price coverage is shown only when all four networks are observed. Open P&L is a stock and must not be summed across dates.</p>');
 }
-function trading(){
+let tradingView='overview';
+const tradingViews=[['overview','Overview'],['open-pnl','Open P&L'],['settlements','Settlements'],['positions','Positions'],['financials','Volume & fees'],['history','History'],['coverage','Data coverage']];
+function tradingExposureSummary(showLink=false){
+    const d=pnlCoverageSummary(), gross=d.priced>0&&d.rows.every(r=>r.priced!==null&&(r.priced===0||Number.isFinite(r.gross)))?d.rows.reduce((n,r)=>n+(r.priced===0?0:r.gross),0):null;
+    return panel('Current trader exposure','Current returned positions · gross estimates before fees and realized adjustments; not a complete on-chain census.',
+        kpis(kpi('Open positions',fmt(d.returned,0),'Returned positions'),kpi('Nominal exposure',compact(d.exposure),'Validated returned-position sizes'),kpi('Gross open P&L · priced subset',gross===null?'—':(gross>0?'+':'')+compact(gross),'Not net trader profit'),kpi('Net open P&L','—','Not verified'),kpi('Position price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' positions'),kpi('Nominal exposure coverage',pct(d.exposurePct),compact(d.pricedExposure)+' / '+compact(d.exposure)))+
+        (showLink?'<p><a href="#trading/open-pnl'+(selectedChain!=='all'?'?chain='+encodeURIComponent(selectedChain):'')+'">Open P&amp;L breakdown →</a></p>':''));
+}
+function trading(view=tradingView){
+    if(!tradingViews.some(([k])=>k===view))view='overview';
+    const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,tradingViews);
+    const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions and network activity. Global financial totals and historical activity remain global.</p></div>';
+    if(view==='settlements')return heading+traderPnlPanel()+traderPnlBreakdown();
+    if(view==='positions')return heading+scoped()+positionRiskPanel();
+    if(view==='open-pnl')return heading+scoped()+tradingExposureSummary()+pnlSidePanel()+pnlCollateralPanel()+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)));
+    if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+dailyOpenPnlPanel();
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
-    return head('Trading activity','gTrade protocol volume, fees, revenue and open positions.')+
-        p.core+traderPnlPanel()+'<div class="trading-scope"><p class="sub">Network filter: current positions and network activity. Financial totals and historical activity remain global.</p>'+chooseChain()+'</div>'+
-        p.positionPanel+pnlSidePanel()+pnlCollateralPanel()+traderPnlBreakdown()+dailyTraderCounterPanel()+dailyOpenPnlPanel()+activityHistoryPanel(stats)+
-        researchDetails('trading/financial-details','Period totals, efficiency and financial reconciliation',p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel())+
-        researchDetails('trading/position-risk','Individual positions and exposure diagnostics',positionRiskPanel())+
-        researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)))+
-        researchDetails('trading/native-volume','Native volume by market',nativeGranularVolume())+
-        researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence())+openPositionCoverage();
+    if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+reconciledActivityPanel()+researchDetails('trading/native-volume','Native volume by market · all networks',nativeGranularVolume());
+    if(view==='coverage')return heading+scoped()+p.positionPanel+openPositionCoverage()+revenueReconciliationPanel(stats)+researchDetails('trading/volume-evidence','Volume sources & reconciliation',volumeEvidence());
+    return heading+p.core+traderPnlPanel()+scoped()+tradingExposureSummary(true);
 }
 // Overview owns the combined identified-holdings trend. Detail tabs retain balances and evidence.
 function overviewHoldingsHistory(p=valuationPeriod){

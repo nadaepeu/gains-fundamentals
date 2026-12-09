@@ -251,7 +251,8 @@ assert.match(run(`(()=>{const old=a().governance_coverage;a().governance_coverag
 
 assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#timelocks">Timelocks</a>'));
 assert.doesNotMatch(run('trading()'),/Protocol GNS buys &amp; sells|Swap and liquidity transaction evidence|GNS trading flows/);
-assert.match(run('trading()'),/Open market position coverage/);
+assert.match(run('trading("coverage")'),/Open market position coverage/);
+assert.doesNotMatch(run('trading()'),/Open market position coverage/);
 assert.doesNotMatch(run('vaults("overview")'),/Top open PnL gainers|Open market position coverage/);
 assert.match(run('treasuryView="activity";treasury()'),/Swap and liquidity transaction evidence/);
 assert.ok(run(`(()=>{const old=dailyGovernance;try{dailyGovernance={daily:[],events:[],intervals:[],wallet_exchange_candidates:[]};const h=dailyMovementPanel('treasury');return h.includes('Protocol GNS buys &amp; sells')&&h.indexOf('Protocol GNS buys &amp; sells')<h.indexOf('<h3>Daily wallet movements</h3>');}finally{dailyGovernance=old;}})()`));
