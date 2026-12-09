@@ -15,3 +15,8 @@ assert.match(run('independentRevenuePanel()'),/unavailable/);
 run(`g.market_data_coverage={}`);
 assert.equal(run('revenueReliability(g,data.observed_at).sharp'),false);
 console.log('Revenue anomaly, ranking suppression, date alignment and independent components passed.');
+
+assert.equal(run("observedGovernanceSummary([{observed_components_usd:{governance:'1.89'}},{observed_components_usd:{governance:'338.90'}},{observed_components_usd:{governance:'10.83'}},{}]).subtotal").toFixed(2),'351.62');
+assert.equal(run('observedGovernanceSummary([{}]).subtotal'),null);
+assert.equal(run("observedFeeDisplay(observedFeeAmount('0.001'))"),'<$0.01');
+assert.equal(run('observedGovernanceCoverage({component_coverage:{governance:{observed_events:100,valued_events:2}}})'),'2 / 100');

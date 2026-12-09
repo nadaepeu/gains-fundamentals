@@ -641,12 +641,27 @@ function revenueReliability(g,observed){
     }
     return {day,flags,ratios,review:flags.length>0,sharp:Object.values(ratios).some(v=>v<0.25)};
 }
+function observedFeeAmount(v){
+    if(typeof v!=='string'||!/^\d+(?:\.\d+)?$/.test(v))return null;
+    const n=Number(v);return Number.isFinite(n)&&n>=0?n:null;
+}
+function observedFeeDisplay(v){return v===null?'—':v>0&&v<0.01?'<$0.01':usd(v);}
+function observedGovernanceSummary(rows){
+    const values=rows.map(x=>observedFeeAmount(x.observed_components_usd?.governance)).filter(v=>v!==null);
+    return {subtotal:values.length?values.reduce((a,b)=>a+b,0):null,chains:values.length};
+}
+function observedGovernanceCoverage(x){
+    const c=x.component_coverage?.governance;
+    if(!Number.isSafeInteger(c?.observed_events)||!Number.isSafeInteger(c?.valued_events)||c.valued_events<0||c.observed_events<c.valued_events)return 'Unknown';
+    return `${c.valued_events.toLocaleString('en-US')} / ${c.observed_events.toLocaleString('en-US')}`;
+}
 function independentRevenuePanel(){
     const r=a().independent_revenue, day=revenueReliability(gains(),data.observed_at).day;
     if(r?.status!=='observed_only'||r.day_utc!==day)return '<p class="sub">Independent fee observations unavailable for this completed UTC day. No verified protocol revenue or discrepancy.</p>';
     const kinds=['governance','vault','gns_otc','referral','trigger','borrowing'];
     const rows=['arbitrum','base','polygon','megaeth'].map(c=>({name:c,...r.chains?.[c]}));
-    return '<p class="sub">Independent observed fee components · '+esc(day)+' UTC · historical USD estimates · not additive. Missing values are unknown. Historical ABI and allocation completeness unverified. ApeChain excluded.</p>'+table(['Chain','Governance','Vault rewards','GNS OTC','Referral','Trigger','Borrowing','Block coverage','Signature coverage','Index match'],rows,x=>[esc(chain(x.name)),...kinds.map(k=>usd(num(x.observed_components_usd?.[k]))),esc(x.block_coverage||'unknown'),esc(x.signature_coverage||'unknown'),esc(x.allocation_status||'unknown')])+'<p class="sub">No verified protocol revenue or discrepancy. Worker observation: '+esc(dt(r.generated_at))+'</p>';
+    const summary=observedGovernanceSummary(rows);
+    return kpis(kpi('Our observed governance fees',observedFeeDisplay(summary.subtotal),summary.chains+'/4 chains with USD observations · partial estimate','Sum of historically USD-valued governance charge events across chains. Not total protocol revenue.'),kpi('Our verified protocol revenue','—','Historical allocation unverified'))+'<p class="sub">Independent observed fee components · '+esc(day)+' UTC · historical USD estimates · not additive. Missing values are unknown. Historical ABI and allocation completeness unverified. ApeChain excluded.</p>'+table(['Chain','Governance','Vault rewards','GNS OTC','Referral','Trigger','Borrowing','Governance events valued / dated','Block coverage','Signature coverage','Index match'],rows,x=>[esc(chain(x.name)),...kinds.map(k=>esc(observedFeeDisplay(observedFeeAmount(x.observed_components_usd?.[k])))),esc(observedGovernanceCoverage(x)),esc(x.block_coverage||'unknown'),esc(x.signature_coverage||'unknown'),esc(x.allocation_status||'unknown')])+'<p class="sub">No verified protocol revenue or discrepancy. Worker observation: '+esc(dt(r.generated_at))+'</p>';
 }
 function revenueReliabilityPanel(g){
     const r=revenueReliability(g,data.observed_at);
