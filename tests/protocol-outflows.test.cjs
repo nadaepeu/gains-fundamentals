@@ -42,3 +42,23 @@ run('dailyMovementFrom='+JSON.stringify(day)+';dailyMovementTo='+JSON.stringify(
 assert.equal(run('protocolFlowDrills.get(key).rows.length'),208);
 assert.equal(run('protocolFlowDrills.get(key).activePeriod'),'all'); // stale active period falls back to all
 console.log('Asset drill-down: exact identity, 200+ logs, pagination, direction, precision, explorer links and active date range passed.');
+// Important selects material transactions by gross matching USD (including multi-log transactions),
+// plus recent retained transfers. Today always means the actual UTC date, not the latest archive day.
+const today='2026-12-10',oldDay='2026-12-08',recentDay='2026-12-09';
+const txId=i=>'0x'+i.toString(16).padStart(64,'0');
+ctx.materialDrill={symbol:'USDC',rows:[...Array.from({length:15},(_,i)=>({transaction:txId(i+1),timestamp:Date.parse(oldDay)/1000+i,day:oldDay,scope:'Outflow',log_index:0,value:100+i})),{transaction:txId(100),timestamp:Date.parse(oldDay)/1000,day:oldDay,scope:'Outflow',log_index:1,value:49000},{transaction:txId(100),timestamp:Date.parse(oldDay)/1000,day:oldDay,scope:'Outflow',log_index:2,value:1000},{transaction:txId(101),timestamp:Date.parse(recentDay)/1000,day:recentDay,scope:'Inflow',log_index:0,value:1},{transaction:txId(102),timestamp:Date.parse(today)/1000,day:today,scope:'Inflow',log_index:0,value:null}],value:r=>r.value};
+ctx.today=today;
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"important",today).rows[0].transaction'),txId(100));
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"important",today).matching.filter(r=>r.transaction==="'+txId(100)+'").length'),2);
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"important",today).matching.some(r=>r.day===today&&r.value===null)'),true);
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"important",today).matching.length'),12);
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"today",today).matching.length'),1);
+assert.equal(run('protocolFlowDrillRows(materialDrill,"Outflow",1,"today",today).matching.length'),0);
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"today","2026-12-11").matching.length'),0);
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"important","2026-12-11").recentDay'),today);
+assert.equal(run('protocolFlowDrillRows(materialDrill,"all",1,"all",today).matching.length'),19);
+assert.match(run('flowAssetCell({chain:"base",token:fixture.chains[0].token})'),/class="flow-asset-contract"/);
+assert.match(run('flowAssetCell({chain:"base",token:fixture.chains[0].token})'),new RegExp('https://basescan.org/address/'+token));
+assert.match(run('flowAssetContract({chain:"base",token:fixture.chains[0].token},true)'),new RegExp('data-address="'+token+'"'));
+assert.match(fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),/id="flowDrillMode"><option value="important" selected>/);
+console.log('Important asset transactions: material multi-log ranking, today UTC, latest retained day, direction, all view and exact contract links passed.');

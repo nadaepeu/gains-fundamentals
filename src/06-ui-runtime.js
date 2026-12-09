@@ -514,6 +514,7 @@ $('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const 
 window.addEventListener('hashchange',()=>{restoreViewHash();if(overviewMetricsOnly&&currentRoute()!=='overview')void ensureFullMetrics();render();window.scrollTo(0,0);if(focusPageOnNavigation){focusPageOnNavigation=false;$('content').focus({preventScroll:true});}});setInterval(checkUpdates,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkUpdates();}});setInterval(updateStatus,60000);setInterval(maybeRefreshLiveVaults,30000);cleanDashboardLocation();restoreViewHash();showUpdate();load();
 
 document.addEventListener('click',e=>{const b=e.target.closest?.('button[data-flow-drill]');if(b)openProtocolFlowDrill(b.dataset.flowDrill);});
+$('flowDrillMode').onchange=e=>{if(activeProtocolFlowDrill){activeProtocolFlowDrill.mode=e.target.value;activeProtocolFlowDrill.page=1;renderProtocolFlowDrill();}};
 $('flowDrillDirection').onchange=e=>{if(activeProtocolFlowDrill){activeProtocolFlowDrill.direction=e.target.value;activeProtocolFlowDrill.page=1;renderProtocolFlowDrill();}};
 $('flowDrillPrev').onclick=()=>{if(activeProtocolFlowDrill){activeProtocolFlowDrill.page--;renderProtocolFlowDrill();}};
 $('flowDrillNext').onclick=()=>{if(activeProtocolFlowDrill){activeProtocolFlowDrill.page++;renderProtocolFlowDrill();}};
