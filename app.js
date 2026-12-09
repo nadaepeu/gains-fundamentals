@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.25';
+const DASHBOARD_VERSION='3.26';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -2089,7 +2089,7 @@ function marketHealthState(r, now=Date.now()){
 }
 function marketHealthPanel(groups){
     const rows=arr(a().market_source_health).filter(r=>r&&groups.includes(r.group));
-    return `<details class="holdings-detail"><summary>Data health (${rows.length} checks)</summary>`+ (rows.length?table(['Dataset','Observation (UTC)','Freshness','Coverage','Details'],rows,r=>[esc(r.dataset),esc(dt(r.observed_at)),esc(marketHealthState(r)),esc(r.coverage),esc(r.detail+(r.window_end?' · Window ends '+r.window_end:''))]):callout('Source diagnostics not published yet.'))+'</details>';
+    return `<details class="holdings-detail"><summary>Data health (${rows.length} checks)</summary>`+ (rows.length?healthRowsTable(rows.map(r=>({...r,freshness:marketHealthState(r)}))):callout('Source diagnostics not published yet.'))+'</details>';
 }
 function pairTransitionLabel(r){
     if(r.new_status==='available'&&r.previous_status==='inactive')return 'Documented reactivation';
@@ -2659,21 +2659,53 @@ function sourceAgeState(stamp, now=Date.now()){
     const age=now-Date.parse(stamp);
     return !Number.isFinite(age)?'Unknown':age< -300000?'Clock mismatch':age>=10800000?'Stale':age>=5400000?'Delayed':'Fresh';
 }
+// Keep coverage, freshness and intentional exclusions independent. Older snapshots
+// have only the coarse coverage field; never infer a fallback from free text.
+const healthCoverageLabels=Object.freeze({available:'Available',alternative_source:'Alternative source',policy_excluded:'Policy excluded',scope_mismatch:'Scope mismatch',partial:'Partial',missing:'Missing',unknown:'Unknown'});
+const healthFreshnessLabels=Object.freeze({fresh:'Fresh',delayed:'Delayed',stale:'Stale',provider_stale:'Provider stale',clock_mismatch:'Clock mismatch',unknown:'Unknown'});
+function healthCoverage(r){
+    const base=Object.hasOwn(healthCoverageLabels,r?.coverage)?r.coverage:'unknown';
+    const classified=r?.coverage_status;
+    if(['partial','missing'].includes(base))return base;
+    return Object.hasOwn(healthCoverageLabels,classified)?classified:base;
+}
+function healthFreshness(r){const value=String(r?.freshness||'unknown').toLowerCase().replace(/ /g,'_');return Object.hasOwn(healthFreshnessLabels,value)?healthFreshnessLabels[value]:'Unknown';}
+function healthNeedsAttention(r,atPublication=false){
+    const status=healthCoverage(r);
+    if(atPublication&&r?.attention_required===true)return true;
+    if(!['available','alternative_source','policy_excluded','scope_mismatch'].includes(status))return true;
+    // Intentional exclusions have no observation to age. Mixed rows retain their
+    // actual freshness requirement, even when individual fields are excluded.
+    if(['policy_excluded','scope_mismatch'].includes(status))return !['Unknown','Fresh'].includes(healthFreshness(r));
+    return healthFreshness(r)!=='Fresh';
+}
+function healthCoverageCell(r){
+    const status=healthCoverage(r),tone=['missing','partial','unknown'].includes(status)?'negative':status==='available'?'positive':'muted';
+    return `<span class="${tone}">${esc(healthCoverageLabels[status])}</span>`;
+}
+function healthFieldDetails(r){
+    const fields=Object.entries(r.field_coverage||{}).filter(([,v])=>v&&typeof v==='object');
+    const valuations=Object.entries(r.valuation_status||{});
+    if(!fields.length&&!valuations.length)return '';
+    const fieldLabels={volume_7d:'7D volume',fees_7d:'7D fees',revenue_7d:'7D revenue',holder_revenue_7d:'7D holder revenue'};
+    const label=v=>Object.hasOwn(healthCoverageLabels,v)?healthCoverageLabels[v]:String(v||'unknown').replace(/_/g,' ');
+    return `<details class="health-field-detail"><summary>Field coverage</summary>`+fields.map(([k,v])=>`<div><strong>${esc(fieldLabels[k]||k)}</strong>: ${esc(label(v.status))}${v.reason&&v.reason!==v.status?' · '+esc(label(v.reason)):''}${v.source?' · '+link(v.source,'Source'):''}</div>`).join('')+valuations.map(([k,v])=>`<div><strong>Valuation · ${esc(k.replace(/_/g,' '))}</strong>: ${esc(label(v))}</div>`).join('')+'</details>';
+}
+function healthDetailCell(r){return esc(r.detail||'—')+(r.window_end?' · Window ends '+esc(r.window_end):'')+healthFieldDetails(r);}
+function healthSummary(rows){return Object.keys(healthCoverageLabels).map(k=>[k,rows.filter(r=>healthCoverage(r)===k).length]).filter(([,n])=>n).map(([k,n])=>n+' '+healthCoverageLabels[k].toLowerCase()).join(' · ');}
+function healthRowsTable(rows,atPublication=false){return table(['Dataset','Coverage',atPublication?'Freshness at collection':'Freshness','Observation (UTC)','Details'],rows,r=>[esc([atPublication?r.group:null,r.dataset,r.chain?chain(r.chain):null].filter(Boolean).join(' · ')),healthCoverageCell(r),esc(healthFreshness(r)),esc(dt(r.observed_at)),healthDetailCell(r)]);}
 function sourceHealthWarning(){
-    const rows=[...arr(a().source_health),...arr(a().market_source_health)];
-    if(!rows.length)return '';
-    const issues=rows.filter(r=>r&&(r.coverage==='missing'||r.coverage==='partial'||['Stale','Delayed','Clock mismatch','Provider stale'].includes(r.group?marketHealthState(r):sourceAgeState(r.observed_at))||(!r.group&&(r.coverage==='unknown'||sourceAgeState(r.observed_at)==='Unknown'))));
+    const rows=[...arr(a().source_health).map(r=>({...r,freshness:sourceAgeState(r.observed_at)})),...arr(a().market_source_health).map(r=>({...r,freshness:marketHealthState(r)}))];
+    const issues=rows.filter(r=>healthNeedsAttention(r));
     return issues.length?`<div class="callout">${issues.length} source health checks need attention. <a href="#sources">Review source coverage and freshness</a>.</div>`:'';
 }
 function publicationQualityPanel(){
     const q=a().quality_report;
     if(q?.schema!==1||!Array.isArray(q.rows)||!q.rows.length)return panel('Publication data quality','',callout('Quality report not collected in this publication.'));
     const rows=q.rows.filter(r=>r&&typeof r==='object');
-    const issues=rows.filter(r=>r.coverage!=='available'||r.freshness!=='fresh');
-    const labels={available:'Available',partial:'Incomplete',missing:'Missing',unknown:'Unknown',fresh:'Fresh',delayed:'Delayed',stale:'Stale',provider_stale:'Provider stale',clock_mismatch:'Clock mismatch'};
-    const count=(key,states)=>states.map(k=>rows.filter(r=>r[key]===k).length+' '+labels[k].toLowerCase()).join(' · ');
-    const renderRows=items=>table(['Group / dataset','Coverage','Freshness at collection','Observation (UTC)','Details'],items,r=>[esc([r.group,r.dataset,r.chain?chain(r.chain):null].filter(Boolean).join(' · ')),esc(labels[r.coverage]||'Unknown'),esc(labels[r.freshness]||'Unknown'),esc(dt(r.observed_at)),esc(r.detail||'—')]);
-    return panel('Publication data quality','Evaluated '+dt(q.evaluated_at)+' · Coverage and freshness are independent; live freshness is shown below.',kpis(kpi('Source checks',fmt(rows.length,0)),kpi('Need attention',fmt(issues.length,0)),kpi('Integrity contradictions',q.integrity_available===true?fmt(q.integrity_counts?.fail??0,0):'—'))+'<p class="sub">Coverage: '+esc(count('coverage',['available','partial','missing','unknown']))+'</p><p class="sub">Freshness: '+esc(count('freshness',['fresh','delayed','stale','provider_stale','clock_mismatch','unknown']))+'</p>'+(issues.length?renderRows(issues):'<p class="sub">All reported source checks passed coverage and freshness criteria.</p>')+'<details class="holdings-detail"><summary>All source checks</summary>'+renderRows(rows)+'</details>');
+    const issues=rows.filter(r=>healthNeedsAttention(r,true));
+    const freshness=Object.values(healthFreshnessLabels).map(k=>[k,rows.filter(r=>healthFreshness(r)===k).length]).filter(([,n])=>n).map(([k,n])=>n+' '+k.toLowerCase()).join(' · ');
+    return panel('Publication data quality','Evaluated '+dt(q.evaluated_at)+' · Coverage and freshness are independent; live freshness is shown below.',kpis(kpi('Source checks',fmt(rows.length,0)),kpi('Need attention',fmt(issues.length,0)),kpi('Integrity contradictions',q.integrity_available===true?fmt(q.integrity_counts?.fail??0,0):'—'))+'<p class="sub">Coverage: '+esc(healthSummary(rows))+'</p><p class="sub">Freshness: '+esc(freshness)+'</p><p class="sub">Alternative sources are not canonical. Policy exclusions and valuation scope mismatches are not missing observations. Unknown or stale freshness still requires attention for usable data.</p>'+(issues.length?healthRowsTable(issues,true):'<p class="sub">All reported source checks passed coverage and freshness criteria.</p>')+'<details class="holdings-detail"><summary>All source checks</summary>'+healthRowsTable(rows,true)+'</details>');
 }
 function collectionIntegrityPanel(){
     const report=a().collection_integrity;
@@ -2687,7 +2719,7 @@ function sourceHealthPanel(){
     const published=a().source_health;
     if(!Array.isArray(published)||!published.length)return panel('Source health','',callout('Source-level coverage diagnostics are not available in this publication.'));
     const rows=published.filter(r=>r&&typeof r==='object');
-    return panel('Source health','Freshness and coverage are independent. Fresh observations can still be incomplete.',table(['Dataset','Observation (UTC)','Freshness','Coverage','Details'],rows,r=>[esc(r.dataset+(r.chain?' · '+chain(r.chain):'')),esc(dt(r.observed_at)),esc(sourceAgeState(r.observed_at)),esc(({available:'Available',partial:'Partial',missing:'Missing',unknown:'Unknown'})[r.coverage]||'Unknown'),esc(r.detail)]));
+    return panel('Source health','Freshness and coverage are independent. Fresh observations can still be incomplete.',healthRowsTable(rows.map(r=>({...r,freshness:sourceAgeState(r.observed_at)}))));
 }
 function dataFreshnessPanel(){
     const records=[['Metrics observation',data.observed_at,'metrics.json',local?'Local file':'Published metrics'],['Collection completed',data.completed_at,'metrics.json','Collector timestamp'],['Latest interval audit',governanceReport?.after_utc,governanceOrigin==='published'?'governance_audit.json':null,governanceOrigin==='local'?'Local audit':governanceMessage||'Published audit'],['Latest retained wallet scan',dailyLatestInterval,'governance_daily.json',dailyGovernanceMessage||'Latest retained interval, not full coverage']];
@@ -2696,7 +2728,7 @@ function dataFreshnessPanel(){
 function nativeVolumeCoverage(){
     const data=a().granular_volume||{}, rows=arr(data.chains),ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326,apechain:33139};
     const labels={stats_changed:'Rolling statistics changed during collection',unsupported_schema:'Explicit USD notional / event ID schema unsupported',request_failed:'History request failed',reconciled:'Reconciled',empty_reconciled:'Empty history; zero reported records',trade_count_mismatch:'Record count differs from stats',volume_mismatch:'Calculated volume differs from stats'};
-    return panel('Native volume reconciliation','Official aggregate stats are independent of raw-history reconciliation. Unavailable data is not zero.',table(['Chain','72h history status','Observed fields','Sources'],Object.keys(ids),c=>{const r=rows.find(x=>x.chain===c);return [esc(chain(c)),esc(labels[r?.status]||r?.status||'Not collected'),esc(arr(r?.observed_fields).join(', ')||'—')+(r?.diagnostics?`<details><summary>Parser diagnostics · ${esc(r.attempts??'—')} attempt(s)</summary><p>Records: ${esc(r.diagnostics.record_count)} · Invalid: ${esc(r.diagnostics.invalid_records)}</p>${r.diagnostics.window_comparison?`<p>Provider records: ${fmt(r.diagnostics.window_comparison.provider_count,0)} · Count difference: ${fmt(r.diagnostics.window_comparison.count_difference,0)} · Explicit USD fields: ${fmt(r.diagnostics.window_comparison.explicit_notional_rows,0)} / ${fmt(r.diagnostics.window_comparison.returned_rows,0)} · Stable stats: ${yes(r.diagnostics.window_comparison.stable_stats)}</p>${r.diagnostics.window_comparison.explicit_notional_difference!=null?`<p>Diagnostic explicit USD sum: ${esc(r.diagnostics.window_comparison.explicit_notional_sum)} · Difference from provider: ${esc(r.diagnostics.window_comparison.explicit_notional_difference)} (not reconciled volume)</p>`:''}`:''}<p>Actions: ${esc(JSON.stringify(r.diagnostics.action_counts||{}))}</p><p>Missing fields: ${esc(JSON.stringify(r.diagnostics.missing_fields||{}))}</p><p>Field types: ${esc(JSON.stringify(r.diagnostics.field_types||{}))}</p>${r.diagnostics.candidate_identity_rows!=null?`<p>Candidate transaction/address/trade identities: ${fmt(r.diagnostics.candidate_identity_rows,0)} rows · ${fmt(r.diagnostics.repeated_candidate_identity_rows,0)} repetitions (not confirmed duplicates).</p>`:''}${r.diagnostics.numeric_field_signs?table(['Numeric field','Positive','Negative','Zero','Missing','Invalid'],Object.entries(r.diagnostics.numeric_field_signs),([k,v])=>[esc(k),...['positive','negative','zero','missing','invalid'].map(n=>fmt(v[n]??0,0))]):''}${arr(r.diagnostics.pair_row_counts).length?'<details><summary>Raw record counts by pair index (not volume)</summary>'+table(['Pair index','Returned rows'],r.diagnostics.pair_row_counts,x=>[fmt(x.pair_index,0),fmt(x.rows,0)])+'<p class="sub">Unknown pair rows: '+esc(r.diagnostics.unknown_pair_rows??'—')+' · Omitted pair groups: '+esc(r.diagnostics.pair_row_groups_omitted??'—')+'</p></details>':''}</details>`:''),['24h','48h','72h'].map(w=>link('https://backend-global.gains.trade/api/trading-history/'+w+'/stats?chainId='+ids[c],w+' stats')).join(' · ')+' · '+link('https://backend-global.gains.trade/api/trading-history/72h?chainId='+ids[c],'Raw history')];})+'<p class="sub">Subgraph: '+esc(data.graph?.status||'not collected')+'</p>');
+    return panel('Native volume reconciliation','Official aggregate stats are independent of raw-history reconciliation. Unavailable data is not zero.',table(['Chain','72h activity counts','72h USD volume status','Observed fields','Sources'],Object.keys(ids),c=>{const r=rows.find(x=>x.chain===c);return [esc(chain(c)),esc(['count_reconciled','empty_reconciled'].includes(r?.activity?.status)?fmt(r.activity.activity_records,0)+' · Reconciled':r?.activity?.status||'Not collected'),esc(labels[r?.status]||r?.status||'Not collected'),esc(arr(r?.observed_fields).join(', ')||'—')+(r?.diagnostics?`<details><summary>Parser diagnostics · ${esc(r.attempts??'—')} attempt(s)</summary><p>Records: ${esc(r.diagnostics.record_count)} · Invalid: ${esc(r.diagnostics.invalid_records)}</p>${r.diagnostics.window_comparison?`<p>Provider records: ${fmt(r.diagnostics.window_comparison.provider_count,0)} · Count difference: ${fmt(r.diagnostics.window_comparison.count_difference,0)} · Explicit USD fields: ${fmt(r.diagnostics.window_comparison.explicit_notional_rows,0)} / ${fmt(r.diagnostics.window_comparison.returned_rows,0)} · Stable stats: ${yes(r.diagnostics.window_comparison.stable_stats)}</p>${r.diagnostics.window_comparison.explicit_notional_difference!=null?`<p>Diagnostic explicit USD sum: ${esc(r.diagnostics.window_comparison.explicit_notional_sum)} · Difference from provider: ${esc(r.diagnostics.window_comparison.explicit_notional_difference)} (not reconciled volume)</p>`:''}`:''}<p>Actions: ${esc(JSON.stringify(r.diagnostics.action_counts||{}))}</p><p>Missing fields: ${esc(JSON.stringify(r.diagnostics.missing_fields||{}))}</p><p>Field types: ${esc(JSON.stringify(r.diagnostics.field_types||{}))}</p>${r.diagnostics.candidate_identity_rows!=null?`<p>Candidate transaction/address/trade identities: ${fmt(r.diagnostics.candidate_identity_rows,0)} rows · ${fmt(r.diagnostics.repeated_candidate_identity_rows,0)} repetitions (not confirmed duplicates).</p>`:''}${r.diagnostics.numeric_field_signs?table(['Numeric field','Positive','Negative','Zero','Missing','Invalid'],Object.entries(r.diagnostics.numeric_field_signs),([k,v])=>[esc(k),...['positive','negative','zero','missing','invalid'].map(n=>fmt(v[n]??0,0))]):''}${arr(r.diagnostics.pair_row_counts).length?'<details><summary>Raw record counts by pair index (not volume)</summary>'+table(['Pair index','Returned rows'],r.diagnostics.pair_row_counts,x=>[fmt(x.pair_index,0),fmt(x.rows,0)])+'<p class="sub">Unknown pair rows: '+esc(r.diagnostics.unknown_pair_rows??'—')+' · Omitted pair groups: '+esc(r.diagnostics.pair_row_groups_omitted??'—')+'</p></details>':''}</details>`:''),['24h','48h','72h'].map(w=>link('https://backend-global.gains.trade/api/trading-history/'+w+'/stats?chainId='+ids[c],w+' stats')).join(' · ')+' · '+link('https://backend-global.gains.trade/api/trading-history/72h?chainId='+ids[c],'Raw history')];})+'<p class="sub">Subgraph: '+esc(data.graph?.status||'not collected')+'</p>');
 }
 let sourceView='collection';
 function sectionTabs(name,value,options){return `<div class="market-tabs dashboard-tabs" role="group" aria-label="Page section">${options.map(([k,label])=>`<button type="button" data-${name}="${esc(k)}" aria-pressed="${value===k}" id="section-${esc(name)}-${esc(k)}">${esc(label)}</button>`).join('')}</div>`;}
@@ -3107,7 +3139,7 @@ function pageHealthRows(route,now=Date.now()){
         if(route==='overview'||['overview','performance'].includes(vaultView)){const n=vs.filter(v=>vaultYieldMark(v)).length;add('Vault historical APY',vs.length>0&&n===vs.length,n+' / '+vs.length+' vaults with comparable pinned share returns for '+yieldPeriod+'.');}
         add('Vault accounting',vs.length>0&&vs.every(r=>r.accounting?.status==='formula_matched'&&r.evolvingRatio!==null&&sourceAgeState(r.group?.utc,now)==='Fresh'),vs.filter(r=>r.accounting?.status==='formula_matched'&&r.evolvingRatio!==null).length+' / '+vs.length+' validated evolving readings.');
     }
-    if(route==='trading'){const cs=filtered(data.chains),pnl=arr(ag.gns_distribution?.trader_staking).filter(r=>cs.some(c=>c.chain===r.chain));add('Open PnL marks',pnl.length===cs.length&&pnl.length>0&&pnl.every(r=>r.open_pnl_estimate?.status==='complete_returned_rows'),pnl.reduce((n,r)=>n+(num(r.open_pnl_estimate?.included_rows)??0),0)+' / '+pnl.reduce((n,r)=>n+(num(r.open_pnl_estimate?.observed_rows)??num(r.open_position_count)??0),0)+' priced returned positions; not net PnL.');add('Trading volume',currentNativeVolume().covered_chains===4,'Rolling native API coverage.');add('Protocol GNS trade archive',false,dailyGovernance?'Retained receipt evidence; complete history not established.':'Archive unavailable.');}
+    if(route==='trading'){const cs=filtered(data.chains),pnl=arr(ag.gns_distribution?.trader_staking).filter(r=>cs.some(c=>c.chain===r.chain));add('Open PnL marks',pnl.length===cs.length&&pnl.length>0&&pnl.every(r=>r.open_pnl_estimate?.status==='complete_returned_rows'),pnl.reduce((n,r)=>n+(num(r.open_pnl_estimate?.included_rows)??0),0)+' / '+pnl.reduce((n,r)=>n+(num(r.open_pnl_estimate?.observed_rows)??num(r.open_position_count)??0),0)+' priced returned positions; not net PnL.');add('Trading volume',currentNativeVolume().covered_chains===4,'Rolling native API coverage.');const granular=arr(ag.granular_volume?.chains).filter(r=>cs.some(c=>c.chain===r.chain)),counts=granular.filter(r=>['count_reconciled','empty_reconciled'].includes(r.activity?.status)),volumes=granular.filter(r=>['reconciled','empty_reconciled'].includes(r.status));add('72h protocol activity counts',cs.length>0&&counts.length===cs.length,counts.length+' / '+cs.length+' networks with reconciled action counts; not USD volume.');add('72h pair-level USD volume',cs.length>0&&volumes.length===cs.length,volumes.length+' / '+cs.length+' networks with reconciled USD volume or verified empty history.');}
     if(route==='supply'){
         const supply=ag.supply;add('Supply inventory',!!supply&&num(supply.sum_effective_chain_supply)!==null,'Four-chain effective supply inventory; not proven global circulation.');
     }
@@ -3137,11 +3169,11 @@ function pageHealthRows(route,now=Date.now()){
     if(route==='overview'&&!ext.some(r=>r.group==='collection'))add('Collection provenance',data.collection_version_status==='recorded','Raw collector version not independently recorded in legacy snapshots.');
     return rows;
 }
-function pageHealthStatus(rows){return rows.length>0&&rows.every(r=>r.coverage==='available'&&r.freshness==='Fresh');}
+function pageHealthStatus(rows){return rows.length>0&&rows.every(r=>!healthNeedsAttention(r));}
 function renderPage(route){
-    const rows=pageHealthRows(route),ok=pageHealthStatus(rows),issues=rows.filter(r=>r.coverage!=='available'||r.freshness!=='Fresh').length;
+    const rows=pageHealthRows(route),ok=pageHealthStatus(rows),issues=rows.filter(r=>healthNeedsAttention(r)).length;
     const top=`<button type="button" class="page-health-indicator ${ok?'positive':'negative'}" aria-label="Data health: ${ok?'checks passed':issues+' checks need attention'}" title="${ok?'Data health checks passed':issues+' data health checks need attention'}" aria-controls="page-data-health" aria-expanded="false" data-page-health>${ok?'✓':'×'}</button>`;
-    const bottom=`<details id="page-data-health" class="panel page-data-health" data-health-route="${esc(route)}"><summary><span>Data health</span><small>${issues?issues+' checks need attention':'Reported checks passed'}</small></summary><div class="page-health-body"><p class="sub">Coverage and freshness, not vault solvency or proof of complete history.</p>`+table(['Dataset','Observation (UTC)','Freshness','Coverage','Details'],rows,r=>[esc(r.dataset+(r.chain?' · '+chain(r.chain):'')),esc(dt(r.observed_at)),esc(r.freshness),esc(r.coverage||'unknown'),esc(r.detail||'—')])+(route==='sources'?publicationQualityPanel()+sourceHealthPanel()+dataFreshnessPanel()+collectionIntegrityPanel()+marketHealthPanel(['financial','benchmark','matrix','news']):'')+'</div></details>';
+    const bottom=`<details id="page-data-health" class="panel page-data-health" data-health-route="${esc(route)}"><summary><span>Data health</span><small>${issues?issues+' checks need attention':'Reported checks passed'}</small></summary><div class="page-health-body"><p class="sub">Coverage and freshness, not vault solvency or proof of complete history.</p>`+'<p class="sub">'+esc(healthSummary(rows))+'</p>'+healthRowsTable(rows)+(route==='sources'?publicationQualityPanel()+sourceHealthPanel()+dataFreshnessPanel()+collectionIntegrityPanel()+marketHealthPanel(['financial','benchmark','matrix','news']):'')+'</div></details>';
     const page=renderers[route]().replace('</h1>',top+'</h1>');
     return page+(route==='overview'&&overviewMetricsOnly?'<p class="sub deferred-metrics-note">Overview data loaded. Detailed history is downloaded when another page, wallet details or the full JSON is requested.</p>':'')+bottom;
 }

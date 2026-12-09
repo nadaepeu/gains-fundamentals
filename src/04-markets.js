@@ -415,7 +415,7 @@ function marketHealthState(r, now=Date.now()){
 }
 function marketHealthPanel(groups){
     const rows=arr(a().market_source_health).filter(r=>r&&groups.includes(r.group));
-    return `<details class="holdings-detail"><summary>Data health (${rows.length} checks)</summary>`+ (rows.length?table(['Dataset','Observation (UTC)','Freshness','Coverage','Details'],rows,r=>[esc(r.dataset),esc(dt(r.observed_at)),esc(marketHealthState(r)),esc(r.coverage),esc(r.detail+(r.window_end?' · Window ends '+r.window_end:''))]):callout('Source diagnostics not published yet.'))+'</details>';
+    return `<details class="holdings-detail"><summary>Data health (${rows.length} checks)</summary>`+ (rows.length?healthRowsTable(rows.map(r=>({...r,freshness:marketHealthState(r)}))):callout('Source diagnostics not published yet.'))+'</details>';
 }
 function pairTransitionLabel(r){
     if(r.new_status==='available'&&r.previous_status==='inactive')return 'Documented reactivation';
