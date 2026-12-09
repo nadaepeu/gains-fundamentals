@@ -44,3 +44,15 @@ assert.equal(run('discoveredWithdrawalShare(row,recentWithdrawalSummary(row))'),
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/Discovered share of LP claims/);
 ctx.row.lp_claims='3';assert.equal(run('discoveredWithdrawalShare(row,recentWithdrawalSummary(row))'),null);
 ctx.row.lp_claims='0';assert.equal(run('discoveredWithdrawalShare(row,recentWithdrawalSummary(row))'),null);
+ctx.row.live.recentWithdrawals.from_block=10;
+ctx.row.live.recentWithdrawals.backfill_from_block=0;
+ctx.row.live.recentWithdrawals.backfill_to_block=9;
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Older event scan: blocks 0–9/);
+ctx.row.live.recentWithdrawals.backfill_to_block=10;
+assert.doesNotMatch(run('vaultWithdrawalTimingPanel([row])'),/Older event scan/);
+assert.equal(run('discoveredWithdrawalByPhase(recentWithdrawalSummary(row),7).current'),3);
+assert.equal(run('discoveredWithdrawalByPhase(recentWithdrawalSummary(row),7).future'),1);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch requests/);
+ctx.row.live.recentWithdrawals.rows[1].collateral=null;
+assert.equal(run('discoveredWithdrawalByPhase(recentWithdrawalSummary(row),7).future'),null);
+assert.equal(run('discoveredWithdrawalByPhase(null,7).current'),null);

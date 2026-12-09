@@ -297,7 +297,7 @@ function recentWithdrawalSummary(row){
         seen.add(epoch);rows.push({epoch,shares,collateral:collateral!==null&&collateral>=0?collateral:null});
     }
     const collateral=rows.length&&rows.every(r=>r.collateral!==null)?rows.reduce((n,r)=>n+r.collateral,0):null;
-    return {rows,collateral:Number.isFinite(collateral)?collateral:null,checked:num(q.checked_keys),failed:num(q.failed_keys),from:q.from_block,to:q.to_block,truncated:q.truncated===true,retained:num(q.retained_candidate_count),scanOk:q.recent_scan_ok};
+    return {rows,collateral:Number.isFinite(collateral)?collateral:null,checked:num(q.checked_keys),failed:num(q.failed_keys),from:q.from_block,to:q.to_block,truncated:q.truncated===true,retained:num(q.retained_candidate_count),scanOk:q.recent_scan_ok,backfillFrom:Number.isSafeInteger(q.backfill_from_block)?q.backfill_from_block:null,backfillTo:Number.isSafeInteger(q.backfill_to_block)?q.backfill_to_block:null};
 }
 // Extrapolate the observed nominal cadence, never promise an actual unlock.
 function withdrawalEpochEstimate(row,epoch){
@@ -313,17 +313,24 @@ function recentWithdrawalEpochBars(row,q){
     const scale=Math.max(0,...q.rows.map(r=>r.shares));
     const current=vaultWithdrawalTiming(row).epoch;
     const details=`<p class="sub">Recent blocks ${esc(fmt(q.from,0))}–${esc(fmt(q.to,0))} · ${esc(fmt(q.checked,0))} keys checked · ${esc(fmt(q.failed,0))} failed${q.truncated?' · Candidate limit reached':''}${q.retained!==null?' · '+esc(fmt(q.retained,0))+' retained candidate keys':''}${q.scanOk===false?' · Recent event scan failed':''}. Earlier undiscovered requests may be missing.</p>`;
-    return details+(q.rows.length?'<h4>Discovered requests by unlock epoch</h4>'+q.rows.slice().sort((a,b)=>a.epoch-b.epoch).map(r=>`<div class="withdrawal-epoch-row"><div><strong>Epoch ${esc(fmt(r.epoch,0))}</strong> · ${r.epoch===current?'Current unlock epoch; redemption not verified':'Future unlock epoch'}</div>${withdrawalEpochEstimate(row,r.epoch)!==null?'<p class="sub">Estimated unlock (UTC): '+esc(dt(new Date(withdrawalEpochEstimate(row,r.epoch)*1000).toISOString()))+' · Nominal cadence only</p>':''}<div>${esc(fmt(r.shares,6))} shares · ${esc(r.collateral===null?'Underlying unavailable':fmt(r.collateral,6)+' '+(row.asset_symbol||''))}</div><div class="withdrawal-epoch-track"><div style="width:${scale>0?100*r.shares/scale:0}%"></div></div></div>`).join(''):'<p class="sub">No positive outstanding requests found among checked keys. Full queue unknown.</p>');
+    const backfill=q.backfillFrom!==null&&q.backfillTo!==null&&q.backfillFrom>=0&&q.backfillTo>=q.backfillFrom&&q.backfillTo<q.from?`<p class="sub">Older event scan: blocks ${esc(fmt(q.backfillFrom,0))}–${esc(fmt(q.backfillTo,0))} · Historical completeness not established.</p>`:'';
+    return details+backfill+(q.rows.length?'<h4>Discovered requests by unlock epoch</h4>'+q.rows.slice().sort((a,b)=>a.epoch-b.epoch).map(r=>`<div class="withdrawal-epoch-row"><div><strong>Epoch ${esc(fmt(r.epoch,0))}</strong> · ${r.epoch===current?'Current unlock epoch; redemption not verified':'Future unlock epoch'}</div>${withdrawalEpochEstimate(row,r.epoch)!==null?'<p class="sub">Estimated unlock (UTC): '+esc(dt(new Date(withdrawalEpochEstimate(row,r.epoch)*1000).toISOString()))+' · Nominal cadence only</p>':''}<div>${esc(fmt(r.shares,6))} shares · ${esc(r.collateral===null?'Underlying unavailable':fmt(r.collateral,6)+' '+(row.asset_symbol||''))}</div><div class="withdrawal-epoch-track"><div style="width:${scale>0?100*r.shares/scale:0}%"></div></div></div>`).join(''):'<p class="sub">No positive outstanding requests found among checked keys. Full queue unknown.</p>');
 }
 function discoveredWithdrawalShare(row,q){
     const claims=num(row.lp_claims);
     if(q?.collateral==null||claims===null||claims<=0||q.collateral<0||q.collateral>claims)return null;
     return 100*q.collateral/claims;
 }
+// Subtotals describe only the checked positive requests, not redeemable balances.
+function discoveredWithdrawalByPhase(q,current){
+    if(!q||!Number.isSafeInteger(current))return {current:null,future:null};
+    const subtotal=rows=>rows.length&&rows.every(r=>r.collateral!==null)?rows.reduce((n,r)=>n+r.collateral,0):null;
+    return {current:subtotal(q.rows.filter(r=>r.epoch===current)),future:subtotal(q.rows.filter(r=>r.epoch>current))};
+}
 function vaultWithdrawalTimingPanel(rows){
     return panel('LP withdrawal timing','Estimated schedules are not guaranteed redemption dates. Full LP withdrawal queue and expiry are not indexed. Discovered requests are partial evidence. Feed requests are oracle activity, not capital withdrawals.',rows.map(r=>{
-        const t=vaultWithdrawalTiming(r),q=recentWithdrawalSummary(r),share=discoveredWithdrawalShare(r,q);
-        return '<h3>'+esc(chain(r.chain)+' · '+r.vault)+'</h3>'+kpis(kpi('Current epoch',fmt(t.epoch,0),t.phase),kpi('Configured delay',fmt(t.delay,0),'Epochs'),kpi('Hypothetical unlock epoch',fmt(t.target,0),'If a new request succeeds at observed delay'),kpi('Pending LP capital','—','Full queue not indexed'),kpi('Discovered collateral',q?.collateral==null?'—':fmt(q.collateral,4)+' '+(r.asset_symbol||''),q?.collateral!=null&&r.price>0?usd(q.collateral*r.price)+' · Partial observation':'Partial observation · Not a queue total'),kpi('Discovered share of LP claims',share===null?'—':pct(share),'Checked requests only · Not full queue'))+(share===null?'':`<div class="withdrawal-epoch-track" aria-label="Discovered requested collateral as share of LP claims"><div style="width:${share}%"></div></div>`)+`<p class="sub">Nominal request phase end: ${esc(t.cutoff)} · Estimated next epoch: ${esc(t.next)} · ${esc(t.countdown)} · Observation: ${esc(dt(r.group?.utc))}</p>`+recentWithdrawalEpochBars(r,q);
+        const t=vaultWithdrawalTiming(r),q=recentWithdrawalSummary(r),share=discoveredWithdrawalShare(r,q),phase=discoveredWithdrawalByPhase(q,t.epoch),native=x=>x===null?'—':fmt(x,4)+' '+(r.asset_symbol||'');
+        return '<h3>'+esc(chain(r.chain)+' · '+r.vault)+'</h3>'+kpis(kpi('Current epoch',fmt(t.epoch,0),t.phase),kpi('Configured delay',fmt(t.delay,0),'Epochs'),kpi('Hypothetical unlock epoch',fmt(t.target,0),'If a new request succeeds at observed delay'),kpi('Pending LP capital','—','Full queue not indexed'),kpi('Discovered collateral',q?.collateral==null?'—':fmt(q.collateral,4)+' '+(r.asset_symbol||''),q?.collateral!=null&&r.price>0?usd(q.collateral*r.price)+' · Partial observation':'Partial observation · Not a queue total'),kpi('Discovered share of LP claims',share===null?'—':pct(share),'Checked requests only · Not full queue'),kpi('Current unlock epoch requests',native(phase.current),'Redemption not verified'),kpi('Future unlock epoch requests',native(phase.future),'Partial observation'))+(share===null?'':`<div class="withdrawal-epoch-track" aria-label="Discovered requested collateral as share of LP claims"><div style="width:${share}%"></div></div>`)+`<p class="sub">Nominal request phase end: ${esc(t.cutoff)} · Estimated next epoch: ${esc(t.next)} · ${esc(t.countdown)} · Observation: ${esc(dt(r.group?.utc))}</p>`+recentWithdrawalEpochBars(r,q);
     }).join('')||'<p class="empty">No vault observations available.</p>');
 }
 function vaultEpochPanel(rows){
