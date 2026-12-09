@@ -193,7 +193,7 @@ async function refreshLiveVaults(){
 function publishedVaultObservation(v){
     const chainRow=arr(data.chains).find(c=>c.chain===v.chain), block=v.block??chainRow?.block, utc=v.block_utc??chainRow?.utc, hash=v.block_hash??chainRow?.block_hash;
     if(!Number.isSafeInteger(block)||block<0||!hash||!Number.isFinite(Date.parse(utc))||Date.parse(utc)>Date.parse(data.completed_at||data.observed_at)+300000)return null;
-    return {group:{block,utc,source:'Hourly snapshot'},row:{vault:v.vault,contract:v.contract,cash:v.cash,claims:v.lp_claims,shareSupply:v.share_supply,oc:v.collateralization_pct,deplete:v.assets_to_deplete_units,share:v.assets_per_share,mint:v.mint_limit_pct,burn:v.losses_burn_pct,withdraw:v.withdraw_epochs,epoch:v.epoch_timing,accounting:v.accounting,oc_basis:v.oc_basis}};
+    return {group:{block,utc,source:'Hourly snapshot'},row:{vault:v.vault,contract:v.contract,cash:v.cash,claims:v.lp_claims,shareSupply:v.share_supply,oc:v.collateralization_pct,deplete:v.assets_to_deplete_units,share:v.assets_per_share,mint:v.mint_limit_pct,burn:v.losses_burn_pct,withdraw:v.withdraw_epochs,epoch:v.epoch_timing,recentWithdrawals:v.recent_withdrawal_requests,accounting:v.accounting,oc_basis:v.oc_basis}};
 }
 function liveVaultRows(vaults=filtered(data.vaults),mode='current'){
     return vaults.map(v=>{
@@ -287,10 +287,29 @@ function vaultWithdrawalTiming(row){
     const target=n!==null&&delay!==null&&Number.isSafeInteger(n+delay)?n+delay:null;
     return {epoch:n,delay,target,phase:observed===null?'Unknown':observed===0?'No feed requests observed':'Feed requests observed',cutoff:stamp(cutoff),next:stamp(e.nominal_next_timestamp),countdown:epochRolloverStatus(e.nominal_next_timestamp,Date.parse(row.group?.utc))};
 }
+function recentWithdrawalSummary(row){
+    const q=row.live?.recentWithdrawals;
+    if(q?.status!=='partial_recent_candidates'||!Array.isArray(q.rows)||q.current_epoch!==vaultWithdrawalTiming(row).epoch||q.to_block!==row.group?.block)return null;
+    const seen=new Set(), rows=[];
+    for(const r of q.rows){
+        const epoch=num(r.unlock_epoch),shares=num(r.shares),collateral=num(r.collateral);
+        if(!Number.isSafeInteger(epoch)||epoch<q.current_epoch||seen.has(epoch)||shares===null||shares<=0)return null;
+        seen.add(epoch);rows.push({epoch,shares,collateral:collateral!==null&&collateral>=0?collateral:null});
+    }
+    const collateral=rows.length&&rows.every(r=>r.collateral!==null)?rows.reduce((n,r)=>n+r.collateral,0):null;
+    return {rows,collateral:Number.isFinite(collateral)?collateral:null,checked:num(q.checked_keys),failed:num(q.failed_keys),from:q.from_block,to:q.to_block,truncated:q.truncated===true};
+}
+function recentWithdrawalEpochBars(row,q){
+    if(!q)return '';
+    const scale=Math.max(0,...q.rows.map(r=>r.shares));
+    const current=vaultWithdrawalTiming(row).epoch;
+    const details=`<p class="sub">Recent blocks ${esc(fmt(q.from,0))}–${esc(fmt(q.to,0))} · ${esc(fmt(q.checked,0))} keys checked · ${esc(fmt(q.failed,0))} failed${q.truncated?' · Candidate limit reached':''}. Earlier requests may be missing.</p>`;
+    return details+(q.rows.length?'<h4>Discovered requests by unlock epoch</h4>'+q.rows.slice().sort((a,b)=>a.epoch-b.epoch).map(r=>`<div class="withdrawal-epoch-row"><div><strong>Epoch ${esc(fmt(r.epoch,0))}</strong> · ${r.epoch===current?'Current unlock epoch; redemption not verified':'Future unlock epoch'}</div><div>${esc(fmt(r.shares,6))} shares · ${esc(r.collateral===null?'Underlying unavailable':fmt(r.collateral,6)+' '+(row.asset_symbol||''))}</div><div class="withdrawal-epoch-track"><div style="width:${scale>0?100*r.shares/scale:0}%"></div></div></div>`).join(''):'<p class="sub">No positive outstanding requests found among checked recent keys. Full queue unknown.</p>');
+}
 function vaultWithdrawalTimingPanel(rows){
-    return panel('LP withdrawal timing','Estimated schedules are not guaranteed redemption dates. Ordinary LP requests, amounts and expiry are not indexed. Feed requests are oracle activity, not capital withdrawals.',rows.map(r=>{
-        const t=vaultWithdrawalTiming(r);
-        return '<h3>'+esc(chain(r.chain)+' · '+r.vault)+'</h3>'+kpis(kpi('Current epoch',fmt(t.epoch,0),t.phase),kpi('Configured delay',fmt(t.delay,0),'Epochs'),kpi('Hypothetical unlock epoch',fmt(t.target,0),'If a new request succeeds at observed delay'),kpi('Pending LP capital','—','Not indexed'))+`<p class="sub">Nominal request phase end: ${esc(t.cutoff)} · Estimated next epoch: ${esc(t.next)} · ${esc(t.countdown)} · Observation: ${esc(dt(r.group?.utc))}</p>`;
+    return panel('LP withdrawal timing','Estimated schedules are not guaranteed redemption dates. Full LP withdrawal queue and expiry are not indexed. Recent discovered requests are partial evidence. Feed requests are oracle activity, not capital withdrawals.',rows.map(r=>{
+        const t=vaultWithdrawalTiming(r),q=recentWithdrawalSummary(r);
+        return '<h3>'+esc(chain(r.chain)+' · '+r.vault)+'</h3>'+kpis(kpi('Current epoch',fmt(t.epoch,0),t.phase),kpi('Configured delay',fmt(t.delay,0),'Epochs'),kpi('Hypothetical unlock epoch',fmt(t.target,0),'If a new request succeeds at observed delay'),kpi('Pending LP capital','—','Full queue not indexed'),kpi('Recent discovered collateral',q?.collateral==null?'—':fmt(q.collateral,4)+' '+(r.asset_symbol||''),q?.collateral!=null&&r.price>0?usd(q.collateral*r.price)+' · Partial observation':'Partial observation · Not a queue total'))+`<p class="sub">Nominal request phase end: ${esc(t.cutoff)} · Estimated next epoch: ${esc(t.next)} · ${esc(t.countdown)} · Observation: ${esc(dt(r.group?.utc))}</p>`+recentWithdrawalEpochBars(r,q);
     }).join('')||'<p class="empty">No vault observations available.</p>');
 }
 function vaultEpochPanel(rows){

@@ -6,7 +6,7 @@ ctx.row={chain:'arbitrum',vault:'gGNS',live:{withdraw:'2',epoch:{epoch:7,start_t
 const run=s=>vm.runInContext(s,ctx);
 assert.equal(run('vaultWithdrawalTiming(row).target'),9);
 assert.equal(run('vaultWithdrawalTiming(row).phase'),'No feed requests observed');
-assert.match(run('vaultWithdrawalTimingPanel([row])'),/Pending LP capital[\s\S]*?Not indexed/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Pending LP capital[\s\S]*?Full queue not indexed/);
 ctx.row.live.withdraw=null;assert.equal(run('vaultWithdrawalTiming(row).target'),null);
 ctx.row.live.epoch.epoch=true;assert.equal(run('vaultWithdrawalTiming(row).epoch'),null);
 ctx.row.live.epoch.observed_requests=null;assert.equal(run('vaultWithdrawalTiming(row).phase'),'Unknown');
@@ -15,3 +15,14 @@ console.log('Withdrawal timing, conditional unlock and unavailable queue tests p
 assert.ok(src.includes('vaultWithdrawalTimingPanel(liveVaultRows([ggnsVault]))'));
 ctx.row.live.epoch={epoch:0,observed_requests:0};ctx.row.live.withdraw='0';assert.equal(run('vaultWithdrawalTiming(row).target'),0);
 ctx.row.live.withdraw='-1';assert.equal(run('vaultWithdrawalTiming(row).target'),null);
+ctx.row.group.block=20;ctx.row.live.epoch={epoch:7};ctx.row.live.recentWithdrawals={status:'partial_recent_candidates',current_epoch:7,to_block:20,from_block:0,rows:[{unlock_epoch:'9',shares:'4',collateral:'3'}],checked_keys:1,failed_keys:0};
+assert.equal(run('recentWithdrawalSummary(row).collateral'),3);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Recent discovered collateral/);
+ctx.row.live.recentWithdrawals.rows=[];assert.equal(run('recentWithdrawalSummary(row).collateral'),null);
+ctx.row.live.recentWithdrawals.rows=[{unlock_epoch:'9',shares:'4',collateral:null}];assert.equal(run('recentWithdrawalSummary(row).collateral'),null);
+
+ctx.row.live.recentWithdrawals.rows=[{unlock_epoch:'7',shares:'4',collateral:'3'},{unlock_epoch:'9',shares:'2',collateral:'1'}];
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch; redemption not verified/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Future unlock epoch/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/width:50%/);
+ctx.row.live.recentWithdrawals.to_block=19;assert.equal(run('recentWithdrawalSummary(row)'),null);
