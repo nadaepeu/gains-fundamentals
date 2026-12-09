@@ -37,3 +37,10 @@ assert.equal(run('operatingGnsEvidence({...operatingFixture,chains:[{...operatin
 assert.equal(run('operatingGnsEvidence({...operatingFixture,chains:[{...operatingFixture.chains[0],block:43}]}).units'),null);
 assert.equal(run('treasuryGnsLiquidity(operatingFixture).total'),150);
 assert.match(run('data=operatingFixture;treasuryGnsLiquidityPanel()'),/Operating wallet GNS/);
+
+assert.equal(run('walletLpGnsTotal(treasuryGnsLiquidity(operatingFixture),operatingGnsEvidence(operatingFixture))'),162);
+assert.equal(run('walletLpGnsTotal(treasuryGnsLiquidity(fixture),operatingGnsEvidence(fixture))'),null);
+assert.equal(run('walletLpGnsTotal(treasuryGnsLiquidity(operatingFixture),{units:12,reads:1,expected:2})'),null);
+assert.equal(run('walletLpGnsTotal(treasuryGnsLiquidity(operatingFixture),{units:0,reads:1,expected:1})'),150);
+assert.match(run('data=operatingFixture;treasuryGnsLiquidityPanel()'),/Identified wallet &amp; LP GNS total|Identified wallet & LP GNS total/);
+assert.doesNotMatch(run('treasuryGnsLiquidityPanel()'),/excluded from treasury total|Excludes operating wallet/);

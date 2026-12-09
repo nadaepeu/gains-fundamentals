@@ -214,3 +214,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v3.75: Place Revenue & fees above Trader P&L; select matching rolling P&L duration in Overview.
 - [ ] Align realized settlement P&L to completed UTC reporting windows; add verified year and lifetime coverage. Never substitute rolling counters for completed-day net trader profit.
+
+- [x] v3.76: Remove duplicate excluding-operating-wallet current asset summaries; include distinct operating wallet in the displayed wallet-and-LP GNS allocation. Keep historical scopes explicit.
