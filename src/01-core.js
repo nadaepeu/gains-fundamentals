@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.38';
+const DASHBOARD_VERSION='3.39';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -45,7 +45,10 @@ function buildAliasRows(){const published=data?.aggregates?.address_aliases?.row
 let aliasIndexSnapshot,aliasIndexRows=[],aliasIndex=new Map();
 function aliasRows(){if(aliasIndexSnapshot!==data){aliasIndexSnapshot=data;aliasIndexRows=buildAliasRows();aliasIndex=new Map();for(const r of aliasIndexRows){const key=r.chain+'/'+addressKey(r.address);if(!aliasIndex.has(key))aliasIndex.set(key,r);}}return aliasIndexRows;}
 function aliasFor(c,v){const addr=addressKey(v);if(!addr)return null;aliasRows();return aliasIndex.get(c+'/'+addr)||null;}
-function aliasButton(r,label){return `<button type="button" class="contract-details wallet-alias" data-wallet-chain="${esc(r.chain)}" data-wallet-address="${esc(r.address)}">${esc(label||r.alias)}</button>`;}
+// Render canonical vault identity without changing stored aliases or role history.
+function vaultDisplayName(v){return chain(v.chain)+' / '+String(v.vault||'Unknown').replace(/\s+vault$/i,'');}
+function aliasDisplayName(r){const v=arr(data?.vaults).find(v=>v.chain===r.chain&&addressKey(v.contract)&&addressKey(v.contract)===addressKey(r.address));return v?vaultDisplayName(v):r.alias;}
+function aliasButton(r,label){return `<button type="button" class="contract-details wallet-alias" data-wallet-chain="${esc(r.chain)}" data-wallet-address="${esc(r.address)}">${esc(label||aliasDisplayName(r))}</button>`;}
 function aliasDetails(r){const roles=arr(r.roles).length?r.roles:[r];return `<div class="detail-entry"><span>${esc(chain(r.chain))} · Address</span>${(explorers[r.chain]?link(explorers[r.chain]+'/address/'+r.address,r.address):esc(r.address))}</div>`+roles.map(x=>`<div class="detail-entry"><span>${esc(x.alias)} · ${esc(x.category)}</span><span>${esc(x.attribution)} · ${/^https:\/\//i.test(x.source||'')?link(x.source,'Source'):esc(x.source)}</span></div>`).join('')+aliasRoleHistory(r)+aliasRecipientSummary(r)+aliasRecipientDaily(r)+aliasEventDetails(r);}
 const addressLink=(c,v,label)=>{const addr=addressKey(v),r=aliasFor(c,v);return explorers[c]&&addr?(r?aliasButton(r,label&&label!=='Controller'&&label!=='Receiver'&&label!=='Share owner'?label:undefined):link(explorers[c]+'/address/'+addr,label||addr.slice(0,8)+'…'+addr.slice(-4))):esc(v);};
 function applyWalletAliases(root){for(const el of root.querySelectorAll('a[href]')){try{const u=new URL(el.href),c=Object.keys(explorers).find(k=>new URL(explorers[k]).host===u.host);if(!c||!/^\/(address|token)\/0x[0-9a-f]{40}$/i.test(u.pathname))continue;const r=aliasFor(c,u.pathname);if(r)el.outerHTML=aliasButton(r);}catch{}}}
@@ -99,7 +102,7 @@ const dexAssets=r=>{let assets=arr(r.tokens);return new Set(assets.map(t=>t.toke
 const dexAmounts=r=>arr(r.tokens).map(t=>`<div class="dex-asset-amount"><b>${esc(String(t.symbol||'Token').replace(/^ggns$/i,'gGNS').toUpperCase().replace(/^GGNS$/,'gGNS'))}</b> <span>${vaultAmount(t.principal)}</span><small>Collectible ${vaultAmount(t.collectible)}</small></div>`).join('')||'—';
 const shares=(v,t)=>num(v)!==null&&num(t)>0?pct(Number(v)/Number(t)*100):'—';
 const mul=v=>num(v)===null?'—':fmt(v,2)+'×';
-const vaultLink=r=>link(r.contract,chain(r.chain)+' / '+r.vault);
+const vaultLink=r=>{const alias=aliasFor(r.chain,r.contract),label=vaultDisplayName(r);return alias?aliasButton(alias,label):link(r.contract,label);};
 const benchmarkLabels={'perp-fees':'Opening cost','perp-funding':'24h funding cost','perp-funding-cost-30d':'30d funding cost','perp-daily-volume':'Daily trading volume','perp-volume-share':'Rolling volume (24h average)','perp-volume-oi-ratio':'Volume / open interest','perp-pf-ratio':'Price / fees','perp-funding-stability':'Funding stability','perp-max-leverage-terms':'Leverage terms','perp-execution-quality':'Orderbook execution quality','perp-amm-volume-share':'AMM rolling volume','perp-active-markets':'Tradable markets','perp-liq-rate':'30-day liquidation rate'};
 const primaryPeers=new Set(['Gains','GMX','Hyperliquid','Lighter','Extended','edgeX','Aster','Ostium','Veranta','Avantis','Variational','Jupiter','dYdX v4','Ondo Perps','Paradex','GMTrade','GMX V2','Pacifica','SynFutures','KiloEx','GRVT','Nado','Ondo','StandX']);
 const cex=new Set(['Binance','Bybit','OKX','Bitget','MEXC','Gate','KuCoin','Deribit','Kraken']);

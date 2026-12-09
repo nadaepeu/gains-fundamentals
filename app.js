@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.38';
+const DASHBOARD_VERSION='3.39';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -45,7 +45,10 @@ function buildAliasRows(){const published=data?.aggregates?.address_aliases?.row
 let aliasIndexSnapshot,aliasIndexRows=[],aliasIndex=new Map();
 function aliasRows(){if(aliasIndexSnapshot!==data){aliasIndexSnapshot=data;aliasIndexRows=buildAliasRows();aliasIndex=new Map();for(const r of aliasIndexRows){const key=r.chain+'/'+addressKey(r.address);if(!aliasIndex.has(key))aliasIndex.set(key,r);}}return aliasIndexRows;}
 function aliasFor(c,v){const addr=addressKey(v);if(!addr)return null;aliasRows();return aliasIndex.get(c+'/'+addr)||null;}
-function aliasButton(r,label){return `<button type="button" class="contract-details wallet-alias" data-wallet-chain="${esc(r.chain)}" data-wallet-address="${esc(r.address)}">${esc(label||r.alias)}</button>`;}
+// Render canonical vault identity without changing stored aliases or role history.
+function vaultDisplayName(v){return chain(v.chain)+' / '+String(v.vault||'Unknown').replace(/\s+vault$/i,'');}
+function aliasDisplayName(r){const v=arr(data?.vaults).find(v=>v.chain===r.chain&&addressKey(v.contract)&&addressKey(v.contract)===addressKey(r.address));return v?vaultDisplayName(v):r.alias;}
+function aliasButton(r,label){return `<button type="button" class="contract-details wallet-alias" data-wallet-chain="${esc(r.chain)}" data-wallet-address="${esc(r.address)}">${esc(label||aliasDisplayName(r))}</button>`;}
 function aliasDetails(r){const roles=arr(r.roles).length?r.roles:[r];return `<div class="detail-entry"><span>${esc(chain(r.chain))} · Address</span>${(explorers[r.chain]?link(explorers[r.chain]+'/address/'+r.address,r.address):esc(r.address))}</div>`+roles.map(x=>`<div class="detail-entry"><span>${esc(x.alias)} · ${esc(x.category)}</span><span>${esc(x.attribution)} · ${/^https:\/\//i.test(x.source||'')?link(x.source,'Source'):esc(x.source)}</span></div>`).join('')+aliasRoleHistory(r)+aliasRecipientSummary(r)+aliasRecipientDaily(r)+aliasEventDetails(r);}
 const addressLink=(c,v,label)=>{const addr=addressKey(v),r=aliasFor(c,v);return explorers[c]&&addr?(r?aliasButton(r,label&&label!=='Controller'&&label!=='Receiver'&&label!=='Share owner'?label:undefined):link(explorers[c]+'/address/'+addr,label||addr.slice(0,8)+'…'+addr.slice(-4))):esc(v);};
 function applyWalletAliases(root){for(const el of root.querySelectorAll('a[href]')){try{const u=new URL(el.href),c=Object.keys(explorers).find(k=>new URL(explorers[k]).host===u.host);if(!c||!/^\/(address|token)\/0x[0-9a-f]{40}$/i.test(u.pathname))continue;const r=aliasFor(c,u.pathname);if(r)el.outerHTML=aliasButton(r);}catch{}}}
@@ -99,7 +102,7 @@ const dexAssets=r=>{let assets=arr(r.tokens);return new Set(assets.map(t=>t.toke
 const dexAmounts=r=>arr(r.tokens).map(t=>`<div class="dex-asset-amount"><b>${esc(String(t.symbol||'Token').replace(/^ggns$/i,'gGNS').toUpperCase().replace(/^GGNS$/,'gGNS'))}</b> <span>${vaultAmount(t.principal)}</span><small>Collectible ${vaultAmount(t.collectible)}</small></div>`).join('')||'—';
 const shares=(v,t)=>num(v)!==null&&num(t)>0?pct(Number(v)/Number(t)*100):'—';
 const mul=v=>num(v)===null?'—':fmt(v,2)+'×';
-const vaultLink=r=>link(r.contract,chain(r.chain)+' / '+r.vault);
+const vaultLink=r=>{const alias=aliasFor(r.chain,r.contract),label=vaultDisplayName(r);return alias?aliasButton(alias,label):link(r.contract,label);};
 const benchmarkLabels={'perp-fees':'Opening cost','perp-funding':'24h funding cost','perp-funding-cost-30d':'30d funding cost','perp-daily-volume':'Daily trading volume','perp-volume-share':'Rolling volume (24h average)','perp-volume-oi-ratio':'Volume / open interest','perp-pf-ratio':'Price / fees','perp-funding-stability':'Funding stability','perp-max-leverage-terms':'Leverage terms','perp-execution-quality':'Orderbook execution quality','perp-amm-volume-share':'AMM rolling volume','perp-active-markets':'Tradable markets','perp-liq-rate':'30-day liquidation rate'};
 const primaryPeers=new Set(['Gains','GMX','Hyperliquid','Lighter','Extended','edgeX','Aster','Ostium','Veranta','Avantis','Variational','Jupiter','dYdX v4','Ondo Perps','Paradex','GMTrade','GMX V2','Pacifica','SynFutures','KiloEx','GRVT','Nado','Ondo','StandX']);
 const cex=new Set(['Binance','Bybit','OKX','Bitget','MEXC','Gate','KuCoin','Deribit','Kraken']);
@@ -1830,14 +1833,31 @@ function vaultShareSeries(vault,period='30d',daily=a().vault_coverage_history?.d
     }
     return [...rows.values()].sort((x,y)=>x.day.localeCompare(y.day));
 }
+// Use the original pinned block hour, not the collection or publication hour.
+function vaultHourlyShareSeries(vault,period='24h',hourly=a().vault_coverage_history?.hourly,end=data.completed_at||data.observed_at){
+    const contract=addressKey(vault.contract),asset=addressKey(vault.asset),last=Date.parse(end),step=3600000,hours=period==='7d-hourly'?168:24;
+    if(!contract||!asset||!Number.isFinite(last)||!Number.isInteger(vault.share_decimals)||!Number.isInteger(vault.asset_decimals))return [];
+    const key=vault.chain+'/'+contract+'/'+asset,bucket=Math.floor(last/step)*step,first=bucket-(hours-1)*step,rows=new Map(),conflicts=new Set();
+    for(const entry of arr(hourly)){
+        const stamp=Date.parse(entry.hour),mark=entry.vaults?.[key],pin=Date.parse(mark?.block_utc),value=num(mark?.assets_per_share);
+        if(!Number.isFinite(stamp)||stamp%step!==0||stamp<first||stamp>bucket||!Number.isFinite(pin)||pin>last||Math.floor(pin/step)*step!==stamp||mark?.share_decimals!==vault.share_decimals||mark?.asset_decimals!==vault.asset_decimals||value===null||value<=0||!Number.isSafeInteger(mark.block)||mark.block<0||!/^0x[0-9a-f]{64}$/i.test(mark.block_hash||''))continue;
+        const row={day:new Date(stamp).toISOString(),stamp,pin,block:mark.block,hash:mark.block_hash.toLowerCase(),share:value,return_pct:null};
+        const prev=rows.get(stamp);
+        if(prev&&(prev.block!==row.block||prev.hash!==row.hash||prev.share!==row.share||prev.pin!==row.pin)){conflicts.add(stamp);continue;}
+        rows.set(stamp,row);
+    }
+    const sorted=[...rows.values()].filter(r=>!conflicts.has(r.stamp)).sort((x,y)=>x.stamp-y.stamp);
+    return sorted.map((r,i)=>{const prev=sorted[i-1],elapsed=prev?r.pin-prev.pin:0;return {day:r.day,share:r.share,return_pct:prev&&r.stamp-prev.stamp===step&&r.block>prev.block&&elapsed>=step/2&&elapsed<=step*1.5?(r.share/prev.share-1)*100:null};});
+}
 function vaultShareHistoryPanel(){
     const rows=filtered(data.vaults).filter(v=>addressKey(v.contract)&&addressKey(v.asset)),key=v=>v.chain+'/'+addressKey(v.contract)+'/'+addressKey(v.asset),selected=rows.find(v=>key(v)===vaultShareChoice)||rows[0];
-    const controls=selector('vaultSharePeriod',[['7d','7 days'],['30d','30 days'],['365d','1 year']],vaultSharePeriod)+selector('vaultShareChoice',rows.map(v=>[key(v),chain(v.chain)+' · '+v.vault]),selected?key(selected):'');
-    const series=selected?vaultShareSeries(selected,vaultSharePeriod):[],label=selected?chain(selected.chain)+' / '+selected.vault:'';
+    const hourly=['24h','7d-hourly'].includes(vaultSharePeriod),cadence=hourly?3600000:86400000,interval=hourly?'hourly':'daily',expected=({'24h':24,'7d-hourly':168,'7d':7,'30d':30,'365d':365})[vaultSharePeriod]||30;
+    const controls=selector('vaultSharePeriod',[['24h','24 hours · hourly'],['7d-hourly','7 days · hourly'],['7d','7 days · daily'],['30d','30 days · daily'],['365d','1 year · daily']],vaultSharePeriod)+selector('vaultShareChoice',rows.map(v=>[key(v),chain(v.chain)+' · '+v.vault]),selected?key(selected):'');
+    const series=selected?(hourly?vaultHourlyShareSeries(selected,vaultSharePeriod):vaultShareSeries(selected,vaultSharePeriod)):[],label=selected?vaultDisplayName(selected):'';
     const recovery=a().vault_coverage_history?.share_backfill;
-    const coverage=selected?`<p class="sub">${series.length} / ${({'7d':7,'30d':30,'365d':365})[vaultSharePeriod]||30} daily observations · ${series.filter(r=>r.return_pct!==null).length} comparable daily returns. Missing dates are not estimated.</p>`:'';
+    const coverage=selected?`<p class="sub">${series.length} / ${expected} ${interval} observations · ${series.filter(r=>r.return_pct!==null).length} comparable ${interval} returns. ${hourly?'Includes current observed UTC hour. ':''}Missing observations are not estimated.</p>`:'';
     const archive=recovery?`<p class="sub">Archive recovery: ${fmt(recovery.retained_archive_marks,0)} retained vault-day marks · ${fmt(recovery.recovered_days,0)} days recovered this run · ${fmt(recovery.candidate_days,0)} candidate days · ${arr(recovery.failed_sources).length} failed sources.</p>`:'';
-    return panel('Historical vault share performance','Underlying tokens per share, not USD profitability or fee-only income. Daily returns compare consecutive dates with matching token units and 18–30 hours between pinned observations.',controls+coverage+archive+(series.length?chartGroup(chart(label+' assets per share',series,'share',v=>fmt(v,9)),chart(label+' daily share return',series,'return_pct',v=>fmt(v,6)+'%')):'<p class="empty">No comparable share-price history yet. Requires retained Monitor observations.</p>'));
+    return panel('Historical vault share performance','Underlying tokens per share, not USD profitability or fee-only income. '+(hourly?'Hourly returns compare adjacent pinned hours with matching token units and 30–90 minutes elapsed; not annualized.':'Daily returns compare consecutive dates with matching token units and 18–30 hours between pinned observations.'),controls+coverage+archive+(series.length?chartGroup(chart(label+' assets per share',series,'share',v=>fmt(v,9),null,cadence),chart(label+' '+interval+' share return',series,'return_pct',v=>fmt(v,6)+'%',null,cadence)):'<p class="empty">No comparable share-price history yet. Requires retained Monitor observations.</p>'));
 }
 let vaultView='overview';
 const vaultViews=[['overview','Overview'],['performance','Performance'],['rewards','Rewards & fees'],['controls','Mint, burn & locks'],['history','History']];

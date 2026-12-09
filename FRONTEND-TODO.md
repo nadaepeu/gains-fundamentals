@@ -89,3 +89,9 @@
 - v3.35 shows count and exposure-weighted gross PnL coverage and unpriced markets in Trading Activity, with net trader PnL unavailable in Overview. Protocol-consistent marks, fee/realized adjustments, liquidation calculation and synchronized observation timestamps remain P0 collector work. Reconcile against official protocol valuation before enabling a net PnL headline.
 
 - v3.36 exposes published shared and independent index checkpoints, NFT receipt/search coverage, and completed-hour gaps for comparable vault and GNS custody series in Sources & coverage → Historical coverage. Local SQLite status, missing-hour recovery, deployment-aware targeted backfills and universal hourly exports remain collector work.
+
+## Vault presentation cleanup (high priority)
+
+- Display concise canonical vault names with the network in every cross-network table, dialog, chart, selector, governance queue and receipt view (e.g. Arbitrum / gDAI, Polygon / gDAI). Remove redundant “Vault” suffixes in display labels; retain the stored alias and contract identity. Use chain + contract address, not ticker alone, to distinguish deployments. Audit all remaining standalone labels, history and unknown-address fallbacks.
+- v3.39: shared vault links and alias buttons retain the network and compact name; pending fund removals and queue coverage use the shared renderer. Continue auditing other vault labels and mobile layouts.
+- v3.39: hourly share-price and adjacent-hour share-return charts consume existing pinned vault history. Other universal hourly series remain pending Monitor storage/export work.

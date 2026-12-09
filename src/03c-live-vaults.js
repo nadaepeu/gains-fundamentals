@@ -335,14 +335,31 @@ function vaultShareSeries(vault,period='30d',daily=a().vault_coverage_history?.d
     }
     return [...rows.values()].sort((x,y)=>x.day.localeCompare(y.day));
 }
+// Use the original pinned block hour, not the collection or publication hour.
+function vaultHourlyShareSeries(vault,period='24h',hourly=a().vault_coverage_history?.hourly,end=data.completed_at||data.observed_at){
+    const contract=addressKey(vault.contract),asset=addressKey(vault.asset),last=Date.parse(end),step=3600000,hours=period==='7d-hourly'?168:24;
+    if(!contract||!asset||!Number.isFinite(last)||!Number.isInteger(vault.share_decimals)||!Number.isInteger(vault.asset_decimals))return [];
+    const key=vault.chain+'/'+contract+'/'+asset,bucket=Math.floor(last/step)*step,first=bucket-(hours-1)*step,rows=new Map(),conflicts=new Set();
+    for(const entry of arr(hourly)){
+        const stamp=Date.parse(entry.hour),mark=entry.vaults?.[key],pin=Date.parse(mark?.block_utc),value=num(mark?.assets_per_share);
+        if(!Number.isFinite(stamp)||stamp%step!==0||stamp<first||stamp>bucket||!Number.isFinite(pin)||pin>last||Math.floor(pin/step)*step!==stamp||mark?.share_decimals!==vault.share_decimals||mark?.asset_decimals!==vault.asset_decimals||value===null||value<=0||!Number.isSafeInteger(mark.block)||mark.block<0||!/^0x[0-9a-f]{64}$/i.test(mark.block_hash||''))continue;
+        const row={day:new Date(stamp).toISOString(),stamp,pin,block:mark.block,hash:mark.block_hash.toLowerCase(),share:value,return_pct:null};
+        const prev=rows.get(stamp);
+        if(prev&&(prev.block!==row.block||prev.hash!==row.hash||prev.share!==row.share||prev.pin!==row.pin)){conflicts.add(stamp);continue;}
+        rows.set(stamp,row);
+    }
+    const sorted=[...rows.values()].filter(r=>!conflicts.has(r.stamp)).sort((x,y)=>x.stamp-y.stamp);
+    return sorted.map((r,i)=>{const prev=sorted[i-1],elapsed=prev?r.pin-prev.pin:0;return {day:r.day,share:r.share,return_pct:prev&&r.stamp-prev.stamp===step&&r.block>prev.block&&elapsed>=step/2&&elapsed<=step*1.5?(r.share/prev.share-1)*100:null};});
+}
 function vaultShareHistoryPanel(){
     const rows=filtered(data.vaults).filter(v=>addressKey(v.contract)&&addressKey(v.asset)),key=v=>v.chain+'/'+addressKey(v.contract)+'/'+addressKey(v.asset),selected=rows.find(v=>key(v)===vaultShareChoice)||rows[0];
-    const controls=selector('vaultSharePeriod',[['7d','7 days'],['30d','30 days'],['365d','1 year']],vaultSharePeriod)+selector('vaultShareChoice',rows.map(v=>[key(v),chain(v.chain)+' · '+v.vault]),selected?key(selected):'');
-    const series=selected?vaultShareSeries(selected,vaultSharePeriod):[],label=selected?chain(selected.chain)+' / '+selected.vault:'';
+    const hourly=['24h','7d-hourly'].includes(vaultSharePeriod),cadence=hourly?3600000:86400000,interval=hourly?'hourly':'daily',expected=({'24h':24,'7d-hourly':168,'7d':7,'30d':30,'365d':365})[vaultSharePeriod]||30;
+    const controls=selector('vaultSharePeriod',[['24h','24 hours · hourly'],['7d-hourly','7 days · hourly'],['7d','7 days · daily'],['30d','30 days · daily'],['365d','1 year · daily']],vaultSharePeriod)+selector('vaultShareChoice',rows.map(v=>[key(v),chain(v.chain)+' · '+v.vault]),selected?key(selected):'');
+    const series=selected?(hourly?vaultHourlyShareSeries(selected,vaultSharePeriod):vaultShareSeries(selected,vaultSharePeriod)):[],label=selected?vaultDisplayName(selected):'';
     const recovery=a().vault_coverage_history?.share_backfill;
-    const coverage=selected?`<p class="sub">${series.length} / ${({'7d':7,'30d':30,'365d':365})[vaultSharePeriod]||30} daily observations · ${series.filter(r=>r.return_pct!==null).length} comparable daily returns. Missing dates are not estimated.</p>`:'';
+    const coverage=selected?`<p class="sub">${series.length} / ${expected} ${interval} observations · ${series.filter(r=>r.return_pct!==null).length} comparable ${interval} returns. ${hourly?'Includes current observed UTC hour. ':''}Missing observations are not estimated.</p>`:'';
     const archive=recovery?`<p class="sub">Archive recovery: ${fmt(recovery.retained_archive_marks,0)} retained vault-day marks · ${fmt(recovery.recovered_days,0)} days recovered this run · ${fmt(recovery.candidate_days,0)} candidate days · ${arr(recovery.failed_sources).length} failed sources.</p>`:'';
-    return panel('Historical vault share performance','Underlying tokens per share, not USD profitability or fee-only income. Daily returns compare consecutive dates with matching token units and 18–30 hours between pinned observations.',controls+coverage+archive+(series.length?chartGroup(chart(label+' assets per share',series,'share',v=>fmt(v,9)),chart(label+' daily share return',series,'return_pct',v=>fmt(v,6)+'%')):'<p class="empty">No comparable share-price history yet. Requires retained Monitor observations.</p>'));
+    return panel('Historical vault share performance','Underlying tokens per share, not USD profitability or fee-only income. '+(hourly?'Hourly returns compare adjacent pinned hours with matching token units and 30–90 minutes elapsed; not annualized.':'Daily returns compare consecutive dates with matching token units and 18–30 hours between pinned observations.'),controls+coverage+archive+(series.length?chartGroup(chart(label+' assets per share',series,'share',v=>fmt(v,9),null,cadence),chart(label+' '+interval+' share return',series,'return_pct',v=>fmt(v,6)+'%',null,cadence)):'<p class="empty">No comparable share-price history yet. Requires retained Monitor observations.</p>'));
 }
 let vaultView='overview';
 const vaultViews=[['overview','Overview'],['performance','Performance'],['rewards','Rewards & fees'],['controls','Mint, burn & locks'],['history','History']];
