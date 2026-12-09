@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.07';
+const DASHBOARD_VERSION='4.08';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -693,28 +693,41 @@ function pnlCoverageSummary(chains=filtered(data.chains)){
         const returned=count(r.open_position_count)&&r.open_positions_status!=='unavailable'?r.open_position_count:null;
         const priced=returned!==null&&e?.observed_rows===returned&&count(e.included_rows)&&e.included_rows<=returned?e.included_rows:null;
         const fs=inventory?.schema===1?arr(inventory.chains).filter(f=>f.chain===c.chain):[],f=fs.length===1?fs[0]:null;
-        let exposure=null,pricedExposure=null,missing=[];
-        if(priced!==null&&f&&f.observed_at===e.observed_at&&typeof f.observed_at==='string'&&Number.isFinite(Date.parse(f.observed_at))&&f.observed_rows===returned&&f.unique_rows===returned&&f.excluded_identity_rows===0&&f.omitted_rows===0&&Array.isArray(f.rows)&&f.rows.length===returned&&f.rows.every(x=>x&&riskNumber(x.notional_usd)!==null&&riskNumber(x.notional_usd)>=0)){
+        let exposure=null,pricedExposure=null,missing=[],missingComplete=false;
+        const summary=e?.exposure_coverage;
+        if(summary!==undefined){
+            const validAmount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+            const total=summary?.total_nominal_usd,covered=summary?.priced_nominal_usd,unpriced=summary?.unpriced_nominal_usd;
+            const close=(x,y)=>Math.abs(x-y)<=Math.max(1e-8,Math.abs(y)*1e-12);
+            if(priced!==null&&summary?.schema===1&&summary.status==='complete_returned_rows'&&summary.observed_at===e.observed_at&&typeof summary.observed_at==='string'&&Number.isFinite(Date.parse(summary.observed_at))&&summary.returned_rows===returned&&summary.size_validated_rows===returned&&summary.priced_rows===priced&&[total,covered,unpriced].every(validAmount)&&covered<=total&&close(covered+unpriced,total)&&(returned===0?total===0:total>0)&&(priced===0?covered===0:covered>0)&&(priced===returned?unpriced===0:unpriced>0)){
+                exposure=total;pricedExposure=covered;
+                const ms=summary.unpriced_markets,seen=new Set();
+                if(summary.unpriced_markets_omitted===0&&Array.isArray(ms)&&ms.length<=100&&ms.every(x=>{if(!x||typeof x.pair!=='string'||!x.pair||x.pair.length>80||!count(x.positions)||x.positions===0||!validAmount(x.exposure_usd)||x.exposure_usd===0||seen.has(x.pair))return false;seen.add(x.pair);return true;})&&ms.reduce((n,x)=>n+x.positions,0)===returned-priced&&close(ms.reduce((n,x)=>n+x.exposure_usd,0),unpriced)){
+                    missing=ms.map(x=>({pair:x.pair,positions:x.positions,exposure:x.exposure_usd}));missingComplete=true;
+                }
+            }
+        }else if(priced!==null&&f&&f.observed_at===e.observed_at&&typeof f.observed_at==='string'&&Number.isFinite(Date.parse(f.observed_at))&&f.observed_rows===returned&&f.unique_rows===returned&&f.excluded_identity_rows===0&&f.omitted_rows===0&&Array.isArray(f.rows)&&f.rows.length===returned&&f.rows.every(x=>x&&riskNumber(x.notional_usd)!==null&&riskNumber(x.notional_usd)>=0)){
             const marked=f.rows.filter(x=>riskNumber(x.gross_pnl_usd)!==null&&riskNumber(x.mark_price)>0);
             if(marked.length===priced){
                 exposure=f.rows.reduce((n,x)=>n+riskNumber(x.notional_usd),0);pricedExposure=marked.reduce((n,x)=>n+riskNumber(x.notional_usd),0);
                 if(!Number.isFinite(exposure)||!Number.isFinite(pricedExposure)||pricedExposure>exposure+1e-8){exposure=pricedExposure=null;}
-                else {const m=new Map();for(const x of f.rows){if(riskNumber(x.gross_pnl_usd)!==null&&riskNumber(x.mark_price)>0)continue;const k=String(x.pair||'Unknown market'),v=m.get(k)||{pair:k,positions:0,exposure:0};v.positions++;v.exposure+=riskNumber(x.notional_usd);m.set(k,v);}missing=[...m.values()];}
+                else {const m=new Map();for(const x of f.rows){if(riskNumber(x.gross_pnl_usd)!==null&&riskNumber(x.mark_price)>0)continue;const k=String(x.pair||'Unknown market'),v=m.get(k)||{pair:k,positions:0,exposure:0};v.positions++;v.exposure+=riskNumber(x.notional_usd);m.set(k,v);}missing=[...m.values()];missingComplete=true;}
             }
         }
         const groups=Array.isArray(e?.rows)?e.rows:[],valid=priced!==null&&priced>0&&groups.every(g=>g&&count(g.positions)&&riskNumber(g.gross_net_usd)!==null)&&groups.reduce((n,g)=>n+g.positions,0)===priced;
-        return {chain:c.chain,returned,priced,exposure,pricedExposure,missing,gross:valid?groups.reduce((n,g)=>n+riskNumber(g.gross_net_usd),0):null,observed:r.open_positions_observed_at||e?.observed_at,blockUtc:c.utc};
+        return {chain:c.chain,returned,priced,exposure,pricedExposure,missing,missingComplete,gross:valid?groups.reduce((n,g)=>n+riskNumber(g.gross_net_usd),0):null,observed:r.open_positions_observed_at||e?.observed_at,blockUtc:c.utc};
     });
     const complete=key=>rows.length>0&&rows.every(r=>r[key]!==null),total=key=>complete(key)?rows.reduce((n,r)=>n+r[key],0):null;
     const returned=total('returned'),priced=total('priced'),exposure=total('exposure'),pricedExposure=total('pricedExposure');
-    const missing=new Map();if(exposure!==null)for(const r of rows)for(const x of r.missing){const v=missing.get(x.pair)||{pair:x.pair,positions:0,exposure:0};v.positions+=x.positions;v.exposure+=x.exposure;missing.set(x.pair,v);}
-    return {rows,returned,priced,exposure,pricedExposure,countPct:returned>0&&priced!==null?priced/returned*100:null,exposurePct:exposure>0&&pricedExposure!==null?pricedExposure/exposure*100:null,missing:[...missing.values()].sort((a,b)=>b.exposure-a.exposure)};
+    const missingComplete=exposure!==null&&rows.every(r=>r.missingComplete);const missing=new Map();if(missingComplete)for(const r of rows)for(const x of r.missing){const v=missing.get(x.pair)||{pair:x.pair,positions:0,exposure:0};v.positions+=x.positions;v.exposure+=x.exposure;missing.set(x.pair,v);}
+    return {rows,returned,priced,exposure,pricedExposure,missingComplete,countPct:returned>0&&priced!==null?priced/returned*100:null,exposurePct:exposure>0&&pricedExposure!==null?pricedExposure/exposure*100:null,missing:[...missing.values()].sort((a,b)=>b.exposure-a.exposure)};
 }
 function pnlCoverageDetails(d){
     return kpis(kpi('PnL price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' returned positions'),kpi('Priced nominal exposure',pct(d.exposurePct),compact(d.pricedExposure)+' / '+compact(d.exposure)),kpi('Unpriced nominal exposure',compact(d.exposure===null?null:Math.max(0,d.exposure-d.pricedExposure)),'Not a loss estimate'),kpi('Net trader open PnL','—','Protocol calculation not verified'))+
         callout('Gross price-move estimates are not net trader PnL or vault liabilities. Missing markets, fees, realized adjustments and execution effects can materially change the result.')+
         table(['Network','Priced / returned','Priced nominal exposure','Total nominal exposure','Gross PnL · priced subset','Position observation UTC','Pinned chain UTC'],d.rows,r=>[esc(chain(r.chain)),fmt(r.priced,0)+' / '+fmt(r.returned,0),compact(r.pricedExposure),compact(r.exposure),colored(usd(r.gross),r.gross),esc(dt(r.observed)),esc(dt(r.blockUtc))])+
-        positionMarkSourcePanel(d.rows)+(d.exposure===null?'<p class="sub">Exposure-weighted coverage unavailable: complete matching anonymous position inventory required. Ranked rows are not a census.</p>':'')+
+        positionMarkSourcePanel(d.rows)+(d.exposure===null?'<p class="sub">Exposure-weighted coverage unavailable: complete returned-position size accounting required. Ranked rows are not a census.</p>':'')+
+        (d.exposure!==null&&d.priced<d.returned&&!d.missingComplete?'<p class="sub">Complete unpriced-market breakdown unavailable.</p>':'')+
         (d.missing.length?'<h3>Unpriced markets by nominal exposure</h3>'+table(['Market','Unpriced positions','Unpriced nominal exposure'],d.missing,r=>[esc(r.pair),fmt(r.positions,0),compact(r.exposure)]):'');
 }
 

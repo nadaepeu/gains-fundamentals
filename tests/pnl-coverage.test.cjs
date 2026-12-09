@@ -40,3 +40,8 @@ assert.doesNotMatch(run('pnlCollateralPanel()'),/Collateral identity unverified:
 run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.collateral_coverage[0].excluded={"<script>":1}');
 assert.doesNotMatch(run('pnlCollateralPanel()'),/<script>/);
 console.log('Collateral identity conflicts and reconciled exclusion reasons passed.');
+reset();run(`delete data.aggregates.position_risk;data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.exposure_coverage={schema:1,status:'complete_returned_rows',observed_at:'${time}',returned_rows:2,size_validated_rows:2,priced_rows:1,total_nominal_usd:1000,priced_nominal_usd:100,unpriced_nominal_usd:900,unpriced_markets:[{pair:'EUR/USD',positions:1,exposure_usd:900}],unpriced_markets_omitted:0}`);
+d=run('pnlCoverageSummary()');assert.equal(d.exposurePct,10);assert.equal(d.missing[0].exposure,900);
+run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.exposure_coverage.unpriced_markets_omitted=1');d=run('pnlCoverageSummary()');assert.equal(d.exposurePct,10);assert.equal(d.missing.length,0);assert.match(run('pnlCoverageDetails(pnlCoverageSummary())'),/Complete unpriced-market breakdown unavailable/);
+run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.exposure_coverage.total_nominal_usd=1001');assert.equal(run('pnlCoverageSummary().exposurePct'),null);
+console.log('Compact exposure reconciliation, optional inventory independence and incomplete breakdown safeguards passed.');

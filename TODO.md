@@ -248,3 +248,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] P0: net realized and unrealized trader P&L with verified funding, borrowing and settlement adjustments.
 
 - [x] v4.07: display reconciled open-PnL valuation exclusion reasons and avoid trusted collateral labels when attempted identity verification fails. Net PnL remains unverified.
+
+- [x] v4.08: use reconciled returned-position nominal exposure coverage independent of the optional inventory row cap; preserve legacy fallback and reject invalid new summaries. Net PnL and independent census remain pending.
