@@ -98,7 +98,7 @@ function registerMetricHelp(labels,definition){for(const label of labels.split('
 registerMetricHelp('Network|Chain','Blockchain deployment on which the contract, position or observation was recorded. Cross-chain values are not automatically additive.');
 registerMetricHelp('Address|Contract|Pool|Handler|Controller|Manager|Diamond','On-chain address of the named entity. The network determines the contract identity; an address label does not prove beneficial ownership.');
 registerMetricHelp('Block|Pinned block','Block number used for the on-chain observation. A block number is chain-specific; the snapshot hash identifies the observed block.');
-registerMetricHelp('Observation UTC|Observed UTC|Observation (UTC)|API observation UTC|Mark UTC','UTC timestamp of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
+registerMetricHelp('Observation UTC|Observed UTC|Observation (UTC)|API observation UTC|Mark UTC|Index UTC','UTC timestamp of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
 registerMetricHelp('Source|Data source|Provider','Origin of the reported observation. Provider definitions and coverage can differ; a reported number is not necessarily on-chain verified.');
 registerMetricHelp('Pair|Market|Pair / registry index','Trading market or registered pair. Registry availability does not establish that an order can currently execute.');
 registerMetricHelp('Pair index','Numeric protocol pair identifier on the relevant deployment, not a price or a rank.');
@@ -110,10 +110,12 @@ registerMetricHelp('Leverage','Position notional divided by collateral, expresse
 registerMetricHelp('Side','Long or short direction of the position. Long gains from a rising mark; short gains from a falling mark, before fees.');
 registerMetricHelp('Entry price','Opening price recorded for the position, in the market pair’s price units.');
 registerMetricHelp('Mark price','Observed reference price in the market pair’s units. May differ from the execution or oracle price; see the timestamp and source.');
+registerMetricHelp('Index price','Separate timestamped gTrade v4 reference for liquidation checks, not the execution mark. Not a verified liquidation threshold.');
+registerMetricHelp('Price kind','Origin of the gross valuation mark: gTrade v4 feed, explicitly mapped external crypto fallback, or a legacy unspecified source. Core market skew remains uncalculated.');
 registerMetricHelp('Gross PnL %','Estimated gross unrealized profit or loss divided by current position collateral, times 100. Excludes funding, borrowing and trading fees and is unavailable without valid inputs.');
 registerMetricHelp('Gross PnL USD|Gross PnL','Estimated gross unrealized profit or loss from the entry-to-mark move and leveraged exposure, before fees and funding. Priced positions only.');
 registerMetricHelp('Liq. price|Liquidation price','Protocol-calculated liquidation threshold where verified. Missing maintenance, fee or realized-PnL inputs leave this unavailable; not inferred from leverage alone.');
-registerMetricHelp('Distance to liq. %|Liquidation distance','Adverse price distance to a verified liquidation threshold as a percentage of the current mark. Long: (mark − liquidation)/mark; short: (liquidation − mark)/mark. Negative values indicate a crossed threshold, not confirmed liquidation.');
+registerMetricHelp('Distance to liq. %|Liquidation distance','Adverse price distance to a verified liquidation threshold as a percentage of the gTrade index price. Long: (index − liquidation)/index; short: (liquidation − index)/index. Negative values indicate a crossed threshold, not confirmed liquidation.');
 registerMetricHelp('Returned positions|Open positions','Count of returned open-position observations in the selected scope. Not necessarily the entire on-chain inventory; see coverage.');
 registerMetricHelp('Published position rows','Number of position-level rows exported by Monitor, subject to identity checks and publication limits.');
 registerMetricHelp('Net trader open PnL','Unrealized trader profit or loss after protocol-specific fee and realized adjustments. Not verified by the current collector; gross external marks are not a substitute.');
