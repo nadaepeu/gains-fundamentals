@@ -246,3 +246,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v4.05: historical gross open trader P&L and four-network position pricing coverage charts; incomplete daily financial observations remain gaps. Not cumulative profit or a verified position census.
 - [ ] P0: net realized and unrealized trader P&L with verified funding, borrowing and settlement adjustments.
+
+- [x] v4.07: display reconciled open-PnL valuation exclusion reasons and avoid trusted collateral labels when attempted identity verification fails. Net PnL remains unverified.
