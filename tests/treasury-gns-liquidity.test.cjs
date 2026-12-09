@@ -47,5 +47,12 @@ assert.match(totalFirst,/<div class="kpis"><div class="kpi"><div class="label">T
 assert.match(totalFirst,/Identified GNS · Treasury \+ operating wallet \+ LP principal \+ collectibles/);
 assert.doesNotMatch(totalFirst,/Identified wallet &amp; LP GNS total/);
 assert.doesNotMatch(run('protocolAssetsPanel(false)'),/Protocol-owned GNS · Treasury liquidity/);
-assert.match(run('protocolAssetsPanel()'),/Protocol-owned GNS · Treasury liquidity/);
+assert.doesNotMatch(run('protocolAssetsPanel()'),/Protocol-owned GNS · Treasury liquidity/);
+assert.match(run('protocolAssetsPanel()'),/Protocol assets &amp; GNS exposure/);
+assert.match(run('protocolAssetsPanel()'),/Exact quantities, LP allocation, coverage and assumptions/);
+assert.doesNotMatch(run('protocolAssetsPanel()'),/class="fill accent"/);
+assert.match(run('protocolAssetsPanel()'),/Of verified wallet &amp; LP GNS/);
+assert.equal((run('protocolAssetsPanel()').match(/<section class="panel">/g)||[]).length,1);
+assert.equal((run('protocolAssetsPanel()').match(/<details /g)||[]).length,1);
+assert.ok(run('protocolAssetBars([["small",1],["missing",null],["large",20]],usd)').indexOf('large')<run('protocolAssetBars([["small",1],["missing",null],["large",20]],usd)').indexOf('small'));
 assert.doesNotMatch(run('treasuryGnsLiquidityPanel()'),/excluded from treasury total|Excludes operating wallet/);

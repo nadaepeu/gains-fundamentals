@@ -326,12 +326,14 @@ assert.ok(run("protocolAssetsPanel()").includes("Total including operating walle
 assert.match(shell,/Treasury &amp; POL/);
 const treasuryPol=run("treasuryView='balances';treasury()");
 assert.match(treasuryPol,/Treasury &amp; POL/);
-assert.ok(treasuryPol.indexOf('Protocol-owned GNS · Treasury liquidity')<treasuryPol.indexOf('Estimated total protocol assets'));
-assert.equal(count(treasuryPol,/Protocol-owned GNS · Treasury liquidity/g),1);
-assert.match(treasuryPol,/Additional GNS components in gross assets/);
+assert.equal(count(treasuryPol,/Protocol assets &amp; GNS exposure/g),1);
+assert.doesNotMatch(treasuryPol,/Protocol-owned GNS · Treasury liquidity/);
+assert.ok(treasuryPol.indexOf('Estimated total protocol assets')<treasuryPol.indexOf('Own GNS units'));
+assert.match(treasuryPol,/GNS component breakdown/);
+assert.doesNotMatch(run('protocolAssetsPanel()'),/class="fill accent"/);
 assert.doesNotMatch(treasuryPol,/class="label">Operating wallet GNS<|class="account-summary"/);
 assert.equal(count(treasuryPol,/class="label">GNS deployed in LPs · share</g),1);
-assert.match(treasuryPol,/aria-label="LP principal /);
+assert.match(treasuryPol,/aria-label="DEX principal [^"]+ GNS"/);
 assert.match(treasuryPol,/Operating wallet: /);
 assert.match(treasuryPol,/Coverage: treasury /);
 assert.match(run('protocolAssetsPanel()'),/GNS component breakdown/);
