@@ -49,3 +49,5 @@ let openHistory=run('dailyOpenPnlPanel()');assert.match(openHistory,/2 \/ 30/);a
 ctx.fixture.aggregates.trader_pnl_periods.open_history.rows.push(ctx.fixture.aggregates.trader_pnl_periods.open_history.rows[0]);
 assert.match(run('dailyOpenPnlPanel()'),/1 \/ 30/);
 console.log('Open PnL history: signed values, valid zero, partial network and position coverage, duplicate dates passed.');
+
+assert.match(run('data=fixture;traderRealizedPnlHistoryPreviewPanel()'),/Recent trader realized P&amp;L history/);assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/1 \/ 30/);assert.match(run("traderRealizedPnlHistoryPreviewPanel('trading')"),/Chain selection does not apply/);assert.match(src,/traderRealizedPnlHistoryPreviewPanel\('trading'\)/);assert.match(src,/overviewTradingSummary\(\)\+traderRealizedPnlHistoryPreviewPanel\('overview'\)/);
