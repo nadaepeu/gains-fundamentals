@@ -141,7 +141,7 @@ async function readLiveYieldChain(c,vs,days,rpc){
     return Object.fromEntries(rows.filter(([,v])=>v));
 }
 async function refreshVaultYield(){
-    const source=data,p=yieldPeriod,days=yieldDays(p);if(!source||!days||liveYieldBusy)return;
+    const source=data,p=currentRoute()==='overview'?valuationPeriod:yieldPeriod,days=yieldDays(p);if(!source||!days||liveYieldBusy)return;
     const vs=location.hash==='#vaults'?filtered(source.vaults):arr(source.vaults),chains=[...new Set(vs.map(v=>v.chain))];
     if(liveYieldSource!==source){liveYieldMarks={};liveYieldMessage={};liveYieldSource=source;}
     liveYieldBusy=true;renderPreservingView();
@@ -240,7 +240,7 @@ function overviewCoverageRows(mode,rows){
         return {...r,collateralization_pct:ratio!==null&&ratio>=0?ratio:null,coverageNet:net===null||r.price===null?null:net*r.price};
     });
 }
-function overviewVaultCoverage(){
+function overviewVaultCoverage(p=valuationPeriod){
     const mode='evolving';
     const rows=overviewCoverageRows(mode,liveVaultRows(arr(data.vaults),mode)), basis=vaultBasisLabel(mode);
     const stale=rows.filter(r=>r.group&&Date.now()-Date.parse(r.group.utc)>PUBLISHED_VAULT_MAX_AGE_MS).length;
@@ -249,7 +249,7 @@ function overviewVaultCoverage(){
     return panel('Vault collateralization','Evolving coverage uses the current PnL accumulator and reward-inclusive capital. Accounting OC is not confirmed recoverable cash.',tabs+
         `<p class="sub">${observed} / ${rows.length} vaults with coverage · ${rows.filter(r=>r.group?.source==='Direct RPC').length} direct RPC readings${stale?' · '+stale+' stale vault reading(s)':''}</p>`+
         kpis(kpi('Evolving coverage',pct(vaultSummaryMetrics(rows,mode).ratio),'Capital-weighted'),kpi('Collateral surplus',compact(vaultSummaryMetrics(rows,mode).surplus),'Accounting OC'),kpi('Collateral shortfall',compact(vaultSummaryMetrics(rows,mode).shortfall),'Accounting UC'),kpi('Vaults below 100%',observed?vaultSummaryMetrics(rows,mode).under+' / '+observed:'—'))+
-        vaultYieldControls(rows)+table(['Network / vault','Evolving coverage','Historical APY','OC / UC (token)','OC / UC (USD)'],rows,r=>[link(r.contract,chain(r.chain)+' / '+r.vault),colored(pct(r.collateralization_pct),r.collateralization_pct===null?null:r.collateralization_pct-100),vaultYieldCell(r),vaultNetFor(r,mode)===null?'—':`<span class="metric-change${tone(vaultNetFor(r,mode))}">${vaultAmount(rawVaultNet(r,mode),r.asset_symbol,true)}</span>`,`<span class="metric-change${tone(r.coverageNet)}">${vaultDollar(r.coverageNet)}</span>`]));
+        vaultYieldControls(rows,p,true)+table(['Network / vault','Evolving coverage','Historical APY','OC / UC (token)','OC / UC (USD)'],rows,r=>[link(r.contract,chain(r.chain)+' / '+r.vault),colored(pct(r.collateralization_pct),r.collateralization_pct===null?null:r.collateralization_pct-100),vaultYieldCell(r,p),vaultNetFor(r,mode)===null?'—':`<span class="metric-change${tone(vaultNetFor(r,mode))}">${vaultAmount(rawVaultNet(r,mode),r.asset_symbol,true)}</span>`,`<span class="metric-change${tone(r.coverageNet)}">${vaultDollar(r.coverageNet)}</span>`]));
 }
 function currentCoverageSeries(row,period=vaultCoveragePeriod,mode="current"){
     const epoch=mode==='epoch', evolving=mode==='evolving', field=evolving?'evolving_coverage_pct':epoch?'epoch_coverage_pct':'current_coverage_pct';

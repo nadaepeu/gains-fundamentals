@@ -42,6 +42,8 @@ function detailsToggle(root,route){
 }
 function enhanceCharts(root){for(let card of root.querySelectorAll('.chart-card')){let head=card.querySelector('.panelhead');if(!head||!card.querySelector('svg.trend'))continue;let button=document.createElement('button');button.type='button';button.className='chart-expand';button.textContent='⛶';button.setAttribute('aria-label','Expand '+panelTitle(card));button.title='Expand chart';head.append(button);button.onclick=()=>{hideMetric();let dialog=$('chartDialog'),body=$('chartDialogBody');$('chartDialogTitle').textContent=panelTitle(card);body.replaceChildren(...[...card.children].filter(x=>x!==head).map(x=>x.cloneNode(true)));enhanceMetricHelp(body);dialog.showModal();};}}
 const sortPrefs=new Map(), collator=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
+// Recognize explicit aggregate labels, not arbitrary metric names containing "total".
+function aggregateRowLabel(value){return /^(?:(?:Configured|Selected) chain sum|(?:Four|Five)[- ]chain sum|All chains|Known priced subtotal|Total|Aggregate|Subtotal|Total including operating wallet|Total identified GNS holdings)(?:$|\s*[·:(])/i.test(String(value??'').trim());}
 function sortValue(cell){
     if(!cell)return null;
     const exact=cell.querySelector?.('[data-sort-number]')?.dataset.sortNumber;if(exact!==undefined&&num(exact)!==null)return {type:0,value:Number(exact)};
@@ -77,7 +79,7 @@ function sortableTables(root,route){
         let headers=[...table.tHead?.rows[0]?.cells||[]],body=table.tBodies[0];if(!headers.length||!body)return;
         let key=route+'/table/'+index+'/'+headers.map(h=>h.textContent).join('|');
         let rows=[...body.rows].filter(r=>r.cells.length===headers.length&&!r.querySelector('td.empty'));if(!rows.length)return;
-        for(const row of rows){let label=row.cells[0]?.textContent.trim()||'';if(/^(?:Configured chain sum|Four-chain sum|All chains|Total|Aggregate|Subtotal)(?:$|\s*[·:(])/i.test(label)||row.classList.contains('total'))row.classList.add('total');}
+        for(const row of rows){let label=row.cells[0]?.textContent.trim()||'';if(aggregateRowLabel(label)||row.classList.contains('total'))row.classList.add('total');}
         const original=new Map(rows.map((r,i)=>[r,i]));
         function apply(col,dir){
             const keys=new Map(rows.map(r=>[r,{total:r.classList.contains('total'),value:sortValue(r.cells[col])}]));
@@ -224,7 +226,7 @@ function pageHealthRows(route,now=Date.now()){
     if(route==='vaults'||route==='overview'){
         const vs=liveVaultRows(route==='overview'?arr(data.vaults):filtered(data.vaults),route==='overview'?'evolving':vaultCoverageMode);
 
-        if(route==='overview'||['overview','performance'].includes(vaultView)){const n=vs.filter(v=>vaultYieldMark(v)).length;add('Vault historical APY',vs.length>0&&n===vs.length,n+' / '+vs.length+' vaults with comparable pinned share returns for '+yieldPeriod+'.');}
+        if(route==='overview'||['overview','performance'].includes(vaultView)){const p=route==='overview'?valuationPeriod:yieldPeriod,n=vs.filter(v=>vaultYieldMark(v,p)).length;add('Vault historical APY',vs.length>0&&n===vs.length,n+' / '+vs.length+' vaults with comparable pinned share returns for '+p+'.');}
         add('Vault accounting',vs.length>0&&vs.every(r=>r.accounting?.status==='formula_matched'&&r.evolvingRatio!==null&&sourceAgeState(r.group?.utc,now)==='Fresh'),vs.filter(r=>r.accounting?.status==='formula_matched'&&r.evolvingRatio!==null).length+' / '+vs.length+' validated evolving readings.');
     }
     if(route==='trading'){const cs=filtered(data.chains),pnl=arr(ag.gns_distribution?.trader_staking).filter(r=>cs.some(c=>c.chain===r.chain));add('Open PnL marks',pnl.length===cs.length&&pnl.length>0&&pnl.every(r=>r.open_pnl_estimate?.status==='complete_returned_rows'),pnl.reduce((n,r)=>n+(num(r.open_pnl_estimate?.included_rows)??0),0)+' / '+pnl.reduce((n,r)=>n+(num(r.open_pnl_estimate?.observed_rows)??num(r.open_position_count)??0),0)+' priced returned positions; not net PnL.');add('Trading volume',currentNativeVolume().covered_chains===4,'Rolling native API coverage.');const granular=arr(ag.granular_volume?.chains).filter(r=>cs.some(c=>c.chain===r.chain)),counts=granular.filter(r=>['count_reconciled','empty_reconciled'].includes(r.activity?.status)),volumes=granular.filter(r=>['reconciled','empty_reconciled'].includes(r.status));add('72h protocol activity counts',cs.length>0&&counts.length===cs.length,counts.length+' / '+cs.length+' networks with reconciled action counts; not USD volume.');add('72h pair-level USD volume',cs.length>0&&volumes.length===cs.length,volumes.length+' / '+cs.length+' networks with reconciled USD volume or verified empty history.');}

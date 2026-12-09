@@ -168,7 +168,7 @@ assert.match(run('liveVaultPanel("overview")'),/Evolving coverage/);
 // APY uses the published vault identity and selected lookback, independently of live OC.
 assert.match(run('overviewVaultCoverage()'),/<th[^>]*>Historical APY<\/th>/);
 assert.match(run('liveVaultPanel("overview")'),/<th[^>]*>Historical APY<\/th>/);
-for(const page of ['overview','vaults'])assert.equal(count(run(`renderPage('${page}')`),/id="yieldPeriod"/g),1);
+assert.equal(count(run("renderPage('overview')"),/id="yieldPeriod"/g),0);assert.equal(count(run("renderPage('vaults')"),/id="yieldPeriod"/g),1);
 assert.match(run('vaults("performance")'),/Since first observation/);
 assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
  const v=data.vaults[0],m={apy_pct:0,return_pct:0,elapsed_days:7,from_assets_per_share:'1',to_assets_per_share:'1',from_utc:new Date(Date.parse(data.observed_at)-7*86400000).toISOString(),to_utc:data.observed_at,source:'local_pinned_snapshots'};
@@ -450,7 +450,7 @@ for(const view of ['all','staking','vault','cex','dex','delisting']){
  const html=run(`distributionView='${view}';distribution()`);
  assert.doesNotMatch(html,/id="distributionHistoryChoice"|id="distributionHistoryUnit"|<h2>Holdings changes over time<\/h2>|<h2>Total identified GNS holdings — comparable observations<\/h2>|<h2>GNS backing gGNS history<\/h2>/,view);
 }
-const holdingsOverview=run('overview()');assert.match(holdingsOverview,/<h2>GNS holdings history<\/h2>/);assert.match(holdingsOverview,/id="distributionHistoryChoice"/);assert.match(holdingsOverview,/365D %/);
+const holdingsOverview=run('overview()');assert.match(holdingsOverview,/<h2>GNS holdings history<\/h2>/);assert.match(holdingsOverview,/id="distributionHistoryChoice"/);assert.match(holdingsOverview,/Week change %/);assert.doesNotMatch(holdingsOverview,/id="distributionPeriod"/);
 assert.doesNotMatch(run(`distributionView='all';distribution()`),/<h2>Official staking contracts<\/h2>/);assert.match(run(`distributionView='cex';distribution()`),/<h2>Centralized exchanges<\/h2>/);assert.match(run(`distributionView='dex';distribution()`),/<h2>Decentralized exchanges<\/h2>/);assert.match(run(`distributionView='all';distribution()`),/DEX discovery coverage/);
 // Aggregate-first CEX/DEX layout and quote-currency isolation.
 for(const [view,title,next] of [['cex','CEX summary','CEX spot order-book liquidity'],['dex','DEX summary','Pool-wide liquidity by price']]){
@@ -472,7 +472,7 @@ const holdingsFixture=run(`(()=>{const state=a(),old=state.gns_distribution,at=d
  data.observed_at='2026-12-08T10:00:00Z';distributionHistoryChoice='identified_holdings';distributionHistoryUnit='gns';distributionPeriod='all';
  const entry=(day,gns,coverage_key='same',price_usd=1)=>({day,observed_at:day+'T09:00:00Z',price_usd,totals:{identified_holdings:{gns,coverage_key}}});
  const d={observed_at:data.observed_at,identified_holdings:{gns:'120',coverage_key:'same',complete_identified:true,read_count:3,expected_count:3},history:[entry('2026-12-06','100'),entry('2026-12-07','110'),entry('2026-12-07','999999999','other'),entry('2026-12-09','999999999')]};state.gns_distribution=d;
- const complete=overviewHoldingsHistory();distributionHistoryUnit='usd';const usdChart=overviewHoldingsHistory();distributionHistoryUnit='gns';d.identified_holdings={...d.identified_holdings,coverage_key:null,complete_identified:false,read_count:2};const partial=overviewHoldingsHistory();d.identified_holdings={...d.identified_holdings,coverage_key:'same',complete_identified:true,read_count:3};d.history=[entry('2026-12-06','100')];const single=overviewHoldingsHistory();return {complete,usdChart,partial,single};
+ const complete=overviewHoldingsHistory('all');distributionHistoryUnit='usd';const usdChart=overviewHoldingsHistory('all');distributionHistoryUnit='gns';d.identified_holdings={...d.identified_holdings,coverage_key:null,complete_identified:false,read_count:2};const partial=overviewHoldingsHistory();d.identified_holdings={...d.identified_holdings,coverage_key:'same',complete_identified:true,read_count:3};d.history=[entry('2026-12-06','100')];const single=overviewHoldingsHistory('all');return {complete,usdChart,partial,single};
  }finally{state.gns_distribution=old;data.observed_at=at;distributionHistoryChoice=choice;distributionHistoryUnit=unit;distributionPeriod=p;}})()`);
 assert.match(holdingsFixture.complete,/<h2>Total identified GNS holdings history \(GNS\)<\/h2>/);assert.match(holdingsFixture.complete,/2 daily observations/);assert.doesNotMatch(holdingsFixture.complete,/999,999,999/);assert.match(holdingsFixture.usdChart,/<h2>Total identified GNS holdings history \(USD\)<\/h2>/);assert.match(holdingsFixture.partial,/Partial observed balance/);assert.match(holdingsFixture.partial,/2 \/ 3/);assert.doesNotMatch(holdingsFixture.partial,/class="trend/);assert.match(holdingsFixture.single,/at least two are required/);assert.doesNotMatch(holdingsFixture.single,/class="trend/);
 
@@ -697,7 +697,7 @@ assert.match(run(`vaultAmount('-0.00000001','WETH',true)`),/−1.00e-8 WETH/);
 assert.equal(run(`rawVaultNet({live:{claims:'1000',cash:'2345.67'}},'current')`),'1345.67');
 assert.equal((run(`overviewVaultCoverage()`).match(/id="refreshLiveVaults"/g)||[]).length,1);
 assert.doesNotMatch(run(`overviewVaultCoverage()`),/id="refreshVaultYield"/);
-assert.match(run(`overviewVaultCoverage()`),/id="yieldPeriod"[\s\S]*id="refreshLiveVaults"/);
+assert.match(run(`overviewVaultCoverage()`),/APY lookback:[\s\S]*id="refreshLiveVaults"/);
 assert.match(run(`yieldPeriod='all';vaultYieldControls([])`),/id="refreshLiveVaults" >/);
 assert.equal(run(`compactQuantityValue("$1,234,567.89","Total assets")`),"$1.23M");
 assert.equal(run(`compactQuantityValue("12,345.678 USDC","Collateral balance")`),"12.35K USDC");
