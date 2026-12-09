@@ -1,5 +1,20 @@
 # Fundamentals frontend backlog
 
+## DEX full-price-range liquidity & aggregate depth (high priority)
+
+- Index every initialized tick or nonempty bin across the supported pool's entire price domain, not only a spot-centered window. Retain pinned block/hash, pool address, token addresses/decimals, tick spacing and scan checkpoints; support resumable scans and full-range positions. Distinguish complete, partial and unsupported coverage; do not assume unscanned ranges are empty.
+- Reconstruct both underlying token amounts in each price interval from active liquidity and exact tick math (or bin reserves), including all out-of-range assets. Show GNS and quote-token units, native price bounds, GNS/USD bounds where a fresh quote-token mark exists, and marked USD inventory. Keep protocol fees, collectibles and custody residuals separate. Reconcile amounts to pool-level balances without double counting treasury LP positions.
+- Add pool-level and cross-pool charts/tables, with network, venue, quote asset and price-range filters, selectable linear/log USD price bins, full range and zoom near spot. Aggregate only comparable, uniquely identified pools with compatible timestamps and quote marks; expose unpriced pools and coverage. Preserve exact amounts and numerical sorting in tooltips and exports.
+- Distinguish passive inventory at each price from executable depth: simulate buy/sell paths across ticks/bins with swap fees, price impact and finite reserves. Show cumulative GNS and quote cost/proceeds to selected target prices or order sizes, with an explicit independent-pool aggregation methodology (not a guaranteed routed fill). Never equate historical trade volume with liquidity; show volume separately when verified.
+- Add reconciliation tests for out-of-range and full-range positions, inverted token order, heterogeneous decimals/quote assets, fee-only pools, missing marks, duplicate pool discovery, and partial traversal. Do not claim all DEX liquidity is covered until the relevant pool indexes and reserves reconcile.
+
+## Remove obsolete code and simplify both repositories (high priority)
+
+- Audit Fundamentals source modules, generated bundle, standalone renderers, styles, assets, event handlers, deprecated compatibility branches and unused tests; audit Monitor collectors, publisher adapters, scripts, environment variables, schedules, dependencies and stale configuration. Use static references, runtime entry points, publication schemas, CI and operational scripts, not just text matches, to establish usage.
+- Identify the supported current Monitor/dashboard versions and the oldest retained snapshot formats before removing fallbacks. Keep historical import and database/checkpoint compatibility where needed; never delete retained evidence, archives, or live migration/bridge monitoring merely because a feature is labelled legacy.
+- Remove proven dead code in small reviewable patches with a removal inventory and migration notes; rebuild generated app.js from src, eliminate duplicate implementations, and remove redundant configuration only after checking deployment and backfill workflows. No destructive database migrations as part of cleanup.
+- Validate full test suites, latest and retained historical JSON replay, offline release checks, browser navigation and sorting, hourly collection/publishing and backfill entry points. Measure bundle size and collection time; document any intentionally retained compatibility and blocked verification.
+
 ## Trading Activity — open-position risk (high priority)
 
 - Publish per-position gross unrealized PnL in USD and as a percentage of the position's current collateral/margin, explicitly stating the denominator and whether fees/funding are included. Keep net PnL separate; missing prices or collateral must remain unavailable, not zero.
