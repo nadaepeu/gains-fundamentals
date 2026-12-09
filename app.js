@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.49';
+const DASHBOARD_VERSION='3.50';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1491,6 +1491,21 @@ function dexTargetDepth(r,targetUsd,side){
     const fail=status=>({status,g:null,q:null,usd:null});
     const mark=dexQuoteMark(r),spot=num(r.spot_quote_per_gns),target=num(targetUsd),buy=side==='buy';
     if(!['buy','sell'].includes(side)||!(target>0))return fail('Invalid target');
+    if(r.profile_kind==='constant_product'){
+        if(r.status!=='observed_reserves'||r.window_only!==false)return fail('Complete reserves required');
+        if(!r.block_hash||!Number.isInteger(r.block)||!(mark>0))return fail('Missing pin or USD mark');
+        const x=num(r.total_reserve_gns),y=num(r.total_reserve_quote);
+        if(!(x>0&&y>0))return fail('Invalid reserves');
+        const p=y/x,t=target/mark;
+        if(!(p>0&&t>0&&Number.isFinite(p)&&Number.isFinite(t)))return fail('Invalid target or reserve price');
+        if(buy?t<=p:t>=p)return fail('Already at or beyond target');
+        // x*y=k; use log/expm1 to avoid cancellation near the reserve spot.
+        const d=(Math.log(t)-Math.log(p))/2;
+        const g=buy?-x*Math.expm1(-d):x*Math.expm1(-d);
+        const q=buy?y*Math.expm1(d):-y*Math.expm1(d);
+        if(!(g>0&&q>0&&Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)))return fail('Invalid modeled amount');
+        return {status:'Modeled',g,q,usd:q*mark,spot:p*mark};
+    }
     if(r.profile_kind!=='concentrated_ticks'||!dexFullRange(r))return fail('Full tick profile required');
     if(!r.block_hash||!Number.isInteger(r.block)||!(mark>0&&spot>0))return fail('Missing pin or USD mark');
     const t=target/mark;if(!(t>0&&Number.isFinite(t)))return fail('Invalid target');
@@ -1538,7 +1553,7 @@ function dexTargetDepthPanel(){
     const fmt=v=>'$'+dexPriceText(v),label=x=>esc(chain(x.chain)+' · '+(x.venue||'DEX')+' · '+(x.pair||x.address));
     const headline=table(['Target USD / GNS','Direction','GNS units','Quote USD (gross)','Modeled pools','Known custody covered','Already beyond'],results,x=>[esc(fmt(x.target)),x.side==='buy'?'Buy GNS':'Sell GNS',vaultAmount(x.g),vaultDollar(x.usd),x.modeled+'/'+x.total,x.custody.share===null?'—':pct(x.custody.share),x.already]);
     const details=results.map(x=>`<details class="holdings-detail"><summary>${esc(fmt(x.target))} · ${x.side} · ${x.modeled}/${x.total} pools modeled</summary>${kpis(kpi('Modeled pool custody',vaultDollar(x.custody.knownPools?x.custody.modeled:null)),kpi('Excluded pool custody',vaultDollar(x.custody.knownPools?x.custody.excluded:null)),kpi('Already-beyond custody',vaultDollar(x.custody.knownPools?x.custody.already:null)),kpi('Fully priced custody',vaultDollar(x.custody.knownPools?x.custody.known:null),x.custody.knownPools+'/'+x.total+' pools'),kpi('Unknown custody',String(x.custody.unknownPools),'Pools excluded from capital denominator'))}${table(['Pool','GNS units','Quote units','Quote asset','Quote USD','Status'],x.rows,z=>[label(z.pool),vaultAmount(z.g),vaultAmount(z.q),esc(dexQuoteAsset(z.pool)),vaultDollar(z.usd),esc(z.status)])}</details>`).join('');
-    return panel('Modeled cumulative depth to target price','Frictionless movement from each pool’s own observed spot to a common USD target, across validated full-range concentrated-liquidity profiles. Buy rows show GNS removed and quote deposited; sell rows show GNS deposited and quote removed. Values exclude fees, rounding, dynamic fee changes, gas, routing and market movements. Not executable quotes.',`<p class="sub">Reference ${esc(fmt(ref))}. Only full tick profiles with valid USD quote marks and continuous positive liquidity to the target are included. Already-beyond pools, zero-liquidity gaps, bounded profiles, Liquidity Book and constant-product pools are excluded; their amounts are unknown or not applicable, never assumed zero. Independent pools may have different pinned blocks. Known custody covered measures the share of fully priced, pinned pool contract balances in modeled pools, not the share of executable market depth. Unknown custody is excluded from that denominator. See each target for the capital breakdown.</p>`+headline+`<details class="holdings-detail"><summary>Per-target pool amounts and exclusions</summary>${details}</details>`);
+    return panel('Modeled cumulative depth to target price','Frictionless movement from each pool’s own observed spot to a common USD target, across validated full-range concentrated-liquidity profiles and complete constant-product reserves. Buy rows show GNS removed and quote deposited; sell rows show GNS deposited and quote removed. Values exclude fees, rounding, dynamic fee changes, gas, routing and market movements. Not executable quotes.',`<p class="sub">Reference ${esc(fmt(ref))}. Full tick profiles require continuous positive liquidity to the target; constant-product pools use x × y = k and the reserve ratio. Both require valid USD quote marks. Already-beyond pools, zero-liquidity gaps, bounded profiles, invalid reserves and Liquidity Book pools are excluded; their amounts are unknown or not applicable, never assumed zero. Independent pools may have different pinned blocks. Known custody covered measures the share of fully priced, pinned pool contract balances in modeled pools, not the share of executable market depth. Unknown custody is excluded from that denominator. See each target for the capital breakdown.</p>`+headline+`<details class="holdings-detail"><summary>Per-target pool amounts and exclusions</summary>${details}</details>`);
 }
 function dexPoolStatus(r){
     if(r.status==='observed_reserves')return 'Constant-product reserves';

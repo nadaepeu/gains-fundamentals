@@ -13,6 +13,13 @@ r=run('dexTargetDepth(two,32,"buy")');near(r.g,200*(1/2-1/3)+50*(1/3-1/4));near(
 assert.equal(run('dexTargetDepth({...two,bands:[two.bands[0],{...two.bands[1],liquidity_raw:0,gns_in_band:0},two.bands[2]]},32,"buy").status'),'Zero-liquidity gap');
 assert.equal(run('dexTargetDepth({...two,bands:[two.bands[0],two.bands[2]]},32,"buy").status'),'Invalid tick profile');
 assert.equal(run('dexTargetDepthSummary([pool,pool],18,"buy").modeled'),1);assert.equal(run('dexTargetDepthSummary([{...pool,profile_kind:"liquidity_book"}],18,"buy").g'),null);
+// Constant product x=100, y=400, quote USD=2, spot USD=8.
+ctx.cp={...ctx.pool,address:'0x'+'5'.repeat(40),profile_kind:'constant_product',status:'observed_reserves',total_reserve_gns:100,total_reserve_quote:400,spot_quote_per_gns:null};
+r=run('dexTargetDepth(cp,32,"buy")');assert.equal(r.status,'Modeled');near(r.g,50);near(r.q,400);near(r.usd,800);near((100-r.g)*(400+r.q),40000);
+r=run('dexTargetDepth(cp,2,"sell")');assert.equal(r.status,'Modeled');near(r.g,100);near(r.q,200);near((100+r.g)*(400-r.q),40000);
+assert.equal(run('dexTargetDepth(cp,8,"buy").status'),'Already at or beyond target');
+for(const bad of ['{total_reserve_gns:0}','{total_reserve_quote:null}','{window_only:true}','{block_hash:null}','{quote_price_timestamp:9999}'])assert.equal(run(`dexTargetDepth({...cp,...${bad}},32,"buy").g`),null);
+assert.equal(run('dexTargetDepthSummary([pool,cp,cp],18,"buy").modeled'),2);
 // Custody weighting uses only known nonnegative pool values and separates already-beyond pools.
 ctx.coverRows=[{pool:ctx.pool,status:'Modeled'},{pool:{...ctx.pool,address:'0x'+'2'.repeat(40)},status:'Full tick profile required'},{pool:{...ctx.pool,address:'0x'+'3'.repeat(40)},status:'Already at or beyond target'},{pool:{...ctx.pool,address:'0x'+'4'.repeat(40)},status:'Full tick profile required'}];
 ctx.custody={rows:[{key:'arbitrum/'+ctx.pool.address,v:60},{key:'arbitrum/0x'+'2'.repeat(40),v:30},{key:'arbitrum/0x'+'3'.repeat(40),v:10},{key:'arbitrum/0x'+'4'.repeat(40),v:null}]};
