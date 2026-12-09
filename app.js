@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.70';
+const DASHBOARD_VERSION='3.71';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -879,10 +879,20 @@ function traderPnlPanel(){
     return panel('Trader P&L · settlement evidence','Actual net trader profit after fees is not yet verified. These blocks show changes in the signed vault totalClosedPnl counter, converted using current collateral marks; not historical settlement USD or protocol revenue.',kpis(...blocks)+
         '<p class="sub">Rolling 24h / 7d / 30d relative to the snapshot. Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>');
 }
+// Detailed signed counter changes are intentionally separate from headline trader profit.
+function traderPnlBreakdown(){
+    const d=a().trader_pnl_periods||{}, periods=d.schema===1?d.periods||{}:{};
+    const status={missing_current:'Missing current observation',missing_matching_baseline:'Missing matching baseline',conflicting_baseline:'Conflicting baseline',identity_changed:'Contract identity changed',counter_delta_observed:'Counter change observed'};
+    return panel('Vault P&L counter breakdown','Signed counter movements, not verified net trader profit. USD uses current marks. Native quantities are not summed across collateral assets.', ['24h','7d','30d'].map(key=>{
+        const p=periods[key]||{}, rows=arr(p.rows);
+        return '<h3>'+esc(key)+'</h3>'+bars(rows.map(r=>[chain(r.chain)+' · '+r.vault,r.status==='counter_delta_observed'?r.current_mark_usd:null]),v=>num(v)===null?'—':(num(v)>0?'+':'')+compact(v))+
+            researchDetails('trading/counter-'+key,'Vault evidence · '+key,table(['Vault','Native counter change','Current-mark USD','Elapsed hours','Status'],rows,r=>[esc(chain(r.chain)+' · '+r.vault),esc(r.status==='counter_delta_observed'?signed(r.delta_units):'—'),esc(r.status==='counter_delta_observed'?compact(r.current_mark_usd):'—'),esc(num(r.elapsed_seconds)===null?'—':fmt(num(r.elapsed_seconds)/3600)),esc(status[r.status]||'Unknown') ]));
+    }).join(''));
+}
 function trading(){
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
     return head('Trading activity','gTrade protocol volume, fees, revenue and open positions.')+
-        traderPnlPanel()+p.core+'<div class="trading-scope"><p class="sub">Network filter applies to positions, network activity and coverage. Financial totals, averages and historical charts remain global.</p>'+chooseChain()+'</div>'+
+        traderPnlPanel()+traderPnlBreakdown()+p.core+'<div class="trading-scope"><p class="sub">Network filter applies to positions, network activity and coverage. Financial totals, averages and historical charts remain global.</p>'+chooseChain()+'</div>'+
         p.positionPanel+positionRiskPanel()+p.periodPanel+p.efficiencyPanel+p.chainPanel+revenueReconciliationPanel(stats)+reconciledActivityPanel()+
         activityHistoryPanel(stats)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)))+
         researchDetails('trading/native-volume','Native volume by market',nativeGranularVolume())+
