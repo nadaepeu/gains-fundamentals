@@ -97,3 +97,5 @@
 - v3.39: hourly share-price and adjacent-hour share-return charts consume existing pinned vault history. Other universal hourly series remain pending Monitor storage/export work.
 
 - v3.40: Staking & markets hourly history offers aggregate, network and venue balances and recorded supply shares for 24/168 completed hours; reports incompatible registries, missing hours and adjacent-hour changes. Actual hourly token supply, hourly USD marks and other universal datasets still require Monitor exports.
+
+- v3.41: default near-spot linear zoom and optional full logarithmic range for aggregate, concentrated ticks and Liquidity Book; compact price axes and visible versus full inventory. Custom bounds, additional filters and verified executable depth remain pending.
