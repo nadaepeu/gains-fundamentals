@@ -227,3 +227,7 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Display vault redemption claims, physical collateral and share supply in visible blocks (v3.82); live verification pending.
 
 - [x] Reorder Trading Activity summary, settlement and current open PnL; collapse supporting financial and position records (v3.83). Further fee and exposure presentation pending.
+
+- [x] v3.95: gate redemption values on complete retained-state evidence and matching current-epoch requests.
+- [x] v3.96: show independent all-epoch scan coverage and nominal redemption window end; exact expiry and complete historical discovery still require live verification.
+- [ ] P0: complete outstanding withdrawal coverage and verified net trader PnL.

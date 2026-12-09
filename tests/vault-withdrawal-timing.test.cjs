@@ -69,10 +69,32 @@ assert.equal(run('withdrawalPhaseValue(row,recentWithdrawalSummary(row)).current
 ctx.row.price=2;
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/\$6.*Redemption not verified/);
 ctx.row.live.recentWithdrawals.rows=[{unlock_epoch:'7',shares:'4',collateral:'3'},{unlock_epoch:'9',shares:'2',collateral:'1'}];
-Object.assign(ctx.row.live.recentWithdrawals,{retained_candidate_count:2,checked_keys:2,failed_keys:0,redemption_checked_keys:1,redemption_failed_keys:0,redeemable_collateral:'2',past_candidate_count:1,past_checked_keys:1,past_failed_keys:0,past_epoch_remaining_shares:'3',continuous_scan_from_block:0});
+Object.assign(ctx.row.live.recentWithdrawals,{retained_candidate_count:2,checked_keys:2,failed_keys:0,recent_scan_ok:true,invalid_logs:0,redemption_state_complete:true,redemption_checked_keys:1,redemption_failed_keys:0,redeemable_collateral:'2',past_candidate_count:1,past_checked_keys:1,past_failed_keys:0,past_epoch_remaining_shares:'3',continuous_scan_from_block:0});
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/All retained pending capital[\s\S]*?All known active keys checked/);
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current redemption limits/);
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/Past-epoch residual shares/);
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/Recorded contiguous event scan: blocks 0–20/);
 ctx.row.live.recentWithdrawals.redemption_failed_keys=1;
 assert.doesNotMatch(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/\$4 · Sum/);
+
+ctx.row.live.recentWithdrawals.redemption_failed_keys=0;
+assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/\$4 · Sum/);
+for(const bad of [{redemption_state_complete:false},{redemption_state_complete:undefined},{recent_scan_ok:false},{invalid_logs:1},{checked_keys:1},{truncated:true},{redeemable_collateral:'4'}]){
+    const original={...ctx.row.live.recentWithdrawals};
+    Object.assign(ctx.row.live.recentWithdrawals,bad);
+    assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/Awaiting complete retained state and redemption checks/);
+    ctx.row.live.recentWithdrawals=original;
+}
+
+assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/All-epoch discovery coverage unavailable/);
+ctx.row.live.recentWithdrawals.all_epoch_scan_from_block=0;
+assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/All-epoch recorded event scan: blocks 0–20/);
+assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/ABI and RPC completeness not independently established/);
+ctx.row.live.recentWithdrawals.all_epoch_scan_from_block=21;
+assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/All-epoch discovery coverage unavailable/);
+ctx.row.live.recentWithdrawals.all_epoch_scan_from_block=10;
+assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/Earlier history remains unverified/);
+ctx.row.live.epoch.nominal_next_timestamp=1796900000;
+assert.match(run('recentWithdrawalEpochBars(row,recentWithdrawalSummary(row))'),/Estimated redemption window ends \(UTC\)/);
+ctx.row.live.epoch.nominal_next_timestamp=null;
+assert.doesNotMatch(run('recentWithdrawalEpochBars(row,recentWithdrawalSummary(row))'),/Estimated redemption window ends/);
