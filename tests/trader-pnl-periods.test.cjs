@@ -12,21 +12,26 @@ const detail=run('data=fixture;traderPnlBreakdown()');assert.match(detail,/Base 
 
 assert.match(run('data=fixture;traderPnlPanel(true)'),/href="#trading"/);
 assert.doesNotMatch(run('traderPnlPanel()'),/href="#trading"/);
-assert.match(src,/overviewPeriodFinancialPanel\(g,vp,f\)\+traderPnlPanel\(true,vp\)/);
+assert.match(src,/overviewPeriodFinancialPanel\(g,vp,f\).*traderPnlPanel\(true,vp\)/);
 
 ctx.fixture.observed_at='2026-12-09T12:00:00Z';
 const boundary=Date.parse('2026-12-09T00:00:00Z')/1000;
 ctx.fixture.aggregates.trader_pnl_periods.calendar_periods={};
-for(const [period,key,label,seconds] of [['1d','24h','Day',86400],['7d','7d','Week',604800],['30d','30d','Month (30 days)',2592000]]){
+for(const [period,key,label,seconds] of [['1d','24h','Day',86400],['7d','7d','Week',604800],['30d','30d','Month (30 days)',2592000],['365d','365d','Year (365 days)',31536000]]){
  const calendar=ctx.fixture.aggregates.trader_pnl_periods.calendar_periods;
  assert.match(run(`data=fixture;traderPnlPanel(true, '${period}')`),/Awaiting matching UTC boundary observations/);
  calendar[key]={expected_vaults:4,priced_vaults:2,observed_counter_change_end_mark_usd:'987',target_from_timestamp:boundary-seconds,target_to_timestamp:boundary};
  const selected=run(`traderPnlPanel(true, '${period}')`);
- assert.ok(selected.includes(label+' · vault counter change'));assert.match(selected,/987/);assert.match(selected,/Targets the selected completed UTC-day revenue window/);
+ assert.ok(selected.includes(label+' · vault counter change'));assert.match(selected,/987/);assert.match(selected,/Completed UTC-day windows/);assert.match(selected,/overview-selected-period/);
  calendar[key].target_to_timestamp-=86400;
  assert.match(run(`traderPnlPanel(true, '${period}')`),/Awaiting matching UTC boundary observations/);
 }
-for(const period of ['365d','all'])assert.match(run(`traderPnlPanel(true, '${period}')`),/Period not collected/);
+assert.match(run("traderPnlPanel(true, 'all')"),/All recovered · vault counter change/);
+ctx.fixture.aggregates.trader_pnl_periods.calendar_periods.all={scope:'earliest_common_recovered_boundary',expected_vaults:4,priced_vaults:4,observed_counter_change_end_mark_usd:'4321',target_from_timestamp:boundary-400*86400,target_to_timestamp:boundary};
+assert.match(run("traderPnlPanel(true, 'all')"),/4,321|4\.32K/);
+assert.match(run("traderPnlPanel(true, 'all')"),/not protocol inception/);
+ctx.fixture.aggregates.trader_pnl_periods.calendar_periods.all.priced_vaults=3;
+assert.doesNotMatch(run("traderPnlPanel(true, 'all')"),/4,321|4\.32K/);
 
 assert.match(run('data=fixture;dailyTraderCounterPanel()'),/Historical counter data unavailable/);
 ctx.fixture.aggregates.trader_pnl_periods.observed_at='2026-12-09T12:00:00Z';
@@ -50,7 +55,7 @@ ctx.fixture.aggregates.trader_pnl_periods.open_history.rows.push(ctx.fixture.agg
 assert.match(run('dailyOpenPnlPanel()'),/1 \/ 30/);
 console.log('Open PnL history: signed values, valid zero, partial network and position coverage, duplicate dates passed.');
 
-assert.match(run('data=fixture;traderRealizedPnlHistoryPreviewPanel()'),/Recent trader realized P&amp;L history/);assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/1 \/ 30/);assert.match(run("traderRealizedPnlHistoryPreviewPanel('trading')"),/Chain selection does not apply/);assert.match(src,/traderRealizedPnlHistoryPreviewPanel\('trading'\)/);assert.match(src,/overviewTradingSummary\(\)\+traderRealizedPnlHistoryPreviewPanel\('overview'\)/);
+assert.match(run('data=fixture;traderRealizedPnlHistoryPreviewPanel()'),/Recent trader realized P&amp;L history/);assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/1 \/ 30/);assert.match(run("traderRealizedPnlHistoryPreviewPanel('trading')"),/Chain selection does not apply/);assert.match(src,/traderRealizedPnlHistoryPreviewPanel\('trading'\)/);assert.match(src,/overviewTradingSummary\(\).*overviewVaultCoverage\(vp\).*traderRealizedPnlHistoryPreviewPanel\('overview'\)/);
 
 assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/Latest fully priced day/);
 assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/pnl-zero-line/);
