@@ -1,5 +1,19 @@
 # Fundamentals frontend backlog
 
+## Metric help rollout status (v3.32)
+
+- Shared help controls and initial exact-label definitions are implemented. Continue reviewing undocumented labels and context-specific definitions, chart headings and standalone renderers; keep the outstanding coverage checks in the backlog.
+
+## Overview reporting period and aggregate rows (high priority)
+
+- Make the Overview reporting-period selector the shared source of truth for every period-dependent widget, chart and comparison. Keep point-in-time stocks and native rolling windows explicitly labelled rather than relabelling them as period flows. Align completed UTC periods, use coverage-aware calculations, and show unavailable when the selected period is unsupported. Test every period and historical snapshot compatibility.
+- Give totals, subtotals and aggregate rows a consistent subtle contrasting background, including collapsed panels and dialogs; preserve the distinction under sorting, hover and dark mode. Apply the existing total-row convention to all verified aggregate rows, not ordinary data rows that merely contain the word total.
+
+## Vaults — pending ordinary LP withdrawal requests and protocol OC removals (P0)
+
+- Index the normal user request, cancellation and redemption lifecycle for collateral-vault share withdrawals on each supported deployment, including request epoch, target/eligible epoch, requested and remaining shares, underlying asset estimate at the observed share price, execution window, completed amount and status. Verify contract ABI/version and pinned state; handle partial redemptions, expiry, cancellations and reorgs. Retain historical checkpoints and expose incomplete coverage rather than treating missing requests as zero.
+- In Vaults, display pending LP outflows alongside but separately from governance scheduled OC/asset removal operations. Group by vault, network and eligible epoch, with upcoming totals, share of vault assets where comparable, underlying token units and USD where marked. Separate scheduled amounts from actual transfers, trader payouts and protocol fund removals. Do not assume the epoch feed request counter measures LP withdrawals. Add event links, history, alerts and coverage diagnostics.
+
 ## DEX full-price-range liquidity & aggregate depth (high priority)
 
 - Index every initialized tick or nonempty bin across the supported pool's entire price domain, not only a spot-centered window. Retain pinned block/hash, pool address, token addresses/decimals, tick spacing and scan checkpoints; support resumable scans and full-range positions. Distinguish complete, partial and unsupported coverage; do not assume unscanned ranges are empty.
