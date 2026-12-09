@@ -28,7 +28,7 @@ async function loadDailyGovernance(background=false,inspectOnly=false){
         dailyGovernance=v;dailyLatestInterval=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;dailyArchiveMonths=months;dailyMovementMonth=chosen;dailyGovernanceMessage='';
     }catch(e){if(request!==dailyMovementRequest||background&&local||inspectOnly)return false;dailyGovernanceMessage=dailyGovernance?'Previous archive retained; requested load failed.':'No published daily movement archive yet. Run the updated Monitor audit.';dailyMovementMonth=dailyGovernance?.archive_month||'recent';}
     const changed=JSON.stringify(before)!==JSON.stringify(dailyGovernance)||beforeMessage!==dailyGovernanceMessage||oldLatest!==dailyLatestInterval||oldMonth!==dailyMovementMonth;
-    if(!background&&data&&['#treasury','#distribution','#sources','#trading','#history'].includes(location.hash))render();
+    if(!background&&data&&['#treasury','#distribution','#sources','#trading','#history'].includes('#'+currentRoute()))render();
     return changed;
 }
 
@@ -153,7 +153,7 @@ function governanceMovementPanel(){
         `<details class="holdings-detail" data-pref="treasury/audit-balances"><summary>Pending balance changes</summary><p class="sub">Collateral units. Accruals may offset claims.</p>`+table(['Chain / vault','Before','After','Net change','Evidence'],pending,r=>[esc(chain(r.chain)+' / '+(r.vault||'Unknown')),fmt(r.before,8),fmt(r.after,8),colored(signed(r.net_change),num(r.net_change)),auditAddr(r.chain,r.token)])+'</details>'+
         `<details class="holdings-detail" data-pref="treasury/audit-coverage"><summary>Audit coverage (${checked}/${expected.length} claim scans)</summary>`+coverage+(issues.length?table(['Chain','Scan issue'],issues,r=>[esc(chain(r.chain)),esc(r.error)]):'<p class="sub">No reported scan errors in available chains.</p>')+'</details>'+controls);
 }
-function redrawGovernance(){if(data&&['#treasury','#sources'].includes(location.hash))render();}
+function redrawGovernance(){if(data&&['#treasury','#sources'].includes('#'+currentRoute()))render();}
 async function loadPublishedGovernance(explicit=false,background=false,inspectOnly=false){
     if(background&&local)return false;
     const before=governanceReport, beforeMessage=governanceMessage;

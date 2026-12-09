@@ -1,6 +1,6 @@
 const liveVaultRPC={arbitrum:[42161,'https://arb1.arbitrum.io/rpc'],base:[8453,'https://mainnet.base.org'],polygon:[137,'https://polygon-bor-rpc.publicnode.com'],megaeth:[4326,'https://mainnet.megaeth.com/rpc']};
 let liveVaultResults={},liveVaultBusy=false,liveVaultSource=null,lastAutomaticLiveVaultAttempt=0;
-function liveVaultRoute(){return ['', '#overview','#vaults','#trading'].includes(location.hash);}
+function liveVaultRoute(){return ['', '#overview','#vaults','#trading'].includes('#'+currentRoute());}
 function maybeRefreshLiveVaults(){if(!data||local||!autoRefresh||document.hidden||!liveVaultRoute()||liveVaultBusy||Date.now()-lastAutomaticLiveVaultAttempt<180000)return;lastAutomaticLiveVaultAttempt=Date.now();void refreshLiveVaults();}
 const LIVE_VAULT_MAX_AGE_MS=600000, PUBLISHED_VAULT_MAX_AGE_MS=7200000;
 function liveVaultBlockFresh(utc,now=Date.now()){const age=now-Date.parse(utc);return Number.isFinite(age)&&age>=-300000&&age<=LIVE_VAULT_MAX_AGE_MS;}
@@ -142,7 +142,7 @@ async function readLiveYieldChain(c,vs,days,rpc){
 }
 async function refreshVaultYield(){
     const source=data,p=currentRoute()==='overview'?valuationPeriod:yieldPeriod,days=yieldDays(p);if(!source||!days||liveYieldBusy)return;
-    const vs=location.hash==='#vaults'?filtered(source.vaults):arr(source.vaults),chains=[...new Set(vs.map(v=>v.chain))];
+    const vs=currentRoute()==='vaults'?filtered(source.vaults):arr(source.vaults),chains=[...new Set(vs.map(v=>v.chain))];
     if(liveYieldSource!==source){liveYieldMarks={};liveYieldMessage={};liveYieldSource=source;}
     liveYieldBusy=true;renderPreservingView();
     try{const results=await Promise.all(chains.map(async c=>{try{

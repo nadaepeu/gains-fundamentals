@@ -76,7 +76,7 @@ assert.equal(run(`(()=>{const v={chain:'base',contract:'0x'+'1'.repeat(40),asset
 assert.ok(run('allPeriodValuation()').includes('gTrade valuation across all periods'));
 assert.ok(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2,valuation_period_status:{"1d":{revenue:"incomplete_window"}}},"revenue","1d")').includes('Incomplete window'));
 assert.equal(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2},"revenue","1d")'),'2×');
-assert.ok(run('history()').includes('On-chain history'));
+assert.ok(run('historyPage()').includes('On-chain history'));
 assert.match(run(`(()=>{const old=audit().inventory_reconciliation;delete audit().inventory_reconciliation;const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/Not collected/);
 assert.match(run(`(()=>{const old=audit().inventory_reconciliation;audit().inventory_reconciliation={four_chain_status:'aggregate_mismatch',four_chain_effective_gns:'999999999',canonical_status:'backing_not_matched',canonical_adjusted_gns:'999999999',four_chain_residual_gns:'-0.000000000000000001',chains:[]};const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/-0\.000000000000000001/);
 assert.doesNotMatch(run(`(()=>{const old=audit().inventory_reconciliation;audit().inventory_reconciliation={four_chain_status:'aggregate_mismatch',four_chain_effective_gns:'999999999',canonical_status:'backing_not_matched',canonical_adjusted_gns:'999999999',chains:[]};const html=inventoryReconciliationPanel();audit().inventory_reconciliation=old;return html;})()`),/999,999,999/);
@@ -101,7 +101,7 @@ assert.match(run(`(()=>{const old=audit().delivery_history;audit().delivery_hist
 assert.doesNotMatch(run('supplyPage()'),/Legacy token &amp; NFT conversion exposure/);assert.match(run('supplyPage("bridges")'),/ApeChain GNS reconciliation/);assert.match(run('supplyPage("legacy")'),/id="supplyPeriod"/);assert.match(run('supplyPage()'),/id="supplySeries"/);
 const supply=run('supplyPage()');assert.equal(count(supply,/id="custodyMetric"/g),1);assert.equal(count(supply,/id="custodyUnit"/g),1);assert.ok(!supply.includes('<h2>Arbitrum · Official stake history (GNS)</h2>'));assert.equal(count(run('stakingExchangeSupplyCharts()'),/class="panel chart-card"/g),1);
 assert.ok(run('custodyUnit="pct";stakingExchangeSupplyCharts()').includes('history (% of supply)'));
-for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Governance operation history'],['vault','Protocol wallet vault receipts'],['wallet','Daily wallet movements']])assert.ok(run(`historyView='${mode}';history()`).includes(title),mode);
+for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Governance operation history'],['vault','Protocol wallet vault receipts'],['wallet','Daily wallet movements']])assert.ok(run(`historyView='${mode}';historyPage()`).includes(title),mode);
 assert.equal(run(`vaultCollateralUnit({asset_symbol:'gns'})`),'GNS');
 assert.equal(run(`displayTokenSymbol('gGNS')`),'gGNS');
 const stakingOverview=run(`distributionView='all';distribution()`);
@@ -115,8 +115,8 @@ assert.match(legacyPair,/Effective GNS \+ theoretical GFARM2 equivalent/);
 assert.doesNotMatch(stakingOverview,/Treasury LP price ranges/);
 assert.doesNotMatch(run(`distributionView='dex';distribution()`),/Treasury LP price ranges/);
 assert.match(run(`treasuryView='liquidity';treasury()`),/Treasury LP price ranges/);
-assert.doesNotMatch(run(`historyView='vault';history()`),/<h2>Independent vault event history<\/h2>/);
-assert.match(run(`historyView='wallet';history()`),/Daily wallet movements/);
+assert.doesNotMatch(run(`historyView='vault';historyPage()`),/<h2>Independent vault event history<\/h2>/);
+assert.match(run(`historyView='wallet';historyPage()`),/Daily wallet movements/);
 for(const [mode,title] of [['balances','Consolidated balances'],['activity','Daily wallet movements'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
 for(const [mode,title] of [['collection','Collection status'],['history','Historical flow coverage'],['wallets','Known wallets &amp; contracts'],['governance','Controller interface &amp; roles'],['markets','Native volume reconciliation'],['methods','Methodology and qualifications']])assert.ok(run(`sourceView='${mode}';sources()`).includes(title),mode);
 assert.equal(run('collateralScale'),'log');
@@ -637,7 +637,7 @@ assert.match(run(`(()=>{const d=a().gns_distribution,old=d.trader_staking;d.trad
 assert.doesNotMatch(run(`(()=>{const d=a().gns_distribution,old=d.trader_staking;d.trader_staking=[];try{return openPnlPanel()}finally{d.trader_staking=old}})()`),/Top open PnL gainers/);
 
 // Pool-wide bands preserve empty intervals, native units and selected pool failures.
-run(`selectedChain='all'; distributionView='dex'; a().gns_distribution.dex_liquidity_ranges={rows:[{chain:'base',address:'0xpool',pair:'GNS/USDC',venue:'Uniswap',status:'observed_window',spot_quote_per_gns:'0.2',quote_price_usd:'1',quote_currency:'USDC',block:1,initialized_ticks_read:2,bands:[{lower_quote_per_gns:'0.1',upper_quote_per_gns:'0.15',liquidity_raw:'0',gns_in_band:'0',quote_in_band:'0'},{lower_quote_per_gns:'0.15',upper_quote_per_gns:'0.25',liquidity_raw:'100',gns_in_band:'10',quote_in_band:'2'},{lower_quote_per_gns:'0.25',upper_quote_per_gns:'0.3',liquidity_raw:'0',gns_in_band:'0',quote_in_band:'0'}]},{chain:'polygon',address:'0xother',status:'read_or_validation_failed',bands:[]}]};poolLiquidityChoice='base/0xpool';poolLiquidityZoom='full'`);
+run(`selectedChain='all'; distributionView='dex'; a().gns_distribution.dex_liquidity_ranges={rows:[{chain:'base',address:'0xpool',pair:'GNS/USDC',venue:'Uniswap',status:'observed_window',spot_quote_per_gns:'0.2',quote_price_usd:'1',quote_price_timestamp:1000,timestamp:1000,quote_currency:'USDC',block:1,initialized_ticks_read:2,bands:[{lower_quote_per_gns:'0.1',upper_quote_per_gns:'0.15',liquidity_raw:'0',gns_in_band:'0',quote_in_band:'0'},{lower_quote_per_gns:'0.15',upper_quote_per_gns:'0.25',liquidity_raw:'100',gns_in_band:'10',quote_in_band:'2'},{lower_quote_per_gns:'0.25',upper_quote_per_gns:'0.3',liquidity_raw:'0',gns_in_band:'0',quote_in_band:'0'}]},{chain:'polygon',address:'0xother',status:'read_or_validation_failed',bands:[]}]};poolLiquidityChoice='base/0xpool';poolLiquidityZoom='full'`);
 assert.match(run('dexPoolLiquidity()'),/pool-liquidity-chart/);
 assert.match(run('dexPoolLiquidity()'),/Spot \$0\.2/);
 assert.match(run('dexPoolLiquidity()'),/height="0"/);

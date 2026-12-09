@@ -99,3 +99,5 @@
 - v3.40: Staking & markets hourly history offers aggregate, network and venue balances and recorded supply shares for 24/168 completed hours; reports incompatible registries, missing hours and adjacent-hour changes. Actual hourly token supply, hourly USD marks and other universal datasets still require Monitor exports.
 
 - v3.41: default near-spot linear zoom and optional full logarithmic range for aggregate, concentrated ticks and Liquidity Book; compact price axes and visible versus full inventory. Custom bounds, additional filters and verified executable depth remain pending.
+
+- v3.42: shareable section/subsection hash routes and DEX chain/pool/zoom/series/detail state, 20×/50×/100× logarithmic zoom, compact scan coverage with expandable exact bounds, quote-side native inventory and matched contract-balance diagnostics, and at/below-reference versus visible-range allocation tables. DEX pool selector and coverage table sort by venue name, pinned GNS balance or complete modeled LP value with missing values last; sort is shareable. Other page-specific filter sharing and executable swap depth remain pending.
