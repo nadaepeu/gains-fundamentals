@@ -1,9 +1,12 @@
 'use strict';
-const DASHBOARD_VERSION='3.19';
+const DASHBOARD_VERSION='3.20';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
-const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
+const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+compactAmountLabel(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
+// Shared display-only formatter; preserve small nonzero values and reuse Intl formatters.
+const compactNumberFormat=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
+function compactAmountLabel(value){const n=num(value);if(n===null)return '—';const abs=Math.abs(n);return (n<0?'−':'')+(abs>=1000?compactNumberFormat.format(abs):abs>0&&abs<0.0001?abs.toExponential(2):fmt(abs,abs<1?Math.max(4,Math.ceil(-Math.log10(abs||1))+2):2));}
 const link=(v,label='Contract')=>typeof v==='string'&&/^https:\/\//i.test(v)?`<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`:'—';
 const chain=v=>({arbitrum:'Arbitrum',base:'Base',polygon:'Polygon',megaeth:'MegaETH',ethereum:'Ethereum',apechain:'ApeChain'}[v]||v||'—');
 const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toISOString().replace('T',' ').slice(0,16)+' UTC':'—';
@@ -20,7 +23,7 @@ const info=t=>t?`<button type="button" class="info" data-info="${esc(t)}" aria-l
 const tone=(v,higher=true)=>num(v)===null||Number(v)===0?'':(Number(v)>0)===higher?' metric-good':' metric-bad';
 const colored=(text,v,higher=true)=>`<span class="metric-change${tone(v,higher)}">${esc(text)}</span>`;
 const kpi=(l,v,s='',tip='',change=null,higher=true,sources=[])=>`<div class="kpi${tone(change,higher)}"><div class="label">${esc(l)}${info(tip)}</div><div class="value${/^[−$+\d][\d,.%× GNSMKBT$−+-]*$/i.test(String(v))?' numeric-value':''}" style="--value-len:${Math.max(1,String(v??'—').length)}">${esc(v)}</div><small>${esc(s)}</small>${sources.length?`<div class="kpi-sources">${sources.map(([url,label])=>link(url,label)).join(' · ')}</div>`:''}</div>`;
-const tokenKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);if(n===null)return kpi(label,'—',sub,tip,change,higher,sources);const abs=Math.abs(n),short=abs>=1000?Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n):abs>0&&abs<.001?n.toExponential(2):fmt(n,abs<1?4:2);return kpi(label,short,sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value))+'" class="value');};
+const tokenKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);if(n===null)return kpi(label,'—',sub,tip,change,higher,sources);const short=compactAmountLabel(n);return kpi(label,short,sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value))+'" class="value');};
 const kpis=(...items)=>`<div class="kpis">${items.join('')}</div>`;
 // Keep source tables and calculations available without putting them in the default view.
 const researchDetails=(key,label,body)=>`<details class="holdings-detail research-details compact-section" data-pref="${esc(key)}"><summary>${esc(label)}</summary><div class="research-details-body">${body}</div></details>`;

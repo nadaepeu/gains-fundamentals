@@ -160,7 +160,7 @@ async function refreshVaultYield(){
 // Compact only display; retain numeric sort and exact source text on hover.
 function vaultAmount(value,unit='',sign=false){
     const n=num(value);if(n===null)return '—';
-    const abs=Math.abs(n),label=abs>=1000?Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(abs):abs>0&&abs<.001?abs.toExponential(2):fmt(abs,abs<1?4:2);
+    const label=compactAmountLabel(Math.abs(n));
     return `<span class="vault-amount" data-sort-number="${esc(String(n))}" title="${esc(String(value)+(unit?' '+unit:''))}">${n<0?'−':sign&&n>0?'+':''}${esc(label)}${unit?' '+esc(unit):''}</span>`;
 }
 const rawVaultCapital=(r,mode)=>mode==='current'?r.live?.claims:r.accounting?.capital_basis_units??(mode==='epoch'?r.live?.claims:null);

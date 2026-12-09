@@ -105,7 +105,7 @@ for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Go
 assert.equal(run(`vaultCollateralUnit({asset_symbol:'gns'})`),'GNS');
 assert.equal(run(`displayTokenSymbol('gGNS')`),'gGNS');
 const stakingOverview=run(`distributionView='all';distribution()`);
-assert.ok(stakingOverview.indexOf('<h2>Total GNS in staking and exchanges')<stakingOverview.indexOf('<h2>Legacy staking'));
+assert.ok(stakingOverview.indexOf('<h2>Total identified GNS holdings')<stakingOverview.indexOf('<h2>Legacy staking'));
 assert.ok(stakingOverview.indexOf('<h2>Legacy staking')<stakingOverview.indexOf('<h2>GNS staked by traders'));
 const legacyPair=run(`supplyCharts('legacy')`);
 assert.match(legacyPair,/^<div class="chart-grid-layout legacy-supply-pair">/);
@@ -448,7 +448,7 @@ for(const title of ['Effective GNS supply history','Contract supply (4 chains)',
 // Combined holdings charts belong to Protocol Overview, not distribution detail tabs.
 for(const view of ['all','staking','vault','cex','dex','delisting']){
  const html=run(`distributionView='${view}';distribution()`);
- assert.doesNotMatch(html,/id="distributionHistoryChoice"|id="distributionHistoryUnit"|<h2>Holdings changes over time<\/h2>|<h2>Total GNS in staking and exchanges — comparable observations<\/h2>|<h2>GNS backing gGNS history<\/h2>/,view);
+ assert.doesNotMatch(html,/id="distributionHistoryChoice"|id="distributionHistoryUnit"|<h2>Holdings changes over time<\/h2>|<h2>Total identified GNS holdings — comparable observations<\/h2>|<h2>GNS backing gGNS history<\/h2>/,view);
 }
 const holdingsOverview=run('overview()');assert.match(holdingsOverview,/<h2>GNS holdings history<\/h2>/);assert.match(holdingsOverview,/id="distributionHistoryChoice"/);assert.match(holdingsOverview,/365D %/);
 assert.doesNotMatch(run(`distributionView='all';distribution()`),/<h2>Official staking contracts<\/h2>/);assert.match(run(`distributionView='cex';distribution()`),/<h2>Centralized exchanges<\/h2>/);assert.match(run(`distributionView='dex';distribution()`),/<h2>Decentralized exchanges<\/h2>/);assert.match(run(`distributionView='all';distribution()`),/DEX discovery coverage/);
@@ -474,7 +474,7 @@ const holdingsFixture=run(`(()=>{const state=a(),old=state.gns_distribution,at=d
  const d={observed_at:data.observed_at,identified_holdings:{gns:'120',coverage_key:'same',complete_identified:true,read_count:3,expected_count:3},history:[entry('2026-12-06','100'),entry('2026-12-07','110'),entry('2026-12-07','999999999','other'),entry('2026-12-09','999999999')]};state.gns_distribution=d;
  const complete=overviewHoldingsHistory();distributionHistoryUnit='usd';const usdChart=overviewHoldingsHistory();distributionHistoryUnit='gns';d.identified_holdings={...d.identified_holdings,coverage_key:null,complete_identified:false,read_count:2};const partial=overviewHoldingsHistory();d.identified_holdings={...d.identified_holdings,coverage_key:'same',complete_identified:true,read_count:3};d.history=[entry('2026-12-06','100')];const single=overviewHoldingsHistory();return {complete,usdChart,partial,single};
  }finally{state.gns_distribution=old;data.observed_at=at;distributionHistoryChoice=choice;distributionHistoryUnit=unit;distributionPeriod=p;}})()`);
-assert.match(holdingsFixture.complete,/<h2>Total GNS in staking and exchanges history \(GNS\)<\/h2>/);assert.match(holdingsFixture.complete,/2 daily observations/);assert.doesNotMatch(holdingsFixture.complete,/999,999,999/);assert.match(holdingsFixture.usdChart,/<h2>Total GNS in staking and exchanges history \(USD\)<\/h2>/);assert.match(holdingsFixture.partial,/Partial observed balance/);assert.match(holdingsFixture.partial,/2 \/ 3/);assert.doesNotMatch(holdingsFixture.partial,/class="trend/);assert.match(holdingsFixture.single,/at least two are required/);assert.doesNotMatch(holdingsFixture.single,/class="trend/);
+assert.match(holdingsFixture.complete,/<h2>Total identified GNS holdings history \(GNS\)<\/h2>/);assert.match(holdingsFixture.complete,/2 daily observations/);assert.doesNotMatch(holdingsFixture.complete,/999,999,999/);assert.match(holdingsFixture.usdChart,/<h2>Total identified GNS holdings history \(USD\)<\/h2>/);assert.match(holdingsFixture.partial,/Partial observed balance/);assert.match(holdingsFixture.partial,/2 \/ 3/);assert.doesNotMatch(holdingsFixture.partial,/class="trend/);assert.match(holdingsFixture.single,/at least two are required/);assert.doesNotMatch(holdingsFixture.single,/class="trend/);
 
 
 assert.equal(run(`JSON.stringify(custodyPercentChanges([{day:'2026-12-06',observed_at:'2026-12-06T10:00:00Z',totals:{staking:{coverage_key:'a',gns:'100'}}},{day:'2026-11-30',observed_at:'2026-11-30T10:00:00Z',totals:{staking:{coverage_key:'b',gns:'50'}}},{day:'2026-11-07',observed_at:'2026-11-07T10:00:00Z',totals:{staking:{coverage_key:'a',gns:'0'}}}], 'totals','staking',{coverage_key:'a',gns:'120'},'2026-12-07T10:00:00Z'))`),'[20,null,null,null]');

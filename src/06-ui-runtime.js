@@ -59,13 +59,13 @@ function sortValue(cell){
 // Only compact large plain quantity values; never round prices, percentages, residuals or tiny amounts.
 function compactQuantityValue(raw,heading){
     // Do not abbreviate identifiers, rates, audit residuals or per-unit values.
-    if(/price|residual|return|ratio|%|rate|address|token id|block|\/ nft|rank|count|events|days|leverage|raw ABI|timestamp|fee bps|per share|assets\/share/i.test(heading))return null;
+    if(/price|residual|return|ratio|%|rate|address|token id|block|\/ nft|rank|\bcount\b|events|days|leverage|raw ABI|timestamp|fee bps|per share|assets\/share/i.test(heading))return null;
     const m=String(raw).match(/^([−+-]?)(\$?)(\d[\d,]*(?:\.\d+)?)(?: (GNS|WETH|ETH|USDC(?:\.e)?|USDT0?|DAI|BTCUSD|USDm|GFARM2|gGNS))?$/i);
     if(!m)return null;
     const [,sign,currency,digits,unit]=m;
-    if(!currency&&!unit&&!/\b(?:gns|balance|supply|units|amount|collateral|principal|collectible|minted|burned|claimed|shares|bought|sold|in|out|underlying|total|volume|revenue|fees|assets|notional|pnl|liquidity|reserve|net)\b/i.test(heading))return null;
-    const n=Number(digits.replace(/,/g,''));if(!Number.isFinite(n)||n<1)return null;
-    const short=sign+currency+(n>=1000?Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n):n.toLocaleString('en-US',{maximumFractionDigits:2}))+(unit?' '+unit:'');
+    if(!currency&&!unit&&!/\b(?:gns|balance|supply|units|amount|collateral|principal|collectible|mint(?:ed)?|burn(?:ed)?|refill|depletion|counter|claimed|shares|bought|sold|in|out|underlying|total|volume|revenue|fees|assets|notional|pnl|liquidity|reserve|net|deposited|borrowed|protected|held|debt|available)\b/i.test(heading))return null;
+    const n=Number(digits.replace(/,/g,''));if(!Number.isFinite(n)||n<1000)return null;
+    const short=sign+currency+compactAmountLabel(n)+(unit?' '+unit:'');
     return short===raw?null:short;
 }
 function compactQuantityCells(root){
@@ -130,12 +130,13 @@ function pageHealthRows(route,now=Date.now()){
         const ready=positions.filter(r=>num(r.price_range?.spot_quote_per_gns)>0&&num(r.price_range?.lower_quote_per_gns)>0&&num(r.price_range?.upper_quote_per_gns)>0);
         add('Treasury LP price ranges',positions.length>0&&ready.length===positions.length,ready.length+' / '+positions.length+' tracked GNS positions with pool spot and bounds. Not whole-pool liquidity coverage.');
     }
+    if(route==='distribution'&&distributionView==='lending'){const m=ag.lending_markets?.silo_v1?.latest;add('Silo lending market',siloMarketVerified(m)&&m.status==='ok',siloMarketVerified(m)?'Pinned market observations; account-level positions not indexed.':m?.reason||'Not collected.',m?.timestamp);}
     if(route==='distribution'&&distributionView==='dex'){const ps=filtered(ag.gns_distribution?.dex_liquidity_ranges?.rows||[]),excluded=filtered(ag.gns_distribution?.dex_liquidity_ranges?.excluded||[]);add('Pool-wide liquidity windows',ps.length>0&&ps.every(r=>r.status==='observed_window')&&!excluded.length,ps.filter(r=>r.status==='observed_window').length+' / '+ps.length+' supported pools with bounded tick windows; '+excluded.length+' excluded from quote universe pools. Not full price-range coverage.');}
     if(route==='overview'){const h=ag.gns_distribution?.identified_holdings;add('GNS holdings inventory',h?.complete_identified===true&&!!h.coverage_key,(h?.read_count??'?')+' / '+(h?.expected_count??'?')+' identified addresses read.',ag.gns_distribution?.observed_at||data.observed_at);}
     if(route==='distribution'&&!source.some(r=>r.dataset==='GNS holdings'))add('GNS address inventory',false,'Holdings coverage checks not published.');
     if(['overview','sources'].includes(route))for(const r of arr(ag.collection_integrity?.checks))add(r.check,r.status==='pass',r.detail);
     const ext=arr(ag.extended_source_health);
-    const extendedGroups=route==='sources'?['collection','nfts','vaults','dex','governance']:route==='overview'?['collection']:[];
+    const extendedGroups=route==='sources'?['collection','nfts','vaults','dex','governance','lending']:route==='overview'?['collection']:[];
     for(const r of ext.filter(r=>extendedGroups.includes(r.group)))rows.push({...r,freshness:sourceAgeState(r.observed_at,now)});
     if(route==='overview'&&!ext.some(r=>r.group==='collection'))add('Collection provenance',data.collection_version_status==='recorded','Raw collector version not independently recorded in legacy snapshots.');
     return rows;
