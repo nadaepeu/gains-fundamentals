@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.79';
+const DASHBOARD_VERSION='3.80';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -728,7 +728,9 @@ function pnlCollateralCoverage(chains=filtered(data.chains)){
         for(const x of rows){const id=x?.collateral_index;if(!x||!(id===null||count(id)&&id<=255)||ids.has(id)||!count(x.returned_rows)||!count(x.priced_rows)||x.priced_rows>x.returned_rows){valid=false;break;}ids.add(id);}
         if(!valid||rows.reduce((n,x)=>n+x.returned_rows,0)!==e.observed_rows||rows.reduce((n,x)=>n+x.priced_rows,0)!==e.included_rows)continue;
         for(const x of rows){const vs=arr(data.vaults).filter(v=>v.chain===c.chain&&x.collateral_index!==null&&v.collateral_index===x.collateral_index), gs=arr(e.vaults).filter(v=>v.collateral_index===x.collateral_index), g=gs.length===1?gs[0]:null;
-            const label=vs.length===1?(vs[0].asset_symbol||vs[0].vault):'Collateral #'+(x.collateral_index??'unknown');
+            const registry=arr(e.trading_collateral_registry).filter(v=>v.collateral_index===x.collateral_index&&v.status==='verified'&&typeof v.asset==='string'&&/^0x[0-9a-f]{40}$/i.test(v.asset));
+            const identity=registry.length===1?registry[0]:null;
+            const label=vs.length===1?(vs[0].asset_symbol||vs[0].vault):identity&&typeof identity.asset_symbol==='string'&&/^[A-Za-z0-9._-]{1,20}$/.test(identity.asset_symbol)?identity.asset_symbol:'Collateral #'+(x.collateral_index??'unknown');
             result.push({chain:c.chain,label,returned:x.returned_rows,priced:x.priced_rows,gross:g&&g.positions===x.priced_rows&&x.priced_rows>0?riskNumber(g.gross_net_usd):null});}
     }return result;
 }

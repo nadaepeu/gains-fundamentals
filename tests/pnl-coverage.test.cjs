@@ -20,3 +20,6 @@ let collateral=run('pnlCollateralCoverage()');assert.equal(collateral.length,2);
 run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.collateral_coverage[1].collateral_index=4');assert.equal(run('pnlCollateralCoverage().length'),0);
 
 reset();assert.match(run("overviewTradingSummary()"),/Gross open PnL · priced subset/);assert.match(run("overviewTradingSummary()"),/Before fees and realized adjustments/);
+reset();run(`Object.assign(data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate,{collateral_coverage:[{collateral_index:4,returned_rows:2,priced_rows:1}],vaults:[{collateral_index:4,positions:1,gross_net_usd:0}],trading_collateral_registry:[{collateral_index:4,status:'verified',asset:'0x'+'ab'.repeat(20),asset_symbol:'GNS'}]})`);
+assert.equal(run('pnlCollateralCoverage()[0].label'),'GNS');
+run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.trading_collateral_registry[0].asset_symbol="<script>"');assert.equal(run('pnlCollateralCoverage()[0].label'),'Collateral #4');
