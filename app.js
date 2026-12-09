@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.26';
+const DASHBOARD_VERSION='3.27';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -1594,9 +1594,9 @@ function vaults(view=vaultView){
     const heading=head('Vault health','Current collateral coverage, performance, rewards and historical accounting.')+sectionTabs('vault-view',view,vaultViews)+chooseChain();
     if(view==='performance')return heading+vaultYieldPanel()+vaultShareHistoryPanel();
     if(view==='rewards')return heading+rewardPanel();
-    if(view==='controls')return heading+liveVaultPanel('controls')+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
+    if(view==='controls')return heading+pendingVaultRemovalPanel()+liveVaultPanel('controls')+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
     if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+vaultCoverageTabs('vault-coverage',vaultCoverageMode)+liveVaultPanel('history')+observedEpochHistoryPanel()+vaultOCMonitoringPanel();
-    return heading+liveVaultPanel('overview');
+    return heading+pendingVaultRemovalPanel()+liveVaultPanel('overview');
 }
 const mintBurnColumns=[
   [
@@ -2283,6 +2283,69 @@ function timelockBatches(ops){const groups=new Map();for(const o of ops){let key
 const activeTimelock=o=>['waiting','ready','waiting for predecessor'].includes(o.status);
 function lockWhen(t){return num(t)===null?'Unavailable':dt(new Date(Number(t)*1000).toISOString());}
 function lockDelay(v){return num(v)===null?'Unavailable':Number(v)%86400===0?fmt(Number(v)/86400,0)+'d':fmt(Number(v)/3600,2)+'h';}
+// Scheduled direct vault calls are not LP withdrawal requests or executed transfers.
+// Decode retained ABI rather than trusting a rounded display amount or a label.
+const pendingVaultSelectors={
+    '0xe66a6e3b':{kind:'Asset removal',words:2,unit:'collateral'},
+    '0x6ce7dcc9':{kind:'Depletion',words:1,unit:'collateral'},
+    '0xb460af94':{kind:'Scheduled LP withdrawal',words:3,unit:'collateral'},
+    '0xba087652':{kind:'Scheduled LP redemption',words:3,unit:'shares'}
+};
+function pendingVaultCall(o,v){
+    const spec=pendingVaultSelectors[String(o.selector||'').toLowerCase()];
+    if(!spec)return null;
+    const base={o,v,kind:spec.kind,unit:spec.unit,amount:null,receiver:null,owner:null};
+    const abi=governanceABI(o.calldata,String(o.selector).toLowerCase());
+    const d=num(spec.unit==='shares'?v.share_decimals:v.asset_decimals);
+    if(!abi||abi.size!==32*spec.words||d===null||!Number.isInteger(d)||d<0||d>36)return base;
+    try{
+        const raw=BigInt('0x'+abi.word(0)),receiver=spec.words>=2?abi.address(32):null,owner=spec.words===3?abi.address(64):null;
+        if(o.requested_raw!=null&&String(o.requested_raw)!==raw.toString()||o.requested_unit!=null&&o.requested_unit!==spec.unit||o.requested_receiver!=null&&addressKey(o.requested_receiver)!==receiver||o.requested_owner!=null&&addressKey(o.requested_owner)!==owner)return base;
+        const amount=exactVaultAmount(raw,d).replace(/,/g,'');
+        return {...base,amount,raw,decimals:d,receiver,owner};
+    }catch{return base;}
+}
+function pendingVaultRequests(vaultRows=filtered(data.vaults),groups=timelockGroups()){
+    const vaultMap=new Map(vaultRows.map(v=>[v.chain+'/'+addressKey(v.contract),v])), unique=new Map(), conflicts=new Set();
+    let unidentified=0;
+    for(const o of timelockCalls(groups)){
+        const v=vaultMap.get(o.chain+'/'+addressKey(o.target));
+        if(!v||!pendingVaultSelectors[String(o.selector||'').toLowerCase()])continue;
+        const id=String(o.id||'').toLowerCase(),controller=addressKey(o.controller),index=o.index;
+        if(!/^0x[0-9a-f]{64}$/.test(id)||!controller||!Number.isSafeInteger(index)||index<0){if(activeTimelock(o))unidentified++;continue;}
+        const key=[o.chain,controller,id,index].join('/');
+        const fingerprint=JSON.stringify([o.status,addressKey(o.target),String(o.calldata||'').toLowerCase(),o.ready_at,o.requested_raw,o.requested_unit,o.requested_receiver,o.requested_owner]);
+        if(unique.has(key)&&unique.get(key).fingerprint!==fingerprint){conflicts.add(key);continue;}
+        unique.set(key,{o,v,fingerprint});
+    }
+    const rows=[...unique].filter(([key,x])=>!conflicts.has(key)&&activeTimelock(x.o)).map(([,x])=>pendingVaultCall(x.o,x.v));
+    rows.sort((a,b)=>(num(a.o.ready_at)??Infinity)-(num(b.o.ready_at)??Infinity));
+    return {rows,conflicts:conflicts.size,unidentified};
+}
+function pendingVaultRemovalPanel(){
+    const vaultRows=filtered(data.vaults),groups=timelockGroups(),{rows,conflicts,unidentified}=pendingVaultRequests(vaultRows,groups);
+    const sends=rows.filter(r=>r.kind==='Asset removal'),unknown=sends.filter(r=>r.amount===null).length;
+    const totals=new Map();
+    for(const r of sends){if(r.amount===null)continue;const unit=vaultCollateralUnit(r.v);if(unit==='collateral units')continue;const entry=totals.get(unit)||{raw:0n,decimals:r.decimals};const d=Math.max(entry.decimals,r.decimals);entry.raw=entry.raw*10n**BigInt(d-entry.decimals)+r.raw*10n**BigInt(d-r.decimals);entry.decimals=d;totals.set(unit,entry);}
+    const totalLabel=[...totals].map(([unit,e])=>vaultAmount(exactVaultAmount(e.raw,e.decimals).replace(/,/g,''),unit)).join(' · ');
+    const coverage=vaultRows.map(v=>{const g=groups.find(([c])=>c===v.chain)?.[1],q=arr(g?.vault_queue_coverage).find(x=>addressKey(x.address)===addressKey(v.contract));return {v,q,g};});
+    const complete=coverage.filter(x=>x.q?.indexed_controller_history_complete===true).length;
+    const observed=coverage.filter(x=>x.q&&arr(x.g?.controllers).length).length;
+    const oc=r=>r.kind==='Asset removal'&&r.v.accounting?.status==='formula_matched'&&r.v.oc_basis==='validated_reward_inclusive_capital'&&num(r.v.oc_units)!==null&&Number(r.v.oc_units)>0?Number(r.v.oc_units):null;
+    const ratios=new Map();for(const r of sends){const key=r.v.chain+'/'+addressKey(r.v.contract);const old=ratios.get(key)||{sum:0,unknown:false};if(r.amount===null)old.unknown=true;else old.sum+=Number(r.amount);ratios.set(key,old);}
+    const status=o=>({'waiting':'Waiting for delay','ready':'Ready at snapshot','waiting for predecessor':'Waiting for predecessor'}[o.status]||o.status);
+    const unit=r=>r.unit==='shares'?r.v.vault+' shares':vaultCollateralUnit(r.v);
+    return panel('Pending withdrawals & fund removals','Known active direct timelock calls targeting vaults. Amounts are scheduled, not executed; ordinary LP requests are not indexed here.',
+        `<div class="news-summary"><strong>${esc(sends.length?sends.length+' known active asset removal call(s)':observed?'No direct asset removal observed':'Queue evidence unavailable')}</strong><span>Published snapshot ${esc(dt(data.observed_at))}</span></div>`+
+        (totalLabel?`<div class="counter"><span>Known requested asset removals · by token symbol</span><strong>${totalLabel}</strong></div>`:'')+
+        (unknown||conflicts||unidentified?callout(`${unknown} asset removal amount(s) unavailable; ${conflicts} conflicting call identities and ${unidentified} unidentified active call(s) excluded. Totals are incomplete.`):'')+
+        (rows.length?table(['Vault / network','Scheduled action','Requested amount','Accounting OC','Total requested / OC','Recipient / share owner','Status at snapshot','Earliest execution UTC','Schedule'],rows,r=>{const capital=oc(r),g=ratios.get(r.v.chain+'/'+addressKey(r.v.contract));return [vaultLink(r.v),esc(r.kind),vaultAmount(r.amount,unit(r)),capital===null?'—':vaultAmount(r.v.oc_units,vaultCollateralUnit(r.v)),capital===null||!g||g.unknown||conflicts||unidentified?'—':pct(g.sum/capital*100),r.receiver?addressLink(r.o.chain,r.receiver)+(r.owner?' / '+addressLink(r.o.chain,r.owner):''):'—',esc(status(r.o)),esc(lockWhen(r.o.ready_at)),txLink(r.o.chain,r.o.transaction)];}):'<p class="sub">No known active direct vault asset calls displayed. Missing or partial indexes do not establish an empty queue.</p>')+
+        '<p class="sub">OC comparison uses the published reward-inclusive accounting OC, not cash available or a forecast of the post-execution vault. Scheduled depletion and LP share redemption are not included in asset-removal totals. Cross-chain symbol totals are nominal token amounts, not USD values.</p>'+
+        `<p class="sub">${observed}/${vaultRows.length} vaults with direct queue evidence; ${complete}/${vaultRows.length} with complete indexed direct controller history. Indirect or undiscovered routes may be missing.</p>`+
+        researchDetails('vault/pending-removal-coverage','Queue coverage by vault',table(['Vault','Direct index','Indirect routes','Reported active asset calls'],coverage,r=>[vaultLink(r.v),esc(!r.q?'Unavailable':r.q.indexed_controller_history_complete?'Complete direct index':'Partial direct index'),r.q?.indirect_routes_verified===true?'Verified':'Unverified',r.q?fmt(r.q.active_asset_calls,0):'—']))+
+        '<h4>Ordinary LP withdrawal requests</h4>'+callout('Not indexed — pending share requests, cancellation, eligible withdrawal epochs and remaining requested balances cannot yet be established. This is not a zero-request observation.')+
+        '<p class="sub"><a href="#timelocks">All timelock operations &amp; lifecycle →</a> · <a href="#treasury">Executed vault receipts &amp; OC reconciliation →</a></p>');
+}
 function vaultTimelockPanel(){
     const groups=timelockGroups(),ops=timelockCalls(groups),rows=filtered(data.vaults);
     return panel('Vault governance & withdrawal locks','Governance delays and LP withdrawal epochs are different controls.',table(['Vault','Owner delay','Manager delay','Withdrawal epochs','Active governance calls'],rows,v=>{
