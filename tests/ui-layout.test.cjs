@@ -106,7 +106,7 @@ assert.match(run(`(()=>{const old=audit().delivery_history;audit().delivery_hist
 assert.doesNotMatch(run('supplyPage()'),/Legacy token &amp; NFT conversion exposure/);assert.match(run('supplyPage("bridges")'),/ApeChain GNS reconciliation/);assert.match(run('supplyPage("legacy")'),/id="supplyPeriod"/);assert.match(run('supplyPage()'),/id="supplySeries"/);
 const supply=run('supplyPage()');assert.equal(count(supply,/id="custodyMetric"/g),1);assert.equal(count(supply,/id="custodyUnit"/g),1);assert.ok(!supply.includes('<h2>Arbitrum · Official stake history (GNS)</h2>'));assert.equal(count(run('stakingExchangeSupplyCharts()'),/class="panel chart-card"/g),1);
 assert.ok(run('custodyUnit="pct";stakingExchangeSupplyCharts()').includes('history (% of supply)'));
-for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Governance operation history'],['vault','Protocol wallet vault receipts'],['wallet','Daily wallet movements']])assert.ok(run(`historyView='${mode}';historyPage()`).includes(title),mode);
+for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Governance operation history'],['vault','Protocol wallet vault receipts'],['wallet','Wallet transactions']])assert.ok(run(`historyView='${mode}';historyPage()`).includes(title),mode);
 assert.equal(run(`vaultCollateralUnit({asset_symbol:'gns'})`),'GNS');
 assert.equal(run(`displayTokenSymbol('gGNS')`),'gGNS');
 const stakingOverview=run(`distributionView='all';distribution()`);
@@ -121,14 +121,14 @@ assert.doesNotMatch(stakingOverview,/Treasury LP price ranges/);
 assert.doesNotMatch(run(`distributionView='dex';distribution()`),/Treasury LP price ranges/);
 assert.match(run(`treasuryView='liquidity';treasury()`),/Treasury LP price ranges/);
 assert.doesNotMatch(run(`historyView='vault';historyPage()`),/<h2>Independent vault event history<\/h2>/);
-assert.match(run(`historyView='wallet';historyPage()`),/Daily wallet movements/);
+assert.match(run(`historyView='wallet';historyPage()`),/Wallet transactions/);
 
 const treasuryBalanceLayout=run("treasuryView='balances';treasury()");
 assert.ok(treasuryBalanceLayout.indexOf('<h2>Treasury accounts')<treasuryBalanceLayout.indexOf('<h2>Consolidated balances'));
 assert.match(treasuryBalanceLayout,/Exact token quantities and coverage/);
 assert.match(treasuryBalanceLayout,/Exact chain balances and fee shares/);
 
-for(const [mode,title] of [['balances','Consolidated balances'],['activity','Daily wallet movements'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
+for(const [mode,title] of [['balances','Consolidated balances'],['activity','External collateral'],['transactions','Wallet transactions'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
 for(const [mode,title] of [['collection','Collection status'],['history','Historical flow coverage'],['wallets','Known wallets &amp; contracts'],['governance','Controller interface &amp; roles'],['markets','Native volume reconciliation'],['methods','Methodology and qualifications']])assert.ok(run(`sourceView='${mode}';sources()`).includes(title),mode);
 assert.equal(run('collateralScale'),'linear');
 assert.equal(run('vaultCoverageMode'),'evolving');
@@ -254,7 +254,7 @@ assert.doesNotMatch(run('trading()'),/Protocol GNS buys &amp; sells|Swap and liq
 assert.match(run('trading("coverage")'),/Open market position coverage/);
 assert.doesNotMatch(run('trading()'),/Open market position coverage/);
 assert.doesNotMatch(run('vaults("overview")'),/Top open PnL gainers|Open market position coverage/);
-assert.match(run('treasuryView="activity";treasury()'),/Swap and liquidity transaction evidence/);
+assert.doesNotMatch(run('treasuryView="activity";treasury()'),/Swap and liquidity transaction evidence|Unverified token activity/);
 assert.ok(run(`(()=>{const old=dailyGovernance;try{dailyGovernance={daily:[],events:[],intervals:[],wallet_exchange_candidates:[]};const h=dailyMovementPanel('treasury');return h.includes('Protocol GNS buys &amp; sells')&&h.indexOf('Protocol GNS buys &amp; sells')<h.indexOf('<h3>Daily wallet movements</h3>');}finally{dailyGovernance=old;}})()`));
 assert.match(run('overview()'),/Total vault collateral/);
 assert.equal(run(`(()=>{const token=addressKey(data.chains.find(c=>c.chain==='arbitrum').token),counter='0xaf88d065e77c8cc2239327c5edb3a432268e5831',wallet='0x467fa8933ec756a52b84bdcdd538b581450ba91f',row={chain:'arbitrum',wallet,transaction:'0x'+'b'.repeat(64),incoming:[{token,units:'100',raw:'100000000000000000000'}],outgoing:[{token:counter,units:'20',raw:'20000000'}],router_verification:{status:'verified_router_exchange',router:'0x111111125421ca6dc452d289314280a0f8842a65',wallet,net_raw:{[token]:'100000000000000000000',[counter]:'-20000000'}}};return protocolGnsTrades([row]).length+':'+protocolGnsTrades([{...row,router_verification:{...row.router_verification,net_raw:{}}}]).length;})()`),'1:0');

@@ -12,9 +12,9 @@ assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Outflow").length
 assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Within tracked addresses").length'),1);
 assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Mint / burn / sink").length'),1);
 assert.equal(run('protocolFlowRows(report,"polygon").length'),0);
-assert.match(run('protocolFlowPanel(report,protocolFlowRows(report))'),/External asset flows/);
-assert.match(run('dailyGovernance=report;dailyMovementPanel("treasury")'),/External asset flows/);
-assert.doesNotMatch(run('dailyMovementPanel("staking")'),/External asset flows/);
+assert.match(run('protocolFlowPanel(report,protocolFlowRows(report))'),/External collateral flows/);
+assert.match(run('dailyGovernance=report;dailyMovementPanel("treasury")'),/External collateral flows/);
+assert.doesNotMatch(run('dailyMovementPanel("staking")'),/External collateral flows/);
 assert.equal(run('protocolFlowRows(report).filter(r=>r.scope==="Inflow").length'),1);
 assert.equal(run('String(protocolFlowSummary(report,protocolFlowRows(report)).groups[0].inRaw)'), '1000000');
 assert.equal(run('String(protocolFlowSummary(report,protocolFlowRows(report)).groups[0].outRaw)'), '2000000');
@@ -62,3 +62,36 @@ assert.match(run('flowAssetCell({chain:"base",token:fixture.chains[0].token})'),
 assert.match(run('flowAssetContract({chain:"base",token:fixture.chains[0].token},true)'),new RegExp('data-address="'+token+'"'));
 assert.match(fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),/id="flowDrillMode"><option value="important" selected>/);
 console.log('Important asset transactions: material multi-log ranking, today UTC, latest retained day, direction, all view and exact contract links passed.');
+// External collateral excludes known protocol custody, direct wallet interactions with LP pools
+// and fully reconciled wallet swaps, but does not hide unrelated third-party transfers.
+const pool=addr(6),manager=addr(7),stake=addr(9),spam=addr('a'),counter=addr('b'),router=addr('c');
+ctx.fixture2={chains:[{chain:'arbitrum',configured_treasury:safe,diamond,token}],vaults:[{chain:'arbitrum',vault:'gUSDC',contract:vault,asset:counter}],dex_positions:[{chain:'arbitrum',pool,manager,tokens:[{token,symbol:'GNS'},{token:counter,symbol:'USDC'}]}],wallet_tokens:[],aggregates:{address_aliases:{rows:[{chain:'arbitrum',address:stake,category:'staking',attribution:'configured'}]}}};
+const arb=(from,to,idx,more={})=>({...event(from,to,idx,{chain:'arbitrum',token:counter,transaction:txId(idx+1000),...more})});
+const swapTx=txId(999),mismatchTx=txId(998);
+const swap=(transaction)=>({chain:'arbitrum',wallet:safe,transaction,incoming:[{token,units:'100',raw:'100000000'}],outgoing:[{token:counter,units:'20',raw:'20000000'}],router_verification:{status:'verified_router_exchange',router:'0x111111125421ca6dc452d289314280a0f8842a65',wallet:safe,net_raw:{[token]:'100000000',[counter]:'-20000000'}}});
+ctx.report2={daily:[],intervals:[],wallet_exchange_candidates:[swap(swapTx),swap(mismatchTx)],events:[arb(safe,pool,1),arb(pool,safe,2),arb(safe,vault,3),arb(safe,stake,4),arb(safe,other,5,{raw:'50000000000'}),arb(safe,other,6,{token:spam}),arb(safe,manager,7),arb(vault,other,8),arb(safe,router,9,{transaction:swapTx,raw:'20000000'}),arb(router,safe,10,{transaction:swapTx,token,raw:'100000000'}),arb(safe,router,11,{transaction:mismatchTx,raw:'20000000'}),arb(router,safe,12,{transaction:mismatchTx,token,raw:'100000000'}),arb(safe,other,13,{transaction:mismatchTx,raw:'1000000'}),arb(other,pool,14)]};
+run('data=fixture2;selectedChain="all";dailyMovementFrom="";dailyMovementTo="";dailyMovementDay="all";dailyGovernance=report2');
+assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="LP pool interaction").length'),2);
+assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="Protocol custody interaction").length'),1);
+assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="Verified wallet exchange").length'),2);
+assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="Within tracked addresses").length'),1);
+assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===5).scope'),'Outflow');
+assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===7).scope'),'Outflow'); // shared manager not assumed owned
+assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===8).scope'),'Outflow'); // trader custody remains separate from wallet ownership
+assert.equal(run('protocolFlowRows(report2).filter(r=>r.transaction==="'+mismatchTx+'"&&["Inflow","Outflow"].includes(r.scope)).length'),3);
+assert.equal(run('protocolFlowRows(report2).some(r=>r.log_index===14)'),false); // pool itself isn't a tracked wallet
+assert.equal(run('walletLedgerSelection(protocolFlowRows(report2)).supported.length'),12);
+assert.equal(run('walletLedgerSelection(protocolFlowRows(report2),"all","all","wallets").filtered.length'),11);
+assert.equal(run('walletLedgerSelection(protocolFlowRows(report2),"LP pool interaction").filtered.length'),2);
+const ext=run('dailyMovementPanel("treasury","external")'),ledger=run('dailyMovementPanel("treasury","ledger")');
+assert.doesNotMatch(ext,new RegExp(spam));assert.doesNotMatch(ledger,new RegExp(spam));assert.doesNotMatch(ext,/Supported-token transaction ledger|Protocol GNS buys/);assert.match(ledger,/Supported-token transaction ledger/);
+assert.match(ext,/flow-preserve-links/);assert.match(ledger,/flow-preserve-links/);assert.match(ledger,new RegExp('https://arbiscan.io/address/'+counter));
+assert.equal(run('viewState("treasury")[1].includes("transactions")'),true);
+console.log('External collateral classification: LP pool, configured custody, verified exchange, unrelated legs, shared manager, exact asset whitelist, ledger and separate route passed.');
+// A shared position manager is excluded only with matching liquidity receipt evidence.
+const lpTx=txId(1100);
+ctx.report2.events.push(arb(safe,manager,100,{transaction:lpTx}));
+ctx.report2.wallet_exchange_candidates.push({chain:'arbitrum',wallet:safe,transaction:lpTx,swap_events:[{emitter:manager,category:'liquidity',receipt_block_hash:txId(1111)}]});
+assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===100).scope'),'LP pool interaction');
+assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===7).scope'),'Outflow');
+console.log('Shared manager exclusion requires matching liquidity receipt evidence.');

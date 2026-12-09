@@ -96,7 +96,46 @@ function protocolFlowRows(report,chainFilter=selectedChain){
         if(!old||old.decimals===null&&dec!==null)logs.set(id,{...e,from,to,token,transaction:tx,source,recipient,scope,decimals:dec,fingerprint});
         if(old){const merged=logs.get(id);merged.source=source||old.source;merged.recipient=recipient||old.recipient;if(!sink(from)&&!sink(to))merged.scope=merged.source&&merged.recipient?'Within tracked addresses':merged.source?'Outflow':'Inflow';}
     }
-    return [...logs].filter(([id])=>!conflicts.has(id)).map(([,e])=>e).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
+    return classifyProtocolFlowRows(report,[...logs].filter(([id])=>!conflicts.has(id)).map(([,e])=>e)).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
+}
+// A pool holding a treasury LP position is shared custody, not an owned wallet.
+// Separate direct wallet/pool interactions for review rather than claiming they are internal capital.
+function classifyProtocolFlowRows(report,rows){
+    const walletLabels=new Set(['DAO treasury','Operating wallet']), poolTokens=new Set(), managerTokens=new Set(), custodyContracts=new Set(), walletTx=new Map();
+    for(const a of arr(data?.aggregates?.address_aliases?.rows)){
+        const address=addressKey(a.address),roles=arr(a.roles).length?a.roles:[a];
+        if(address&&roles.some(r=>['staking','legacy_staking'].includes(r.category)&&r.attribution==='configured'))custodyContracts.add(a.chain+'/'+address);
+    }
+    for(const p of arr(data?.dex_positions)){
+        const pool=addressKey(p.pool),manager=addressKey(p.manager);if(!pool)continue;
+        for(const t of arr(p.tokens)){const token=addressKey(t.token);if(token){poolTokens.add([p.chain,pool,token].join('/'));if(manager)managerTokens.add([p.chain,manager,token].join('/'));}}
+    }
+    const external=r=>['Inflow','Outflow'].includes(r.scope), walletSide=r=>walletLabels.has(r.source)?r.from:walletLabels.has(r.recipient)?r.to:null;
+    for(const r of rows){const wallet=walletSide(r);if(!wallet)continue;const k=[r.chain,r.transaction,wallet].join('/');if(!walletTx.has(k))walletTx.set(k,[]);walletTx.get(k).push(r);}
+    const exchanges=new Set(),liquidityEvidence=new Set();
+    for(const e of arr(report?.wallet_exchange_candidates)){
+        const tx=String(e.transaction||'').toLowerCase(),wallet=addressKey(e.wallet);if(!wallet||!/^0x[0-9a-f]{64}$/.test(tx))continue;
+        for(const log of arr(e.swap_events)){const emitter=addressKey(log.emitter);if(emitter&&log.category==='liquidity'&&/^0x[0-9a-f]{64}$/i.test(log.receipt_block_hash||''))liquidityEvidence.add([e.chain,tx,wallet,emitter].join('/'));}
+    }
+    for(const e of protocolGnsTrades(arr(report?.wallet_exchange_candidates))){
+        const k=[e.chain,String(e.transaction).toLowerCase(),addressKey(e.wallet)].join('/'),legs=walletTx.get(k)||[];
+        if(!legs.length||legs.some(r=>!external(r)||!walletKnownToken(r)))continue;
+        // Match gross retained wallet legs to the receipt's two net legs. Do not hide unrelated
+        // same-transaction transfers, incomplete evidence or a conflicting amount.
+        const expected=new Map();for(const [side,sign] of [['incoming',1n],['outgoing',-1n]])for(const t of arr(e[side])){
+            const token=addressKey(t.token);if(token&&/^\d+$/.test(String(t.raw)))expected.set(token,sign*BigInt(t.raw));
+        }
+        const actual=new Map(),directions=new Map();for(const r of legs){const sign=r.scope==='Inflow'?1n:-1n;actual.set(r.token,(actual.get(r.token)||0n)+sign*BigInt(r.raw));if(!directions.has(r.token))directions.set(r.token,new Set());directions.get(r.token).add(r.scope);}
+        if(expected.size===2&&actual.size===2&&[...expected].every(([t,n])=>actual.get(t)===n&&directions.get(t)?.size===1))exchanges.add(k);
+    }
+    return rows.map(r=>{
+        if(!external(r))return r;const other=r.scope==='Outflow'?r.to:r.from;
+        if(custodyContracts.has(r.chain+'/'+other))return {...r,scope:'Protocol custody interaction'};
+        const wallet=walletSide(r);if(!wallet)return r;
+        if(exchanges.has([r.chain,r.transaction,wallet].join('/')))return {...r,scope:'Verified wallet exchange'};
+        if(poolTokens.has([r.chain,other,r.token].join('/'))||managerTokens.has([r.chain,other,r.token].join('/'))&&liquidityEvidence.has([r.chain,r.transaction,wallet,other].join('/')))return {...r,scope:'LP pool interaction'};
+        return r;
+    });
 }
 // Observed boundary transfers: no internal hops, mint/burn, or double-counted logs.
 function protocolFlowSummary(report,rows){
@@ -166,9 +205,10 @@ function renderProtocolFlowDrill(){
 function openProtocolFlowDrill(key){
     const d=protocolFlowDrills.get(key);if(!d)return;
     activeProtocolFlowDrill={drill:d,direction:'all',mode:'important',page:1};
+    if(d.rows.some(r=>r.scope==='Outflow'))activeProtocolFlowDrill.direction='Outflow';
     $('flowDrillTitle').textContent=chain(d.group.chain)+' · '+d.symbol+' transactions';
     $('flowDrillScope').innerHTML='Asset contract: '+flowAssetContract(d.group,true)+' · '+esc((d.archive==='recent'?'Recent archive':d.archive)+(d.from?' · From '+d.from:'')+(d.to?' · To '+d.to:'')+(d.activePeriod!=='all'?' · Active period '+d.activePeriod:'')+(d.period?' · Bucket '+d.period:''));
-    $('flowDrillDirection').value='all';$('flowDrillMode').value='important';renderProtocolFlowDrill();$('flowDrillDialog').showModal();
+    $('flowDrillDirection').value=activeProtocolFlowDrill.direction;$('flowDrillMode').value='important';renderProtocolFlowDrill();$('flowDrillDialog').showModal();
 }
 function protocolFlowPanel(report,rows,activePeriod='all'){
     protocolFlowDrills=new Map();
@@ -193,31 +233,46 @@ function protocolFlowPanel(report,rows,activePeriod='all'){
     for(const g of s.groups)expected.delete(g.chain+'/'+g.token);
     const noEvidence=[...expected.values()].sort((a,b)=>String(walletKnownToken(a)).localeCompare(String(walletKnownToken(b)))||a.chain.localeCompare(b.chain));
 
-    const renderRows=rs=>table(['UTC time','Network','Asset','Direction','Amount','USD · day mark','From','To','Transaction'],rs.slice(0,200),r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),addressLink(r.chain,r.token,walletKnownToken(r)||'Unverified token'),esc(r.scope),r.decimals===null?esc(r.raw+' raw'):vaultAmount(signedWalletRawUnits(r.raw,r.decimals)),walletKnownToken(r)?usd(s.value(r)):'—',addressLink(r.chain,r.from,r.source||r.from),addressLink(r.chain,r.to,r.recipient||r.to),txLink(r.chain,r.transaction)]);
-    return panel('External asset flows · wallets & contracts','Observed ERC-20 inflows and outflows across the tracked DAO, operating wallet, vault and Trading Diamond perimeter. Internal transfers and mint/burn are separate. Trading custody flows are not treasury revenue or expenditure.',
+    return panel('External collateral flows','Observed supported ERC-20 transfers across the tracked protocol perimeter. Internal transfers, identified LP pool and configured staking custody interactions, verified wallet exchanges and mint/burn are excluded.', '<span class="flow-preserve-links"></span>'+
         kpis(kpi('Observed inflow · priced subset',partialUsd(sum('inUsd'),sum('inPriced'),sum('inCount')),fmt(sum('inCount'),0)+' supported-token logs'),kpi('Observed outflow · priced subset',partialUsd(sum('outUsd'),sum('outPriced'),sum('outCount')),fmt(sum('outCount'),0)+' supported-token logs'),kpi('Observed net · priced subset',priced?usd(sum('inUsd')-sum('outUsd')):'—','In minus out; incomplete scans / marks may change sign'),kpi('USD valuation coverage',fmt(priced,0)+' / '+fmt(s.verified.length,0),'Supported-token observations priced'))+
-        '<p class="sub">Selected network and dates. Amounts are observed, not complete period totals. Token contracts are kept separate across networks; WETH is not native ETH. Native ETH/POL, bridge matching, POL pool custody and untracked addresses are not covered. Swaps and bridges can cross the tracked boundary without changing beneficial ownership. USD uses retained day marks.</p>'+
+        '<p class="sub">Selected network and dates. Amounts are observed, not complete period totals. Token contracts are kept separate across networks; WETH is not native ETH. Native ETH/POL, unmatched bridges and untracked addresses are not covered. LP pool interactions are identified using current recorded positions, not proof of historical LP ownership. Unidentified swaps or bridges may remain. USD uses retained day marks.</p>'+
         (s.groups.length?table(flowHeaders,s.groups,flowCells):callout('No supported external transfer observations retained for this selection. This is not evidence of zero flows.'))+
         (noEvidence.length?`<details class="holdings-detail"><summary>Supported assets without retained external observations (${noEvidence.length})</summary>${table(['Network','Asset','Inflow','Outflow','Net'],noEvidence,g=>[esc(chain(g.chain)),flowAssetCell(g),'—','—','—'])}<p class="sub">No observations retained in this selection; not proof of zero activity.</p></details>`:'')+
         '<h3>External flows by custody type</h3>'+table(['Tracked endpoint','Inflow USD','Outflow USD','Net USD · priced subset','Priced logs'],split,g=>[esc(g.label),partialUsd(g.inUsd,g.inPriced,g.inCount),partialUsd(g.outUsd,g.outPriced,g.outCount),g.inPriced+g.outPriced?usd(g.inUsd-g.outUsd):'—',fmt(g.inPriced+g.outPriced,0)+' / '+fmt(g.inCount+g.outCount,0)])+
         `<details class="holdings-detail"><summary>Flows by selected time grouping (${byPeriod.length})</summary>${table(['UTC period',...flowHeaders],byPeriod,g=>[esc(g.period),...flowCells(g)])}</details>`+
-        `<details class="holdings-detail"><summary>Supported-token transactions (${s.verified.length})</summary>${renderRows(s.verified)}${s.verified.length>200?'<p class="sub">Latest 200 logs shown here. Use the asset transaction buttons for all retained matching logs.</p>':''}</details>`+
-        `<details class="holdings-detail"><summary>Internal transfers and mint / burn (${s.internal.length})</summary>${renderRows(s.internal)}</details>`+
-        `<details class="holdings-detail"><summary>Unverified external tokens (${s.unknown.length})</summary>${renderRows(s.unknown)}</details>`+
+        `<p class="sub">${s.internal.filter(walletKnownToken).length} supported internal, custody, LP-related, exchange or mint/burn logs excluded. See Wallet transactions for retained evidence. Unverified token contracts are hidden.</p>`+
         `<details class="holdings-detail"><summary>Recorded scan coverage (${relevantScans.length})</summary><p class="sub">${contracts.length} recorded contract intervals; ${contracts.filter(r=>r.incoming_complete===true&&r.outgoing_complete===true).length} complete in both directions. Counts do not establish continuous coverage. Date range only; active bucket may be narrower.</p>${table(['Network / address','Interval end UTC','Incoming','Outgoing'],relevantScans.slice(0,100),r=>[esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet,r.source_label||r.role),esc(dt(r.after_utc)),esc(r.incoming_complete===true?'Complete as reported':'Incomplete'),esc(r.outgoing_complete===true?'Complete as reported':'Incomplete')])}</details>`);
 }
 
-function dailyMovementPanel(role){
-    const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':'Wallet activity';
+let walletLedgerScope='all',walletLedgerAsset='all',walletLedgerEndpoint='wallets',walletLedgerPage='1';
+function walletLedgerSelection(rows,scope='all',asset='all',endpoint='all',page='1'){
+    const supported=rows.filter(walletKnownToken), assetKey=r=>r.chain+'/'+r.token;
+    const filtered=supported.filter(r=>(scope==='all'||r.scope===scope)&&(asset==='all'||assetKey(r)===asset)&&(endpoint!=='wallets'||[r.source,r.recipient].some(x=>['DAO treasury','Operating wallet'].includes(x))));
+    const pages=Math.max(1,Math.ceil(filtered.length/FLOW_DRILL_PAGE_SIZE)),current=Math.max(1,Math.min(pages,Number(page)||1));
+    return {supported,filtered,rows:filtered.slice((current-1)*FLOW_DRILL_PAGE_SIZE,current*FLOW_DRILL_PAGE_SIZE),pages,current};
+}
+function walletTransactionLedger(report,rows){
+    const s=protocolFlowSummary(report,rows),supported=rows.filter(walletKnownToken);
+    const assets=new Map();for(const r of supported)assets.set(r.chain+'/'+r.token,chain(r.chain)+' · '+displayTokenSymbol(walletKnownToken(r))+' · '+r.token.slice(0,8)+'…'+r.token.slice(-4));
+    const asset=assets.has(walletLedgerAsset)?walletLedgerAsset:'all',p=walletLedgerSelection(rows,walletLedgerScope,asset,walletLedgerEndpoint,walletLedgerPage);
+    const addr=(r,x,label)=>link(explorers[r.chain]+'/address/'+x,(label?label+' · ':'')+x.slice(0,8)+'…'+x.slice(-4));
+    const scopes=['Inflow','Outflow','Within tracked addresses','LP pool interaction','Protocol custody interaction','Verified wallet exchange','Mint / burn / sink'];
+    return panel('Supported-token transaction ledger','Retained ERC-20 logs only; unrecognized contracts are excluded. A transaction can contain several transfer logs. Internal movements and swaps are not expenditure. LP pool interaction is a review category, not proof of ownership or liquidity action.', '<span class="flow-preserve-links"></span>'+`<div class="wallet-movement-controls">${selector('walletLedgerScope',[['all','All classifications'],...scopes.map(x=>[x,x])],walletLedgerScope)}${selector('walletLedgerAsset',[['all','All supported assets'],...assets],asset)}${selector('walletLedgerEndpoint',[['all','All tracked endpoints'],['wallets','DAO / operating wallets only']],walletLedgerEndpoint)}${selector('walletLedgerPage',Array.from({length:p.pages},(_,i)=>[String(i+1),'Page '+(i+1)+' / '+p.pages]),String(p.current))}</div>`+
+    `<p class="sub">${fmt(p.filtered.length,0)} of ${fmt(p.supported.length,0)} supported logs · Page ${p.current} / ${p.pages} · ${fmt(new Set(p.filtered.map(r=>r.chain+'/'+r.transaction)).size,0)} transactions</p>`+
+    table(['UTC time','Network','Asset','Classification','Amount · exact','USD · day mark','From','To','Transaction','Log index'],p.rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(r.scope),esc(signedWalletRawUnits(r.raw,r.decimals)??r.raw+' raw'),usd(s.value(r)),addr(r,r.from,r.source),addr(r,r.to,r.recipient),txLink(r.chain,r.transaction),esc(r.log_index)]));
+}
+function dailyMovementPanel(role,view='legacy'){
+    const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':view==='external'?'External collateral':view==='ledger'?'Wallet transactions':'Wallet activity';
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
     const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">Daily archive JSON ↗</a></p>`;
     const desc=staking?'Staking custody is separate from DAO assets.':'ERC-20 movements by wallet. Transfers between the treasury and operating wallet appear in both ledgers; claims are not additive.';
-    if(!report)return panel(title,desc,(!staking?'<h3>Daily wallet movements</h3>':'')+source+callout(dailyGovernanceMessage||'Loading daily archive…'));
+    if(!report)return panel(title,desc,(!staking&&view==='legacy'?'<h3>Daily wallet movements</h3>':'')+source+callout(dailyGovernanceMessage||'Loading daily archive…'));
     const scope=r=>(r.role===role||!staking&&['governance_claim','operating'].includes(r.role))&&(selectedChain==='all'||r.chain===selectedChain);
     const inRange=r=>(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo);
     const active=report.daily.filter(r=>scope(r)&&inRange(r)&&activeMovement(r)&&movementBucket(r.day,dailyMovementGroup));
     const outgoing=staking?[]:protocolFlowRows(report).filter(inRange);
-    const days=[...new Set([...active,...outgoing].map(r=>movementBucket(r.day,dailyMovementGroup)))].sort().reverse();
+    const dayRows=!staking&&view!=='legacy'?outgoing.filter(r=>walletKnownToken(r)&&(view!=='external'||['Inflow','Outflow'].includes(r.scope))):[...active,...outgoing];
+    const days=[...new Set(dayRows.map(r=>movementBucket(r.day,dailyMovementGroup)))].sort().reverse();
     const day=days.includes(dailyMovementDay)?dailyMovementDay:'all', choose=r=>day==='all'||movementBucket(r.day,dailyMovementGroup)===day;
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup),periodLabel=({day:'UTC day',week:'Week starting (UTC Monday)',month:'UTC month',period:'Selected period'})[dailyMovementGroup];
     const events=report.events.filter(r=>scope(r)&&inRange(r)&&choose(r)).slice(0,200);
@@ -230,6 +285,11 @@ function dailyMovementPanel(role){
     const groups=selector('dailyMovementGroup',[['day','Daily'],['week','Weekly'],['month','Monthly'],['period','Selected period total']],dailyMovementGroup);
     const activePeriod=dailyMovementGroup==='period'?'':selector('dailyMovementDay',[['all','All active '+({day:'days',week:'weeks',month:'months'})[dailyMovementGroup]],...days.map(d=>[d,d])],day);
     const dateForm=`<form id="walletMovementRange" class="wallet-date-range"><div class="filters"><label for="walletMovementFrom">From (UTC)</label><input id="walletMovementFrom" type="date" value="${esc(dailyMovementFrom)}"></div><div class="filters"><label for="walletMovementTo">To (UTC)</label><input id="walletMovementTo" type="date" value="${esc(dailyMovementTo)}"></div><div class="wallet-date-actions"><button type="submit">Apply</button><button type="button" id="walletMovementClear">Clear</button></div></form>`;
+    if(!staking&&view!=='legacy'){
+        const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
+        const selected=outgoing.filter(choose);
+        return panel(title,view==='external'?'Explore observed movements to or from outside the tracked perimeter.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?protocolFlowPanel(report,selected,day):walletTransactionLedger(report,selected)+protocolGnsTradesPanel(filtered(report.wallet_exchange_candidates).filter(r=>inRange(r)&&choose(r)),dailyMovementGroup,periodLabel))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
+    }
     return panel(title,desc,'<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+
         `<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`+
         (!staking?protocolFlowPanel(report,outgoing.filter(choose),day)+protocolGnsTradesPanel(filtered(report.wallet_exchange_candidates).filter(r=>inRange(r)&&choose(r)),dailyMovementGroup,periodLabel)+'<h3>Daily wallet movements</h3>':'')+
