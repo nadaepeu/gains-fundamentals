@@ -14,10 +14,16 @@ assert.match(run('data=fixture;traderPnlPanel(true)'),/href="#trading"/);
 assert.doesNotMatch(run('traderPnlPanel()'),/href="#trading"/);
 assert.match(src,/overviewPeriodFinancialPanel\(g,vp,f\)\+traderPnlPanel\(true,vp\)/);
 
-for(const [period,key] of [['1d','24h'],['7d','7d'],['30d','30d']]){
+ctx.fixture.observed_at='2026-12-09T12:00:00Z';
+const boundary=Date.parse('2026-12-09T00:00:00Z')/1000;
+ctx.fixture.aggregates.trader_pnl_periods.calendar_periods={};
+for(const [period,key,label,seconds] of [['1d','24h','Day',86400],['7d','7d','Week',604800],['30d','30d','Month (30 days)',2592000]]){
+ const calendar=ctx.fixture.aggregates.trader_pnl_periods.calendar_periods;
+ assert.match(run(`data=fixture;traderPnlPanel(true, '${period}')`),/Awaiting matching UTC boundary observations/);
+ calendar[key]={expected_vaults:4,priced_vaults:2,observed_counter_change_end_mark_usd:'987',target_from_timestamp:boundary-seconds,target_to_timestamp:boundary};
  const selected=run(`traderPnlPanel(true, '${period}')`);
- assert.ok(selected.includes(key+' · vault counter change'));
- for(const other of ['24h','7d','30d'].filter(x=>x!==key))assert.ok(!selected.includes(other+' · vault counter change'));
- assert.match(selected,/rolling snapshot window, not the completed UTC-day revenue window/);
+ assert.ok(selected.includes(label+' · vault counter change'));assert.match(selected,/987/);assert.match(selected,/Targets the selected completed UTC-day revenue window/);
+ calendar[key].target_to_timestamp-=86400;
+ assert.match(run(`traderPnlPanel(true, '${period}')`),/Awaiting matching UTC boundary observations/);
 }
 for(const period of ['365d','all'])assert.match(run(`traderPnlPanel(true, '${period}')`),/Period not collected/);

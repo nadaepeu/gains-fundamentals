@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.76';
+const DASHBOARD_VERSION='3.77';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -895,17 +895,22 @@ function revenueReconciliationPanel(stats){
         '<p class="sub">Implied accrual = pending balance change + indexed claims, at current collateral marks; other adjustments not ruled out. Snapshot intervals and provider calendar windows are different. Do not add these amounts or treat them as independently verified protocol revenue.</p>');
 }
 function traderPnlPanel(overviewMode=false, selected=valuationPeriod){
-    const d=a().trader_pnl_periods||{}, periods=d.schema===1?d.periods||{}:{};
+    const d=a().trader_pnl_periods||{}, periods=d.schema===1?(overviewMode?d.calendar_periods:d.periods)||{}:{};
+    const boundary=Math.floor(Date.parse(data.observed_at)/86400000)*86400;
     const keyForPeriod={'1d':'24h','7d':'7d','30d':'30d','365d':'365d',all:'all'};
     const keys=overviewMode?[keyForPeriod[selected]]:['24h','7d','30d'];
     const blocks=keys.map(key=>{
         if(key==='365d'||key==='all'||!key)return kpi(overviewPeriodLabel(selected)+' · vault counter change','—','Period not collected');
-        const p=periods[key]||{}, n=num(p.expected_vaults), priced=num(p.priced_vaults), v=num(p.observed_counter_change_current_mark_usd);
-        const valid=n!==null&&Number.isInteger(n)&&n>0&&priced!==null&&Number.isInteger(priced)&&priced>0&&priced<=n&&v!==null;
-        return kpi(key+' · vault counter change',valid?(v>0?'+':'')+compact(v):'—',valid?priced+'/'+n+' vaults priced · '+(priced===n?'configured scope':'partial subtotal'):'Awaiting matching pinned observations');
+        const p=periods[key]||{}, n=num(p.expected_vaults), priced=num(p.priced_vaults), v=num(overviewMode?p.observed_counter_change_end_mark_usd:p.observed_counter_change_current_mark_usd);
+        const duration={'24h':86400,'7d':604800,'30d':2592000}[key];
+        const aligned=!overviewMode||(Number.isFinite(boundary)&&p.target_to_timestamp===boundary&&p.target_from_timestamp===boundary-duration);
+        const valid=aligned&&n!==null&&Number.isInteger(n)&&n>0&&priced!==null&&Number.isInteger(priced)&&priced>0&&priced<=n&&v!==null;
+        const periodLabel=overviewMode?overviewPeriodLabel(selected):key;
+        const dates=overviewMode&&aligned?' · '+new Date((boundary-duration)*1000).toISOString().slice(0,10)+' to '+new Date((boundary-86400)*1000).toISOString().slice(0,10)+' UTC':'';
+        return kpi(periodLabel+' · vault counter change',valid?(v>0?'+':'')+compact(v):'—',valid?priced+'/'+n+' vaults priced · '+(priced===n?'configured scope':'partial subtotal')+dates:overviewMode?'Awaiting matching UTC boundary observations':'Awaiting matching pinned observations');
     });
-    return panel('Trader P&L · vault settlement proxy'+(overviewMode?' · '+overviewPeriodLabel(selected):''),'Actual net trader profit after fees is not yet verified. These blocks show changes in the signed vault totalClosedPnl counter, converted using current collateral marks; not historical settlement USD or protocol revenue.',kpis(...blocks)+
-        '<p class="sub">'+(overviewMode?'Selected duration uses a rolling snapshot window, not the completed UTC-day revenue window.':'Rolling 24h / 7d / 30d relative to the snapshot.')+' Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>'+ (overviewMode?'<p><a href="#trading">View per-vault P&amp;L breakdown →</a></p>':''));
+    return panel('Trader P&L · vault settlement proxy'+(overviewMode?' · '+overviewPeriodLabel(selected):''),'Actual net trader profit after fees is not yet verified. These blocks show changes in the signed vault totalClosedPnl counter, converted using '+(overviewMode?'end-observation':'current')+' collateral marks; not historical settlement USD or protocol revenue.',kpis(...blocks)+
+        '<p class="sub">'+(overviewMode?'Targets the selected completed UTC-day revenue window; nearest pinned observations may differ from each boundary by up to 15 minutes. Approximate, not exact settlement totals.':'Rolling 24h / 7d / 30d relative to the snapshot.')+' Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>'+ (overviewMode?'<p><a href="#trading">View per-vault P&amp;L breakdown →</a></p>':''));
 }
 // Detailed signed counter changes are intentionally separate from headline trader profit.
 function traderPnlBreakdown(){

@@ -216,3 +216,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Align realized settlement P&L to completed UTC reporting windows; add verified year and lifetime coverage. Never substitute rolling counters for completed-day net trader profit.
 
 - [x] v3.76: Remove duplicate excluding-operating-wallet current asset summaries; include distinct operating wallet in the displayed wallet-and-LP GNS allocation. Keep historical scopes explicit.
+
+- [x] Overview uses completed UTC target windows for vault counter proxy (v3.77); approximate boundary observations, not exact settlement totals. Keep 365d and lifetime unavailable until covered.
