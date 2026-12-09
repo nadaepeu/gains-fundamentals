@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution/vault'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const contract='0x'+'1'.repeat(40),asset='0x'+'2'.repeat(40),key='arbitrum/'+contract+'/'+asset;
+ctx.vault={chain:'arbitrum',contract,asset,asset_decimals:18,block_utc:'2026-12-09T10:00:00Z',block:9,block_hash:'0x'+'a'.repeat(64),lp_claims:'0',cash:'12'};
+ctx.dist={totals:[{scope:'four_chains',category:'vault',complete_configured:true,expected_count:1,read_count:1,coverage_key:'one'}],rows:[{category:'vault',chain:'arbitrum',address:contract,token:asset}],history:[{day:'2026-12-06',observed_at:'2026-12-06T12:00:00Z',totals:{vault:{gns:'20',coverage_key:'one'}}},{day:'2026-12-07',observed_at:'2026-12-07T12:00:00Z',totals:{vault:{gns:'50',coverage_key:'other'}}}]};
+const mark=(day,fields)=>({day:`2026-12-0${day}`,vaults:{[key]:{asset_decimals:18,block:day,block_hash:'0x'+'a'.repeat(64),block_utc:`2026-12-0${day}T10:00:00Z`,...fields}}});
+ctx.history=[mark(5,{lp_claims_units:'8'}),mark(6,{lp_claims_units:'10'}),mark(7,{lp_claims_units:null}),mark(8,{lp_claims_units:'20',asset_decimals:6})];
+const run=p=>JSON.parse(vm.runInContext(`JSON.stringify(ggnsCapitalSeries(vault,dist,history,'${p}','2026-12-09T12:00:00Z'))`,ctx));
+let r=run('7d');assert.deepEqual(r.claims.map(x=>x.value),[8,10,0]);assert.deepEqual(r.backing.map(x=>x.value),[20,12]);
+r=run('1d');assert.deepEqual(r.claims.map(x=>x.value),[0]);assert.deepEqual(r.backing.map(x=>x.value),[12]);
+ctx.dist.rows.push({...ctx.dist.rows[0],address:'0x'+'3'.repeat(40)});assert.deepEqual(run('7d').backing.map(x=>x.value),[12]);
+ctx.vault.lp_claims=null;assert.deepEqual(run('7d').claims.map(x=>x.value),[8,10]);
+console.log('gGNS capital history: exact scope, zero, missing, wrong decimals and period boundaries passed.');

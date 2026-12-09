@@ -231,3 +231,7 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v3.95: gate redemption values on complete retained-state evidence and matching current-epoch requests.
 - [x] v3.96: show independent all-epoch scan coverage and nominal redemption window end; exact expiry and complete historical discovery still require live verification.
 - [ ] P0: complete outstanding withdrawal coverage and verified net trader PnL.
+
+- [x] v3.98: Separate Vault Health Locks and Mint & burn tabs, in that order; preserve old controls bookmarks.
+- [x] v3.99: Show separate gGNS native LP redemption claim and physical backing histories; respect the selected period, matching vault and collateral identity, and missing values.
+- [ ] Verify archive recovery of missing native claim marks in production; original deposited principal remains a separate backlog item.

@@ -909,6 +909,39 @@ function siloMarketPanel(){
         '<p class="sub">Deposit and withdrawal events, borrower rankings and liquidation exposure are not indexed.</p>');
 }
 const distributionTabs=[['all','Overview'],['hourly','Hourly history'],['staking','Direct staking & Earn'],['vault','Arbitrum / gGNS'],['cex','CEX'],['dex','DEX'],['lending','Lending markets'],['delisting','Delisting watch']];
+// Keep current redemption claims distinct from the physical GNS balance.
+function ggnsCapitalSeries(vault,dist,history,period,observed){
+    const contract=addressKey(vault?.contract),asset=addressKey(vault?.asset),now=Date.parse(observed),step=86400000;
+    if(vault?.chain!=='arbitrum'||!contract||!asset||vault.asset_decimals!==18||!Number.isFinite(now))return {claims:[],backing:[]};
+    const key='arbitrum/'+contract+'/'+asset,last=Math.floor(now/step)*step,days=({'1d':1,'7d':7,'30d':30,'365d':365})[period],first=days?last-(days-1)*step:-Infinity;
+    const validDay=(day,stamp)=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(stamp)&&stamp<=now&&Date.parse(day)>=first&&Date.parse(day)<=last&&Math.floor(stamp/step)*step===Date.parse(day);
+    const claims=new Map(),backing=new Map();
+    const amount=v=>{const n=num(v);return typeof v!=='boolean'&&n!==null&&n>=0?n:null;};
+    function put(map,day,stamp,value){const prev=map.get(day);if(!prev||stamp>prev.stamp)map.set(day,{day,stamp,value});else if(stamp===prev.stamp&&value!==prev.value)prev.value=null;}
+    // Legacy custody data is usable only if the current scope is exactly this one vault.
+    const current=arr(dist?.totals).find(t=>t.scope==='four_chains'&&t.category==='vault'),members=arr(dist?.rows).filter(r=>r.category==='vault'&&['arbitrum','base','polygon','megaeth'].includes(r.chain));
+    if(current?.complete_configured===true&&current.read_count===1&&current.expected_count===1&&current.coverage_key&&members.length===1&&members[0].chain==='arbitrum'&&addressKey(members[0].address)===contract&&addressKey(members[0].token)===asset){
+        for(const r of arr(dist.history)){
+            const stamp=Date.parse(r.observed_at),m=r.totals?.vault;
+            if(validDay(r.day,stamp))put(backing,r.day,stamp,m?.coverage_key===current.coverage_key?amount(m.gns):null);
+        }
+    }
+    function pinned(day,m){
+        const stamp=Date.parse(m?.block_utc);
+        if(!validDay(day,stamp)||m?.asset_decimals!==18||!Number.isSafeInteger(m.block)||m.block<0||!/^0x[0-9a-f]{64}$/i.test(m.block_hash||''))return;
+        // Missing fields in old history are not inferred from coverage percentages.
+        put(claims,day,stamp,amount(m.lp_claims_units));
+        if(Object.prototype.hasOwnProperty.call(m,'cash_units'))put(backing,day,stamp,amount(m.cash_units));
+    }
+    for(const r of arr(history))pinned(r.day,r.vaults?.[key]);
+    if(typeof vault.block_utc==='string')pinned(vault.block_utc.slice(0,10),{...vault,lp_claims_units:vault.lp_claims,cash_units:vault.cash});
+    const result=m=>[...m.values()].filter(r=>r.value!==null).sort((a,b)=>a.day.localeCompare(b.day));
+    return {claims:result(claims),backing:result(backing)};
+}
+function ggnsCapitalHistory(vault,dist,period){
+    const series=ggnsCapitalSeries(vault,dist,a().vault_coverage_history?.daily,period,data.completed_at||data.observed_at),unit=v=>fmt(v,2)+' GNS';
+    return panel('gGNS staked capital history','Current redemption claims are the LPs’ underlying GNS entitlement, not original deposited principal. Physical backing includes vault capital outside those claims. Latest daily observations; missing days are not zero.',chartGroup(chart('Staked GNS · LP redemption claims',series.claims,'value',unit),chart('GNS backing gGNS history',series.backing,'value',unit)));
+}
 function distribution(){
     if(distributionView==='hourly')return head('Staking & markets','Comparable hourly balances and supply shares.')+sectionTabs('distribution-view',distributionView,distributionTabs)+hourlyCustodyPanel();
     if(distributionView==='lending')return head('Staking & markets','GNS lending markets are separate from exchange liquidity and staking.')+sectionTabs('distribution-view',distributionView,distributionTabs)+siloMarketPanel();
@@ -969,7 +1002,7 @@ function distribution(){
     const ggnsPanel=!ggnsInScope&&!rowsFor('vault').length?panel('gGNS vault','','<p class="sub">No gGNS vault is tracked on the selected chain. Choose Arbitrum or Four core chains.</p>'):panel('gGNS vault','Current GNS collateral vault, separate from legacy and direct staking. The token balance is already included in total GNS in staking and exchanges. gGNS shares used for trading discounts do not add more underlying GNS. Historical annualized share return is not a guaranteed yield.',
         kpis(kpi('GNS backing gGNS',fmt(ggnsAmount,2),'Actual identified token balances'),kpi('Value of underlying GNS',usd(val(ggnsAmount))),kpi('Share of four-chain supply',pct(p(ggnsAmount))),kpi('Vault collateralization',pct(ggnsInScope?ggnsVault?.collateralization_pct:null),'Contract-defined OC', '',ggnsInScope&&num(ggnsVault?.collateralization_pct)!==null?Number(ggnsVault.collateralization_pct)-100:null),kpi('LP collateral claims',fmt(ggnsInScope?ggnsVault?.lp_claims:null,2),'GNS · current redemption claims'),kpi('LP claims value',usd(ggnsInScope&&num(ggnsVault?.lp_claims)!==null&&num(ggnsVault?.price_usd)>0?Number(ggnsVault.lp_claims)*Number(ggnsVault.price_usd):null),'Not original deposits'),kpi('gGNS share supply',fmt(ggnsInScope?ggnsVault?.share_supply:null,2),'Outstanding shares'),kpi('GNS per gGNS share',fmt(ggnsInScope?ggnsVault?.assets_per_share:null,6)),kpi('Historical share-return APY',apy?pct(apy.rate):'—',apy?apy.days+'d observation · '+apy.from+' to '+apy.to:'Insufficient comparable observations'))+
         (ggnsInScope&&ggnsVault?`<p class="sub">Arbitrum · Withdrawal: epoch-based${num(ggnsVault.withdraw_epochs)!==null?' · '+fmt(ggnsVault.withdraw_epochs,0)+' epoch timelock':''} · ${detailsButton([['Vault',link(ggnsVault.contract,'Contract')],['Underlying GNS',link(ggnsVault.asset,'Token')]])}</p>`:'')+
-        (ggnsInScope&&ggnsVault?vaultWithdrawalTimingPanel(liveVaultRows([ggnsVault])):'')+
+        (ggnsInScope&&ggnsVault?ggnsCapitalHistory(ggnsVault,d,distributionPeriod)+vaultWithdrawalTimingPanel(liveVaultRows([ggnsVault])):'')+
         table(['Chain / vault','GNS held','USD value','Withdrawal','Status','Details'],rowsFor('vault'),r=>{let cells=baseRow(r);cells.splice(3,0,esc(withdrawalText(r)));return cells})+
         (vaultChartsForGgns?`<p class="sub">Daily history · ${esc((periodOptions.find(r=>r[0]===distributionPeriod)||[])[1]||distributionPeriod)}</p>`+collateralScaleControl()+vaultChartsForGgns:''));
     const depth=d.exchange_depth||{}, books=arr(depth.rows), observed=books.filter(r=>r.status==='observed');

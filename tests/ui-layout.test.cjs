@@ -69,7 +69,12 @@ assert.match(run(`(()=>{const old=a().valuation_backfill;a().valuation_backfill=
 assert.match(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999},'7d':{status:'comparable_identified_marks',change_usd:0,change_pct:0}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/Reported inventory changed/);
 assert.doesNotMatch(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/999,999,999/);
 assert.match(run('vaultShareHistoryPanel()'),/Historical vault share performance/);
-for(const [view,title] of [['overview','Evolving aggregate coverage'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['controls','Current vault accounting &amp; controls'],['history','Evolving coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
+for(const [view,title] of [['overview','Evolving aggregate coverage'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['locks','LP withdrawal timing'],['mint','Mint &amp; burn controls'],['history','Evolving coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
+assert.ok(run('vaults("locks")').indexOf('data-vault-view="locks"')<run('vaults("locks")').indexOf('data-vault-view="mint"'));
+assert.doesNotMatch(run('vaults("locks")'),/<h2>Mint &amp; burn controls<\/h2>/);
+assert.doesNotMatch(run('vaults("mint")'),/<h2>LP withdrawal timing/);
+assert.equal(run('restoreViewHash("#vaults/controls");vaultView'),'locks');
+run('restoreViewHash("#vaults")');
 assert.doesNotMatch(run('vaults("overview")'),/Historical vault share performance/);assert.match(run('vaults("history")'),/id="vaultOCSeries"/);assert.equal(count(run('vaults("history")'),/id="vaultHistoryChoice"/g),1);
 
 assert.equal(run(`(()=>{const v={chain:'base',contract:'0x'+'1'.repeat(40),asset:'0x'+'2'.repeat(40),share_decimals:18,asset_decimals:6},k='base/'+v.contract+'/'+v.asset,m={assets_per_share:'1.01',share_decimals:18,asset_decimals:6,daily_share_return_pct:'0'};const rows=[{day:'2026-12-01',vaults:{[k]:m}},{day:'2026-12-02',vaults:{[k]:{...m,share_decimals:6}}},{day:'2026-12-03',vaults:{[k]:{...m,assets_per_share:null}}},{day:'2026-12-07',vaults:{[k]:{...m,assets_per_share:'1.02',daily_share_return_pct:null}}},{day:'2026-12-08',vaults:{[k]:m}}];return JSON.stringify(vaultShareSeries(v,'7d',rows,'2026-12-07T12:00:00Z'));})()`),JSON.stringify([{day:'2026-12-01',share:1.01,return_pct:0},{day:'2026-12-07',share:1.02,return_pct:null}]));
@@ -455,7 +460,8 @@ for(const title of ['Effective GNS supply history','Contract supply (4 chains)',
 // Combined holdings charts belong to Protocol Overview, not distribution detail tabs.
 for(const view of ['all','staking','vault','cex','dex','delisting']){
  const html=run(`distributionView='${view}';distribution()`);
- assert.doesNotMatch(html,/id="distributionHistoryChoice"|id="distributionHistoryUnit"|<h2>Holdings changes over time<\/h2>|<h2>Total identified GNS holdings — comparable observations<\/h2>|<h2>GNS backing gGNS history<\/h2>/,view);
+ if(view==='vault'){assert.match(html,/<h2>gGNS staked capital history<\/h2>/);assert.match(html,/<h2>GNS backing gGNS history<\/h2>/);}else assert.doesNotMatch(html,/<h2>gGNS staked capital history<\/h2>/);
+ assert.doesNotMatch(html,/id="distributionHistoryChoice"|id="distributionHistoryUnit"|<h2>Holdings changes over time<\/h2>|<h2>Total identified GNS holdings — comparable observations<\/h2>/,view);
 }
 const holdingsOverview=run('overview()');assert.match(holdingsOverview,/<h2>GNS holdings history<\/h2>/);assert.match(holdingsOverview,/id="distributionHistoryChoice"/);assert.match(holdingsOverview,/Week change %/);assert.doesNotMatch(holdingsOverview,/id="distributionPeriod"/);
 assert.doesNotMatch(run(`distributionView='all';distribution()`),/<h2>Official staking contracts<\/h2>/);assert.match(run(`distributionView='cex';distribution()`),/<h2>Centralized exchanges<\/h2>/);assert.match(run(`distributionView='dex';distribution()`),/<h2>Decentralized exchanges<\/h2>/);assert.match(run(`distributionView='all';distribution()`),/DEX discovery coverage/);
