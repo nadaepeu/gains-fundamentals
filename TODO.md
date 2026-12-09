@@ -8,6 +8,8 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Surface stale sources and incomplete coverage consistently; never display missing financial values as zero.
 
 ## P1 — dashboard features
+- [ ] Add trading contests to News & Releases: official source, eligibility, prize terms, start/end UTC, status, leaderboard links and history.
+- [ ] Add visible contest alerts for announcements, approaching starts/ends and changes; deduplicate by contest and event, distinguish stale source data.
 - [ ] Display vault OC withdrawal/injection and governance operation history with status and transaction links.
 - [ ] Reconcile and visualize effective GNS supply, GFARM2, bridge and vault mint/burn history.
 - [ ] Show pair additions, removals, pauses and reactivations in News & Releases.
