@@ -9,3 +9,7 @@ console.log('Trader PnL settlement evidence: partial coverage, legitimate zero, 
 
 ctx.fixture.aggregates.trader_pnl_periods.periods['24h'].rows=[{chain:'base',vault:'gUSDC',status:'counter_delta_observed',delta_units:'-25',current_mark_usd:'-25',elapsed_seconds:86400},{chain:'base',vault:'gWETH',status:'missing_matching_baseline',delta_units:null,current_mark_usd:null}];
 const detail=run('data=fixture;traderPnlBreakdown()');assert.match(detail,/Base · gUSDC/);assert.match(detail,/−\$25/);assert.match(detail,/Missing matching baseline/);assert.match(detail,/not verified net trader profit/);assert.match(detail,/No observations available/);
+
+assert.match(run('data=fixture;traderPnlPanel(true)'),/href="#trading"/);
+assert.doesNotMatch(run('traderPnlPanel()'),/href="#trading"/);
+assert.match(src,/traderPnlPanel\(true\)\+overviewPeriodFinancialPanel/);
