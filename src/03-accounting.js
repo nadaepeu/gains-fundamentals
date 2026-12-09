@@ -719,7 +719,9 @@ function overviewHoldingsHistory(p=valuationPeriod){
 }
 function overviewTradingSummary(){
     const chains=arr(data.chains), d=pnlCoverageSummary(chains), n=currentNativeVolume();
-    return panel('Trading activity','Returned position counts and external gross-mark coverage. Net trader open PnL is not verified.',kpis(kpi('24h trades',fmt(n.trades,0),n.covered_chains+'/4 chains'),kpi('Open positions',fmt(d.returned,0),'Returned positions · all configured networks'),kpi('Net trader open PnL','—','See Trading Activity for indicative gross estimates'),kpi('PnL price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' positions')));
+    const valid=d.rows.length>0&&d.priced>0&&d.rows.every(r=>r.priced!==null&&(r.priced===0||Number.isFinite(r.gross)));
+    const gross=valid?d.rows.reduce((sum,r)=>sum+(r.priced===0?0:r.gross),0):null;
+    return panel('Trading activity','Gross price-move estimates are not net trader profit. Returned positions do not establish an on-chain census.',kpis(kpi('24h trades',fmt(n.trades,0),n.covered_chains+'/4 chains'),kpi('Open positions',fmt(d.returned,0),'Returned positions · configured networks'),kpi('Gross open PnL · priced subset',Number.isFinite(gross)?compact(gross):'—','Before fees and realized adjustments'),kpi('Net trader open PnL','—','Not verified'),kpi('PnL price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' positions'))+'<p><a href="#trading">Open P&amp;L and collateral coverage →</a></p>');
 }
 // The compact publisher feed is eager; the full legacy NFT archive stays deferred.
 function legacyConversionBanner(){
