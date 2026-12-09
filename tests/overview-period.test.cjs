@@ -8,6 +8,7 @@ const run=s=>vm.runInContext(s,ctx);run('data=validate(JSON.parse(JSON.stringify
 const get=s=>JSON.parse(run(`JSON.stringify(${s})`));
 const riskHtml=run('overviewVaultRisk()');
 assert.match(riskHtml,/Vault risk watch/);
+assert.match(riskHtml,/Discovered LP withdrawals:[\s\S]*?Full queues unverified[\s\S]*?#vaults\/locks/);
 assert.match(riskHtml,/Current coverage · independent of reporting period/);
 assert.doesNotMatch(riskHtml,/&lt;span class=/);
 const now=Date.parse(snapshot.observed_at);

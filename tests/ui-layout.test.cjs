@@ -69,10 +69,10 @@ assert.match(run(`(()=>{const old=a().valuation_backfill;a().valuation_backfill=
 assert.match(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999},'7d':{status:'comparable_identified_marks',change_usd:0,change_pct:0}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/Reported inventory changed/);
 assert.doesNotMatch(run(`(()=>{const old=a().treasury_movements;a().treasury_movements={periods:{'1d':{status:'scope_changed',change_usd:999999999}}};const html=treasuryMovementsPanel();a().treasury_movements=old;return html})()`),/999,999,999/);
 assert.match(run('vaultShareHistoryPanel()'),/Historical vault share performance/);
-for(const [view,title] of [['overview','Staked vault capital history'],['capital','Physical backing history'],['accounting','Evolving aggregate coverage'],['governance','Pending withdrawals &amp; fund removals'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['locks','LP withdrawal timing'],['mint','Mint &amp; burn controls'],['history','Evolving coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
+for(const [view,title] of [['overview','Staked vault capital history'],['capital','Physical backing history'],['accounting','Evolving aggregate coverage'],['governance','Pending withdrawals &amp; fund removals'],['performance','Historical vault share performance'],['rewards','Vault rewards &amp; fee accrual'],['locks','Vault withdrawal monitor'],['mint','Mint &amp; burn controls'],['history','Evolving coverage history']])assert.ok(run(`vaults('${view}')`).includes(title),view);
 assert.ok(run('vaults("locks")').indexOf('data-vault-view="locks"')<run('vaults("locks")').indexOf('data-vault-view="mint"'));
 assert.doesNotMatch(run('vaults("locks")'),/<h2>Mint &amp; burn controls<\/h2>/);
-assert.doesNotMatch(run('vaults("mint")'),/<h2>LP withdrawal timing/);
+assert.doesNotMatch(run('vaults("mint")'),/<h2>Vault withdrawal monitor/);
 assert.equal(run('restoreViewHash("#vaults/controls");vaultView'),'locks');
 run('restoreViewHash("#vaults")');
 assert.doesNotMatch(run('vaults("overview")'),/Historical vault share performance/);assert.match(run('vaults("accounting")'),/id="vaultOCSeries"/);assert.equal(count(run('vaults("history")'),/id="vaultHistoryChoice"/g),1);

@@ -6,7 +6,7 @@ ctx.row={chain:'arbitrum',vault:'gGNS',live:{withdraw:'2',epoch:{epoch:7,start_t
 const run=s=>vm.runInContext(s,ctx);
 assert.equal(run('vaultWithdrawalTiming(row).target'),9);
 assert.equal(run('vaultWithdrawalTiming(row).phase'),'No feed requests observed');
-assert.match(run('vaultWithdrawalTimingPanel([row])'),/Pending LP capital[\s\S]*?Full queue not indexed/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Complete queue coverage[\s\S]*?Full queue not indexed/);
 ctx.row.live.withdraw=null;assert.equal(run('vaultWithdrawalTiming(row).target'),null);
 ctx.row.live.epoch.epoch=true;assert.equal(run('vaultWithdrawalTiming(row).epoch'),null);
 ctx.row.live.epoch.observed_requests=null;assert.equal(run('vaultWithdrawalTiming(row).phase'),'Unknown');
@@ -17,14 +17,14 @@ ctx.row.live.epoch={epoch:0,observed_requests:0};ctx.row.live.withdraw='0';asser
 ctx.row.live.withdraw='-1';assert.equal(run('vaultWithdrawalTiming(row).target'),null);
 ctx.row.group.block=20;ctx.row.live.epoch={epoch:7};ctx.row.live.recentWithdrawals={status:'partial_recent_candidates',current_epoch:7,to_block:20,from_block:0,rows:[{unlock_epoch:'9',shares:'4',collateral:'3'}],checked_keys:1,failed_keys:0};
 assert.equal(run('recentWithdrawalSummary(row).collateral'),3);
-assert.match(run('vaultWithdrawalTimingPanel([row])'),/Discovered collateral/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Discovered withdrawal schedule/);
 ctx.row.live.recentWithdrawals.rows=[];assert.equal(run('recentWithdrawalSummary(row).collateral'),null);
 ctx.row.live.recentWithdrawals.rows=[{unlock_epoch:'9',shares:'4',collateral:null}];assert.equal(run('recentWithdrawalSummary(row).collateral'),null);
 
 ctx.row.live.recentWithdrawals.rows=[{unlock_epoch:'7',shares:'4',collateral:'3'},{unlock_epoch:'9',shares:'2',collateral:'1'}];
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch; redemption not verified/);
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/Future unlock epoch/);
-assert.match(run('vaultWithdrawalTimingPanel([row])'),/width:50%/);
+assert.doesNotMatch(run('vaultWithdrawalTimingPanel([row])'),/withdrawal-epoch-row/);
 ctx.row.live.recentWithdrawals.to_block=19;assert.equal(run('recentWithdrawalSummary(row)'),null);
 
 ctx.row.group.block=20;ctx.row.live.recentWithdrawals.to_block=20;
@@ -52,7 +52,7 @@ ctx.row.live.recentWithdrawals.backfill_to_block=10;
 assert.doesNotMatch(run('vaultWithdrawalTimingPanel([row])'),/Older event scan/);
 assert.equal(run('discoveredWithdrawalByPhase(recentWithdrawalSummary(row),7).current'),3);
 assert.equal(run('discoveredWithdrawalByPhase(recentWithdrawalSummary(row),7).future'),1);
-assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch requests/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch; redemption not verified/);
 ctx.row.live.recentWithdrawals.rows[1].collateral=null;
 assert.equal(run('discoveredWithdrawalByPhase(recentWithdrawalSummary(row),7).future'),null);
 assert.equal(run('discoveredWithdrawalByPhase(null,7).current'),null);
@@ -67,7 +67,7 @@ assert.equal(run('withdrawalPhaseValue(row,recentWithdrawalSummary(row)).future'
 ctx.row.price=null;
 assert.equal(run('withdrawalPhaseValue(row,recentWithdrawalSummary(row)).current'),null);
 ctx.row.price=2;
-assert.match(run('vaultWithdrawalTimingPanel([row])'),/\$6.*Redemption not verified/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch; redemption not verified[\s\S]*?\$6/);
 ctx.row.live.recentWithdrawals.rows=[{unlock_epoch:'7',shares:'4',collateral:'3'},{unlock_epoch:'9',shares:'2',collateral:'1'}];
 Object.assign(ctx.row.live.recentWithdrawals,{retained_candidate_count:2,checked_keys:2,failed_keys:0,recent_scan_ok:true,invalid_logs:0,redemption_state_complete:true,redemption_checked_keys:1,redemption_failed_keys:0,redeemable_collateral:'2',past_candidate_count:1,past_checked_keys:1,past_failed_keys:0,past_epoch_remaining_shares:'3',continuous_scan_from_block:0});
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/All retained pending capital[\s\S]*?All known active keys checked/);
@@ -104,3 +104,24 @@ assert.ok(vm.runInContext('focusedCoverageDomain([98.22,98.31]).hi>100',ctx));
 assert.ok(vm.runInContext('focusedCoverageDomain([3432,3433]).lo>3400',ctx));
 assert.ok(vm.runInContext('focusedCoverageDomain([0]).lo===0 && focusedCoverageDomain([0]).hi>0',ctx));
 assert.ok(vm.runInContext(`chart('Focus',[{day:'2026-12-08',value:100.27},{day:'2026-12-09',value:100.44}],'value',pct,'coverage-focus').includes('Linear · zoomed')`,ctx));
+
+// Aggregate display uses only matching queue pins, never sums heterogeneous token units.
+ctx.row.asset_symbol='USDC';ctx.row.price=2;
+ctx.other=JSON.parse(JSON.stringify(ctx.row));ctx.other.chain='base';ctx.other.vault='gUSDm';ctx.other.asset_symbol='USDm';ctx.other.price=null;
+ctx.empty=JSON.parse(JSON.stringify(ctx.row));ctx.empty.vault='gETH';ctx.empty.live.recentWithdrawals.rows=[];
+ctx.mismatch=JSON.parse(JSON.stringify(ctx.row));ctx.mismatch.vault='gDAI';ctx.mismatch.live.recentWithdrawals.to_block=19;
+const model=JSON.parse(run(`JSON.stringify(withdrawalMonitorModel([row,other,empty,mismatch],Date.parse(row.group.utc)))`));
+assert.equal(model.usd,8);assert.equal(model.priced,2);assert.equal(model.schedule.length,4);assert.equal(model.withRequests,2);assert.equal(model.observed,3);assert.equal(model.stale,0);
+assert.equal(model.schedule[0].current,true);assert.equal(model.schedule[1].current,true);
+assert.equal(run('withdrawalMonitorModel([empty,mismatch]).usd'),null);
+assert.equal(run('withdrawalMonitorModel([other]).usd'),null);
+assert.equal(run('withdrawalMonitorModel([row],Date.parse(row.group.utc)+10800000).stale'),1);
+const compactHtml=run('vaultWithdrawalTimingPanel([row,other,empty,mismatch])');
+assert.match(compactHtml,/Vault withdrawal monitor/);assert.match(compactHtml,/2\/4 epoch groups priced/);
+assert.match(compactHtml,/0 \/ 4[\s\S]*?Full queue not indexed/);assert.match(compactHtml,/Vault epoch status/);
+assert.match(compactHtml,/<details class="holdings-detail research-details compact-section" data-pref="vaults\/withdrawal-evidence">/);
+assert.equal((compactHtml.match(/<details class="withdrawal-vault-detail">/g)||[]).length,4);
+assert.doesNotMatch(compactHtml,/<details[^>]*\bopen\b/);assert.doesNotMatch(compactHtml,/withdrawal-epoch-row/);
+assert.match(run('withdrawalOverviewIndicator([row,other])'),/Discovered LP withdrawals: \$8[\s\S]*?Full queues unverified[\s\S]*?#vaults\/locks/);
+assert.match(run('withdrawalOverviewIndicator([empty,mismatch])'),/Discovered LP withdrawals: —/);
+console.log('Compact withdrawal monitor: partial pricing, mismatched pins, zero vs unknown, current/future order, closed diagnostics and Overview link passed.');
