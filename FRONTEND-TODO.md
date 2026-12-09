@@ -31,6 +31,13 @@
 - Audit visible and collapsed/hidden panels, especially Supply inventory reconciliation, Mint & Burn, treasury, liquidity, vaults, and wallet popups. Use consistent compact K/M/B/T quantities or readable grouped exact amounts where reconciliation precision matters.
 - Preserve exact source strings in accessible tooltips/details and raw exports; keep numerical sorting and calculations unchanged. Never abbreviate addresses, token IDs, block numbers, raw audit residuals or tiny nonzero amounts into misleading values. Add tests for collapsed details and newly rendered tables.
 
+## Trading contests (Monitor + Fundamentals)
+
+- Monitor the official contest page (https://gains.trade/contests) and its public data sources. Discover upcoming, active and completed contests, with schedule, network/market scope, eligibility, scoring rules, prize pool, reward denomination and official links where available.
+- Retain contest identity, changes to rules and dates, standings snapshots, participant counts and final results when published. Track reward distribution separately from advertised prizes; distinguish announced, allocated and verified paid amounts. Never infer zero participation or payouts from missing data.
+- Add a Contests section to News & releases, with current and upcoming contests, archived results, source freshness and coverage. Link to Trading Activity only for reliably attributable contest activity; avoid counting contest prizes as protocol fees/revenue or repeating trading volume. Include contextual metric help and compact financial formatting.
+- Add parser, deduplication, historical retention, incomplete source and rendering tests. Respect source access limits; do not publish unnecessary participant identifiers.
+
 ## Other pending work
 
 - Data Health: display alternative source, policy exclusion and scope mismatch classifications.
