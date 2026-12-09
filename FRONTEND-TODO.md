@@ -112,3 +112,5 @@
 - v3.45: prefer independently collected same-pin DEX quote custody in the contract-capital view, including unsupported architectures. Retain prior profile-based balance evidence for older snapshots. New marks are collector-supplied; factory validation and full price-range modeling for excluded pools remain pending.
 
 - v3.45: aggregate chart left USD scale, right GNS units or clearly labeled quote-side GNS equivalent at the reference mark. Replace long native aggregate bin tooltips with a multiline hover/focus/tap readout.
+
+- [x] v3.46: Individual DEX charts show actual GNS and quote token quantities on separate axes with USD marks when valid; active liquidity retains percentage scale.
