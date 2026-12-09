@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.78';
+const DASHBOARD_VERSION='3.79';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -642,6 +642,7 @@ function positionRiskData(chains=filtered(data.chains)){
 function positionRiskCell(value,label){const n=riskNumber(value);return n===null?'—':`<span title="${esc(String(value))}" data-sort-number="${esc(String(n))}">${esc(label(n))}</span>`;}
 function positionMarkKind(row){
     if(row.mark_kind==='gtrade_v4_mark'&&row.mark_source==='wss://backend-pricing.eu.gains.trade/v4')return 'gTrade v4';
+    if(row.mark_kind==='gtrade_charts_mark'&&row.mark_source==='https://backend-pricing.eu.gains.trade/charts')return 'gTrade snapshot';
     if(row.mark_kind==='external_crypto_reference')return 'External crypto';
     return riskNumber(row.mark_price)>0?'Legacy / unspecified':'—';
 }
@@ -649,15 +650,15 @@ function positionMarkSources(chains=filtered(data.chains)){
     const source=arr(a().gns_distribution?.trader_staking), result=[];
     for(const c of chains){const e=source.find(r=>r.chain===c.chain)?.open_pnl_estimate, f=e?.input_status?.protocol_feed;if(!e||!Array.isArray(e.mark_coverage))continue;
         const groups=e.mark_coverage,lookup=k=>{const matches=groups.filter(r=>r?.kind===k);return matches.length===1?matches[0]:null;};
-        const n=lookup('gtrade_v4_mark'),x=lookup('external_crypto_reference'), valid=r=>r===null||Number.isSafeInteger(r.positions)&&r.positions>=0&&riskNumber(r.nominal_exposure_usd)!==null&&riskNumber(r.nominal_exposure_usd)>=0;
-        if(!valid(n)||!valid(x)||groups.length!==(n?1:0)+(x?1:0)||(n?.positions||0)+(x?.positions||0)!==e.included_rows)continue;
-        result.push({chain:c.chain,native:n?.positions||0,external:x?.positions||0,nativeUsd:n?riskNumber(n.nominal_exposure_usd):0,externalUsd:x?riskNumber(x.nominal_exposure_usd):0,feed:f?.status||'Unknown',pairs:f?.active_pair_count,markPairs:f?.mark_pairs,indexPairs:f?.index_pairs,mismatch:f?.registry_mismatch_pairs});
+        const n=lookup('gtrade_v4_mark'),h=lookup('gtrade_charts_mark'),x=lookup('external_crypto_reference'), valid=r=>r===null||Number.isSafeInteger(r.positions)&&r.positions>=0&&riskNumber(r.nominal_exposure_usd)!==null&&riskNumber(r.nominal_exposure_usd)>=0;
+        if(!valid(n)||!valid(h)||!valid(x)||groups.length!==(n?1:0)+(h?1:0)+(x?1:0)||(n?.positions||0)+(h?.positions||0)+(x?.positions||0)!==e.included_rows)continue;
+        result.push({chain:c.chain,native:(n?.positions||0)+(h?.positions||0),stream:n?.positions||0,snapshot:h?.positions||0,external:x?.positions||0,nativeUsd:(n?riskNumber(n.nominal_exposure_usd):0)+(h?riskNumber(h.nominal_exposure_usd):0),externalUsd:x?riskNumber(x.nominal_exposure_usd):0,feed:f?.status||'Unknown',pairs:f?.active_pair_count,markPairs:f?.mark_pairs,indexPairs:f?.index_pairs,mismatch:f?.registry_mismatch_pairs});
     }
     return result;
 }
 function positionMarkSourcePanel(chains=filtered(data.chains)){
     const rows=positionMarkSources(chains);if(!rows.length)return '<p class="sub">Price-source breakdown is not included in this snapshot. Update Monitor and collect fresh data.</p>';
-    return '<h3>Position price sources</h3>'+table(['Network','gTrade priced positions','External priced positions','gTrade nominal exposure','External nominal exposure','Feed mark / active pairs','Feed index / active pairs','Registry mismatches','Feed status'],rows,r=>[esc(chain(r.chain)),fmt(r.native,0),fmt(r.external,0),compact(r.nativeUsd),compact(r.externalUsd),fmt(r.markPairs,0)+' / '+fmt(r.pairs,0),fmt(r.indexPairs,0)+' / '+fmt(r.pairs,0),fmt(r.mismatch,0),esc(r.feed)])+'<p class="sub">Gross estimates use timestamped gTrade v4 marks when available, with explicit external crypto fallback. Core-market skew, closing fees, funding and realized adjustments are not calculated. Feed counts measure observed prices, not verified net valuations. '+link('https://docs.gains.trade/developer/integrators/guides/mark-%2B-index-introduction','Mark/index methodology')+'</p>';
+    return '<h3>Position price sources</h3>'+table(['Network','gTrade priced positions','Stream / snapshot','External priced positions','gTrade nominal exposure','External nominal exposure','Feed mark / active pairs','Feed index / active pairs','Registry mismatches','Feed status'],rows,r=>[esc(chain(r.chain)),fmt(r.native,0),fmt(r.stream,0)+' / '+fmt(r.snapshot,0),fmt(r.external,0),compact(r.nativeUsd),compact(r.externalUsd),fmt(r.markPairs,0)+' / '+fmt(r.pairs,0),fmt(r.indexPairs,0)+' / '+fmt(r.pairs,0),fmt(r.mismatch,0),esc(r.feed)])+'<p class="sub">Gross estimates use timestamped gTrade v4 marks or current official chart snapshots when available, with explicit external crypto fallback. Core-market skew, closing fees, funding and realized adjustments are not calculated. Feed counts measure observed prices, not verified net valuations. '+link('https://docs.gains.trade/developer/integrators/guides/mark-%2B-index-introduction','Mark/index methodology')+'</p>';
 }
 function positionRiskPanel(chains=filtered(data.chains)){
     const d=positionRiskData(chains),priced=d.rows.filter(r=>r.roi!==null),liq=d.rows.filter(r=>r.liq!==null),near=liq.filter(r=>r.liq.distance>0&&r.liq.distance<=2),crossed=liq.filter(r=>r.liq.distance<=0);

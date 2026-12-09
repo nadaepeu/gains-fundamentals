@@ -12,3 +12,8 @@ run('data=JSON.parse(JSON.stringify(sample));delete data.aggregates.gns_distribu
 ctx.row={side:'long',liquidation_price:100,liquidation_status:'protocol_calculated',liquidation_timestamp:stamp,liquidation_source:'https://example.invalid/protocol',mark_price:95,mark_timestamp:stamp,index_price:110,index_timestamp:stamp,index_source:'wss://backend-pricing.eu.gains.trade/v4'};ctx.time=time;
 assert.ok(run('positionLiquidation(row,time).distance')>0);assert.equal(run('positionLiquidation({...row,index_timestamp:row.index_timestamp-61},time)'),null);assert.equal(run('positionLiquidation({...row,index_price:null},time)'),null);assert.equal(run('positionLiquidation({...row,liquidation_status:"not_verified"},time)'),null);
 console.log('Price-source coverage, distinct mark/index prices, stale index rejection and legacy fallback passed.');
+
+run('data=JSON.parse(JSON.stringify(sample));data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.mark_coverage.push({kind:"gtrade_charts_mark",positions:1,nominal_exposure_usd:300});data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.included_rows=4');
+let mixed=run('positionMarkSources()[0]');assert.equal(mixed.native,3);assert.equal(mixed.stream,2);assert.equal(mixed.snapshot,1);assert.equal(mixed.nativeUsd,1100);
+assert.equal(run('positionMarkKind({mark_kind:"gtrade_charts_mark",mark_source:"https://backend-pricing.eu.gains.trade/charts",mark_price:110})'),'gTrade snapshot');
+run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.mark_coverage.push({kind:"gtrade_charts_mark",positions:1,nominal_exposure_usd:300})');assert.equal(run('positionMarkSources().length'),0);
