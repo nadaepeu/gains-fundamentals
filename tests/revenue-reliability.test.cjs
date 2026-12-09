@@ -20,3 +20,11 @@ assert.equal(run("observedGovernanceSummary([{observed_components_usd:{governanc
 assert.equal(run('observedGovernanceSummary([{}]).subtotal'),null);
 assert.equal(run("observedFeeDisplay(observedFeeAmount('0.001'))"),'<$0.01');
 assert.equal(run('observedGovernanceCoverage({component_coverage:{governance:{observed_events:100,valued_events:2}}})'),'2 / 100');
+
+run(`g.market_data_coverage={fees:{last_day:'2026-12-08'},revenue:{last_day:'2026-12-08'}}; var q={reference_accounting:{day_utc:'2026-12-08',status:'observed_proxy_only',reference_revenue_proxy_usd:'12.35',reference_fee_proxy_usd:'14.35',missing_reference_chains:['apechain']}}`);
+assert.match(run("referenceRevenueComparison(q,g,'2026-12-08')"),/12\.35/);
+assert.match(run("referenceRevenueComparison(q,g,'2026-12-08')"),/386/);
+assert.match(run("referenceRevenueComparison(q,g,'2026-12-08')"),/No verified discrepancy/);
+assert.equal(run("referenceRevenueComparison(q,g,'2026-12-07')"),'');
+run(`g.market_data_coverage={}`);
+assert.doesNotMatch(run("referenceRevenueComparison(q,g,'2026-12-08')"),/386/);
