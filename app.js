@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.83';
+const DASHBOARD_VERSION='3.85';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2348,6 +2348,21 @@ function epochRolloverStatus(end,observed,now=Date.now()){
     const minutes=Math.ceil((end*1000-now)/60000), days=Math.floor(minutes/1440), hours=Math.floor(minutes%1440/60);
     return (days?days+'d ':'')+(hours?hours+'h ':'')+(minutes%60)+'m';
 }
+// Display timing evidence only; feed requests are not LP withdrawal requests.
+function vaultWithdrawalTiming(row){
+    const e=row.live?.epoch||{}, integer=x=>{if(typeof x==='string'&&/^\d+$/.test(x))x=Number(x);return Number.isSafeInteger(x)&&x>=0?x:null;};
+    const n=integer(e.epoch),delay=integer(row.live?.withdraw),observed=integer(e.observed_requests), start=integer(e.start_timestamp), offset=integer(e.requests_start_seconds);
+    const cutoff=start>0&&offset>0&&offset<=366*86400?start+offset:null;
+    const stamp=x=>Number.isSafeInteger(x)&&x>0&&x<4102444800?dt(new Date(x*1000).toISOString()):'Unavailable';
+    const target=n!==null&&delay!==null&&Number.isSafeInteger(n+delay)?n+delay:null;
+    return {epoch:n,delay,target,phase:observed===null?'Unknown':observed===0?'No feed requests observed':'Feed requests observed',cutoff:stamp(cutoff),next:stamp(e.nominal_next_timestamp),countdown:epochRolloverStatus(e.nominal_next_timestamp,Date.parse(row.group?.utc))};
+}
+function vaultWithdrawalTimingPanel(rows){
+    return panel('LP withdrawal timing','Estimated schedules are not guaranteed redemption dates. Ordinary LP requests, amounts and expiry are not indexed. Feed requests are oracle activity, not capital withdrawals.',rows.map(r=>{
+        const t=vaultWithdrawalTiming(r);
+        return '<h3>'+esc(chain(r.chain)+' · '+r.vault)+'</h3>'+kpis(kpi('Current epoch',fmt(t.epoch,0),t.phase),kpi('Configured delay',fmt(t.delay,0),'Epochs'),kpi('Hypothetical unlock epoch',fmt(t.target,0),'If a new request succeeds at observed delay'),kpi('Pending LP capital','—','Not indexed'))+`<p class="sub">Nominal request phase end: ${esc(t.cutoff)} · Estimated next epoch: ${esc(t.next)} · ${esc(t.countdown)} · Observation: ${esc(dt(r.group?.utc))}</p>`;
+    }).join('')||'<p class="empty">No vault observations available.</p>');
+}
 function vaultEpochPanel(rows){
     const stamp=x=>Number.isSafeInteger(x)&&x>0&&x<4102444800?dt(new Date(x*1000).toISOString()):'Unknown';
     return panel('Epoch schedule','Actual epoch number and start are read on-chain. Nominal rollover = epoch start + request start delay + request interval × request count. Actual rollover requires a subsequent on-chain update and can differ.',table(['Vault','Current epoch','Started (UTC)','Estimated next epoch (UTC)','Time to estimate','Feed requests observed','Observation'],rows,r=>{
@@ -2447,9 +2462,9 @@ function vaults(view=vaultView){
     const heading=head('Vault health','Current collateral coverage, performance, rewards and historical accounting.')+sectionTabs('vault-view',view,vaultViews)+chooseChain();
     if(view==='performance')return heading+vaultYieldPanel()+vaultShareHistoryPanel();
     if(view==='rewards')return heading+rewardPanel();
-    if(view==='controls')return heading+liveVaultPanel('controls')+pendingVaultRemovalPanel()+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
+    if(view==='controls')return heading+liveVaultPanel('controls')+vaultWithdrawalTimingPanel(liveVaultRows())+pendingVaultRemovalPanel()+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
     if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+vaultCoverageTabs('vault-coverage',vaultCoverageMode)+liveVaultPanel('history')+observedEpochHistoryPanel()+vaultOCMonitoringPanel();
-    return heading+liveVaultPanel('overview')+pendingVaultRemovalPanel();
+    return heading+liveVaultPanel('overview')+vaultWithdrawalTimingPanel(liveVaultRows())+pendingVaultRemovalPanel();
 }
 const mintBurnColumns=[
   [
@@ -3980,6 +3995,7 @@ function distribution(){
     const ggnsPanel=!ggnsInScope&&!rowsFor('vault').length?panel('gGNS vault','','<p class="sub">No gGNS vault is tracked on the selected chain. Choose Arbitrum or Four core chains.</p>'):panel('gGNS vault','Current GNS collateral vault, separate from legacy and direct staking. The token balance is already included in total GNS in staking and exchanges. gGNS shares used for trading discounts do not add more underlying GNS. Historical annualized share return is not a guaranteed yield.',
         kpis(kpi('GNS backing gGNS',fmt(ggnsAmount,2),'Actual identified token balances'),kpi('Value of underlying GNS',usd(val(ggnsAmount))),kpi('Share of four-chain supply',pct(p(ggnsAmount))),kpi('Vault collateralization',pct(ggnsInScope?ggnsVault?.collateralization_pct:null),'Contract-defined OC', '',ggnsInScope&&num(ggnsVault?.collateralization_pct)!==null?Number(ggnsVault.collateralization_pct)-100:null),kpi('LP collateral claims',fmt(ggnsInScope?ggnsVault?.lp_claims:null,2),'GNS · current redemption claims'),kpi('LP claims value',usd(ggnsInScope&&num(ggnsVault?.lp_claims)!==null&&num(ggnsVault?.price_usd)>0?Number(ggnsVault.lp_claims)*Number(ggnsVault.price_usd):null),'Not original deposits'),kpi('gGNS share supply',fmt(ggnsInScope?ggnsVault?.share_supply:null,2),'Outstanding shares'),kpi('GNS per gGNS share',fmt(ggnsInScope?ggnsVault?.assets_per_share:null,6)),kpi('Historical share-return APY',apy?pct(apy.rate):'—',apy?apy.days+'d observation · '+apy.from+' to '+apy.to:'Insufficient comparable observations'))+
         (ggnsInScope&&ggnsVault?`<p class="sub">Arbitrum · Withdrawal: epoch-based${num(ggnsVault.withdraw_epochs)!==null?' · '+fmt(ggnsVault.withdraw_epochs,0)+' epoch timelock':''} · ${detailsButton([['Vault',link(ggnsVault.contract,'Contract')],['Underlying GNS',link(ggnsVault.asset,'Token')]])}</p>`:'')+
+        (ggnsInScope&&ggnsVault?vaultWithdrawalTimingPanel(liveVaultRows([ggnsVault])):'')+
         table(['Chain / vault','GNS held','USD value','Withdrawal','Status','Details'],rowsFor('vault'),r=>{let cells=baseRow(r);cells.splice(3,0,esc(withdrawalText(r)));return cells})+
         (vaultChartsForGgns?`<p class="sub">Daily history · ${esc((periodOptions.find(r=>r[0]===distributionPeriod)||[])[1]||distributionPeriod)}</p>`+collateralScaleControl()+vaultChartsForGgns:''));
     const depth=d.exchange_depth||{}, books=arr(depth.rows), observed=books.filter(r=>r.status==='observed');
