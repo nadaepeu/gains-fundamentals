@@ -367,7 +367,7 @@ function vaults(view=vaultView){
     const heading=head('Vault health','Current collateral coverage, performance, rewards and historical accounting.')+sectionTabs('vault-view',view,vaultViews)+chooseChain();
     if(view==='performance')return heading+vaultYieldPanel()+vaultShareHistoryPanel();
     if(view==='rewards')return heading+rewardPanel();
-    if(view==='controls')return heading+pendingVaultRemovalPanel()+liveVaultPanel('controls')+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
+    if(view==='controls')return heading+liveVaultPanel('controls')+pendingVaultRemovalPanel()+vaultTimelockPanel()+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history">Vault-attributed mint and burn event history →</a> · <a href="#timelocks">Scheduled governance operations →</a></p>`;
     if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+vaultCoverageTabs('vault-coverage',vaultCoverageMode)+liveVaultPanel('history')+observedEpochHistoryPanel()+vaultOCMonitoringPanel();
-    return heading+pendingVaultRemovalPanel()+liveVaultPanel('overview');
+    return heading+liveVaultPanel('overview')+pendingVaultRemovalPanel();
 }

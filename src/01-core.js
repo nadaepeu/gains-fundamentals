@@ -1,13 +1,22 @@
 'use strict';
-const DASHBOARD_VERSION='3.43';
+const DASHBOARD_VERSION='3.44';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
-const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
+// Display-only network address privacy. Contract addresses, decimals and dates
+// are not IPs. Do not turn a redacted literal host into a clickable link.
+function redactIpText(value){
+    const v=String(value??''),mask='[IP hidden]';
+    const ipv4=x=>{const a=x.split('.');return a.length===4&&a.every(z=>/^\d{1,3}$/.test(z)&&+z<=255);};
+    const ipv6=x=>{x=x.replace(/^\[|\]$/g,'').split('%')[0];if(!x.includes(':'))return false;if(x.includes('.')){const i=x.lastIndexOf(':');if(!ipv4(x.slice(i+1)))return false;x=x.slice(0,i+1)+'0:0';}const sides=x.split('::');if(sides.length>2)return false;const parts=sides.flatMap(a=>a?a.split(':'):[]);return parts.every(a=>/^[0-9a-f]{1,4}$/i.test(a))&&(sides.length===2?parts.length<8:parts.length===8);};
+    return v.replace(/\[[0-9a-f:.]+(?:%[0-9a-z_.~-]+)?\]|(?<![0-9a-z:])[0-9a-f:]*:[0-9a-f:.]*:[0-9a-f:.]*(?:%[0-9a-z_.~-]+)?(?![0-9a-z:])/gi,x=>ipv6(x)?mask:x).replace(/(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])/g,x=>ipv4(x)?mask:x);
+}
+function privateSourceLink(v){if(typeof v!=='string')return false;if(redactIpText(v)!==v)return true;try{const decoded=decodeURIComponent(v);if(redactIpText(decoded)!==decoded)return true;if(typeof URL==='function'){const host=new URL(v).hostname;return redactIpText(host)!==host;}}catch{}return false;}
+const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>redactIpText(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+compactAmountLabel(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
 // Shared display-only formatter; preserve small nonzero values and reuse Intl formatters.
 const compactNumberFormat=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
 function compactAmountLabel(value){const n=num(value);if(n===null)return '—';const abs=Math.abs(n);return (n<0?'−':'')+(abs>=1000?compactNumberFormat.format(abs):abs>0&&abs<0.0001?abs.toExponential(2):fmt(abs,abs<1?Math.max(4,Math.ceil(-Math.log10(abs||1))+2):2));}
-const link=(v,label='Contract')=>typeof v==='string'&&/^https:\/\//i.test(v)?`<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`:'—';
+const link=(v,label='Contract')=>typeof v==='string'&&/^https:\/\//i.test(v)&&!privateSourceLink(v)?`<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`:'—';
 const chain=v=>({arbitrum:'Arbitrum',base:'Base',polygon:'Polygon',megaeth:'MegaETH',ethereum:'Ethereum',apechain:'ApeChain'}[v]||v||'—');
 const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toISOString().replace('T',' ').slice(0,16)+' UTC':'—';
 let vaultShareChoice='', vaultSharePeriod='30d';
@@ -18,7 +27,7 @@ let activityLookbackDays='90';
 let marketHistoryMetric='fees', gainsHistoryMetric='fees';
 let marketView='summary', marketCohort='all', marketPeer='hyperliquid-perps', marketMetric='revenue', relativeBasis='reported', relativeMetric='revenue', relativePeer='';
 let data=null, local=false, selectedChain='all', period='7d', benchmark='perp-fees', assetFilter='all', venueFilter='peers', valuationPeriod='7d', tierAsset='BTC', executionUnit='usd', executionBasis='open', fundingSide='long', fundingHours='24', executionHistoryPeriod='30', executionHistoryVenue='gains', executionCompareVenue='hyperliquid', tierNotional='1000', tierLeverage='10', newsPeriod='7d', ocHistoryPeriod='all', vaultEventKind='all', rewardPeriod='1d', yieldPeriod='7d', distributionPeriod='30d', distributionView='all', assetsPeriod='30d', operatingPeriod='30d', operatingSeries='all', objectUrl=null;
-const cleanText=v=>String(v??'').replace(/\s*;\s*/g,'. ').replace(/\. ([a-z])/g,(_,c)=>'. '+c.toUpperCase()).replace(/\bggns\b/gi,'gGNS');
+const cleanText=v=>redactIpText(v).replace(/\s*;\s*/g,'. ').replace(/\. ([a-z])/g,(_,c)=>'. '+c.toUpperCase()).replace(/\bggns\b/gi,'gGNS');
 const pages=['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources'];
 const head=(title,sub)=>`<div class="pagehead"><div><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div></div>`;
 const info=t=>t?`<button type="button" class="info" data-info="${esc(t)}" aria-label="Metric explanation">i</button>`:'';

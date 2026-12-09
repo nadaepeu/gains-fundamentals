@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
 const ctx=vm.createContext({});
-vm.runInContext(src.slice(src.indexOf('const $='),src.indexOf('const fmt='))+src.slice(src.indexOf('function custodyCohortSeries('),src.indexOf('function supplyCharts(')),ctx);
+vm.runInContext(src.slice(src.indexOf('function redactIpText('),src.indexOf('const fmt='))+src.slice(src.indexOf('function custodyCohortSeries('),src.indexOf('function supplyCharts(')),ctx);
 ctx.cohort={id:'venue:cex:binance',coverage_key:'abc'};
 const row=(day,key,gns,observed_at=day+'T10:00:00Z')=>({day,observed_at,cohorts:{[ctx.cohort.id]:{coverage_key:key,gns}}});
 ctx.history=[row('2026-09-10','abc','0'),row('2026-12-01','abc','10'),row('2026-12-02','def','20'),row('2026-12-03','abc',null),row('2026-12-04','abc','-1'),row('2026-12-05','abc','15'),row('2026-12-07','abc','99','2026-12-07T18:00:00Z'),row('2026-12-08','abc','99')];

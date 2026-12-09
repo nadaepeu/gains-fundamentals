@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const src = fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
 const part = (start,end) => src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
 const ctx = vm.createContext({console, location:{hash:'#vaults'}, render(){}, data:null, selectedChain:'all'});
-vm.runInContext(part('const $=','const link=')+part('const sum=','let collateralScale=')+part('const filtered=','const a=')+part('function addressKey','function aliasRows')+`const vaultCollateralUnit=v=>v.asset_symbol;`+part('const liveVaultRPC=','// Subtract exact decimal')+part('async function readLiveEpoch','async function refreshLiveVaults')+part('function publishedVaultObservation','function liveVaultPanel'),ctx);
+vm.runInContext(part('function redactIpText(','const link=')+part('const sum=','let collateralScale=')+part('const filtered=','const a=')+part('function addressKey','function aliasRows')+`const vaultCollateralUnit=v=>v.asset_symbol;`+part('const liveVaultRPC=','// Subtract exact decimal')+part('async function readLiveEpoch','async function refreshLiveVaults')+part('function publishedVaultObservation','function liveVaultPanel'),ctx);
 (async()=>{
 const address='0x'+'1'.repeat(40), asset='0x'+'2'.repeat(40), feed='0x'+'3'.repeat(40), now=Math.floor(Date.now()/1000), v={chain:'arbitrum',vault:'gDAI',contract:address,asset,asset_symbol:'DAI',price_usd:1,cash:'9999',lp_claims:'1',collateralization_pct:999};
 ctx.data={vaults:[v],observed_at:new Date((now-3600)*1000).toISOString(),completed_at:new Date((now-3500)*1000).toISOString(),chains:[{chain:'arbitrum',block:255,utc:new Date((now-3560)*1000).toISOString(),block_hash:'0xold'}]};

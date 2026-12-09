@@ -7,7 +7,7 @@ const {readMetricsFixture}=require('./metrics-fixture.cjs');
 (async()=>{
 const snapshot={...await readMetricsFixture(),observed_at:new Date(clock-7200000).toISOString(),collector_version:'0.5.88'};
 const nodes=new Map();const get=id=>{if(!nodes.has(id))nodes.set(id,{setAttribute(){}});return nodes.get(id)};
-const location={href:'https://example.test/gains-fundamentals/?old=1#vaults',hash:'#vaults',assign(v){this.destination=v}};
+const location={href:'https://example.test/gains-fundamentals/?old=1#vaults',hash:'#vaults',replace(v){this.destination=v}};
 const ctx=vm.createContext({console,URL,TextEncoder,crypto:require("node:crypto").webcrypto,Date:TestDate,document:{addEventListener(){},getElementById:get,hidden:false},window:{addEventListener(){}},location,snapshot});
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
