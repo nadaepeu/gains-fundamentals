@@ -117,6 +117,12 @@ assert.doesNotMatch(run(`distributionView='dex';distribution()`),/Treasury LP pr
 assert.match(run(`treasuryView='liquidity';treasury()`),/Treasury LP price ranges/);
 assert.doesNotMatch(run(`historyView='vault';historyPage()`),/<h2>Independent vault event history<\/h2>/);
 assert.match(run(`historyView='wallet';historyPage()`),/Daily wallet movements/);
+
+const treasuryBalanceLayout=run("treasuryView='balances';treasury()");
+assert.ok(treasuryBalanceLayout.indexOf('<h2>Treasury accounts')<treasuryBalanceLayout.indexOf('<h2>Consolidated balances'));
+assert.match(treasuryBalanceLayout,/Exact token quantities and coverage/);
+assert.match(treasuryBalanceLayout,/Exact chain balances and fee shares/);
+
 for(const [mode,title] of [['balances','Consolidated balances'],['activity','Daily wallet movements'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
 for(const [mode,title] of [['collection','Collection status'],['history','Historical flow coverage'],['wallets','Known wallets &amp; contracts'],['governance','Controller interface &amp; roles'],['markets','Native volume reconciliation'],['methods','Methodology and qualifications']])assert.ok(run(`sourceView='${mode}';sources()`).includes(title),mode);
 assert.equal(run('collateralScale'),'log');

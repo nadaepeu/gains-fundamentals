@@ -30,3 +30,10 @@ console.log('Treasury LP native inventory: grouped assets, chain filter, missing
 
 assert.doesNotMatch(run('data=fixture;treasuryGnsLiquidityPanel()'),/&lt;span class=&quot;vault-amount/);
 assert.match(run('treasuryGnsLiquidityPanel()'),/aria-label="LP principal 40 GNS"/);
+
+ctx.operatingFixture={...ctx.fixture,aggregates:{operating_wallet:{address:q,chains:[{chain:'base',address:q,collected:true,block:42,tokens:[{token:a,amount:'12'}]}]}}};
+assert.equal(run('operatingGnsEvidence(operatingFixture).units'),12);
+assert.equal(run('operatingGnsEvidence({...operatingFixture,chains:[{...operatingFixture.chains[0],configured_treasury:operatingFixture.aggregates.operating_wallet.address}]}).units'),null);
+assert.equal(run('operatingGnsEvidence({...operatingFixture,chains:[{...operatingFixture.chains[0],block:43}]}).units'),null);
+assert.equal(run('treasuryGnsLiquidity(operatingFixture).total'),150);
+assert.match(run('data=operatingFixture;treasuryGnsLiquidityPanel()'),/Operating wallet GNS/);

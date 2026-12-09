@@ -48,3 +48,10 @@ const countChart=run("chart('Chains with observed revenue', [{day:'2026-12-08',c
 assert.doesNotMatch(countChart,/100%|oc-chart-reference/);
 assert.match(countChart,/>4<\/text>/);
 assert.match(countChart,/cy="32"/);
+
+const blocks=run("referenceFinancialBlocks([['Revenue',386,0.001,'1 / 7 observed days'],['Fees',520,null,'Unknown']])");
+assert.match(blocks,/financial-comparison-group/);
+assert.match(blocks,/&lt;\$0\.01/);
+assert.match(blocks,/1 \/ 7 observed days/);
+assert.match(blocks,/Our partial estimate —/);
+assert.doesNotMatch(blocks,/<table>/);
