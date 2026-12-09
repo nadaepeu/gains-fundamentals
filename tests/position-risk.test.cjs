@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+const time='2026-12-09T10:00:00Z',stamp=Date.parse(time)/1000;
+const row={pair:'BTC/USD',side:'long',collateral_usd:100,notional_usd:200,entry_price:'100',mark_price:'110',mark_timestamp:stamp,gross_pnl_usd:20,liquidation_price:109,liquidation_status:'protocol_calculated',liquidation_timestamp:stamp,liquidation_source:'https://example.invalid/protocol'};
+const rows=Array.from({length:102},(_,i)=>({...row,gross_pnl_usd:i-51}));rows[101]={...rows[101],gross_pnl_usd:null,mark_price:null,liquidation_status:'not_verified'};
+const estimate={observed_at:time,top_gainers:[row],top_losers:[]};
+const sample={chains:[{chain:'arbitrum'}],aggregates:{gns_distribution:{trader_staking:[{chain:'arbitrum',open_position_count:103,open_pnl_estimate:estimate}]},position_risk:{schema:1,chains:[{chain:'arbitrum',observed_rows:103,unique_rows:102,excluded_identity_rows:1,omitted_rows:0,observed_at:time,rows}]}}};
+ctx.sample=sample;ctx.row=row;ctx.time=time;run('data=JSON.parse(JSON.stringify(sample))');
+assert.equal(run('positionGrossPct(row)'),20);assert.equal(run('positionGrossPct({...row,collateral_usd:0})'),null);assert.equal(run('positionGrossPct({...row,gross_pnl_usd:null})'),null);
+assert.ok(Math.abs(run('positionLiquidation(row,time).distance')-100/110)<1e-10);
+assert.ok(run('positionLiquidation({...row,side:"short"},time).distance')<0);
+assert.equal(run('positionLiquidation({...row,liquidation_status:"not_verified"},time)'),null);
+assert.equal(run('positionLiquidation({...row,liquidation_timestamp:row.liquidation_timestamp-901},time)'),null);
+assert.equal(run('positionRiskData().rows.length'),102);assert.equal(run('positionRiskData().excluded'),1);
+let html=run('positionRiskPanel()');assert.match(html,/Page 1\/2/);assert.match(html,/102 matching published rows/);assert.match(html,/Gross PnL %/);assert.match(html,/Distance to liq. %/);assert.match(html,/1 ambiguous identity rows excluded/);
+html=run('positionRiskPage="2";positionRiskPanel()');assert.match(html,/Page 2\/2/);assert.match(html,/Not verified/);
+html=run('positionRiskFilter="unknown";positionRiskPanel()');assert.match(html,/1 matching published rows/);assert.match(html,/Page 1\/1/);
+html=run('positionRiskFilter="near";positionRiskPanel()');assert.match(html,/101 matching published rows/);
+html=run('delete data.aggregates.position_risk;positionRiskFilter="all";positionRiskPanel()');assert.match(html,/Older snapshot or unavailable position inventory: ranked gainers\/losers only/);assert.match(html,/1 matching published rows/);
+assert.equal(run('OVERVIEW_DEFERRED_FIELDS.has("position_risk")'),true);
+if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));run('data=snapshot;positionRiskFilter="all";positionRiskPage="1"');const d=run('positionRiskData()');assert.ok(d.observed>0&&d.rows.length>0&&d.rankedChains>0);assert.ok(d.rows.every(r=>r.liq===null));assert.match(run('positionRiskPanel()'),/Liquidation thresholds are not verified/);console.log('Uploaded snapshot:',JSON.stringify({returned:d.observed,publishedRankedRows:d.rows.length,pricedRows:d.rows.filter(x=>x.roi!==null).length}));}
+console.log('Position inventory, gross PnL percentages, directional distances, missing/stale prices, pagination, legacy fallback and deferred data passed.');
