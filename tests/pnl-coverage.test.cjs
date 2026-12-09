@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),time='2026-12-09T12:19:00Z';
+const rows=[{pair:'BTC/USD',notional_usd:100,mark_price:10,gross_pnl_usd:0},{pair:'EUR/USD',notional_usd:900,mark_price:null,gross_pnl_usd:null}];
+ctx.sample={chains:[{chain:'arbitrum',utc:'2026-12-09T12:00:00Z'}],aggregates:{gns_distribution:{trader_staking:[{chain:'arbitrum',open_position_count:2,open_pnl_estimate:{observed_rows:2,included_rows:1,observed_at:time,rows:[{positions:1,gross_net_usd:0}]}}]},position_risk:{schema:1,chains:[{chain:'arbitrum',observed_rows:2,unique_rows:2,excluded_identity_rows:0,omitted_rows:0,observed_at:time,rows}]}}};
+const reset=()=>run('data=JSON.parse(JSON.stringify(sample));selectedChain="all"');reset();
+let d=run('pnlCoverageSummary()');assert.equal(d.countPct,50);assert.equal(d.exposurePct,10);assert.equal(d.rows[0].gross,0);assert.equal(d.missing[0].exposure,900);
+let html=run('pnlCoverageDetails(pnlCoverageSummary())');assert.match(html,/Net trader open PnL/);assert.match(html,/Unpriced markets by nominal exposure/);assert.match(html,/EUR\/USD/);assert.match(html,/Pinned chain UTC/);
+for(const mutation of ['delete data.aggregates.position_risk','data.aggregates.position_risk.chains[0].omitted_rows=1','data.aggregates.position_risk.chains[0].rows[1].notional_usd=null','data.aggregates.position_risk.chains[0].observed_at="2026-12-09T12:20:00Z"','data.aggregates.position_risk.chains[0].rows[1].gross_pnl_usd=7;data.aggregates.position_risk.chains[0].rows[1].mark_price=1']){reset();run(mutation);d=run('pnlCoverageSummary()');assert.equal(d.exposurePct,null,mutation);assert.equal(d.countPct,50);}
+reset();run('data.chains.push({chain:"base"})');d=run('pnlCoverageSummary()');assert.equal(d.returned,null);assert.equal(d.countPct,null);assert.equal(d.exposurePct,null);
+reset();run('data.aggregates.gns_distribution.trader_staking[0].open_pnl_estimate.rows[0].gross_net_usd=null');assert.equal(run('pnlCoverageSummary().rows[0].gross'),null);
+reset();run('data.aggregates.gns_distribution.trader_staking.push(data.aggregates.gns_distribution.trader_staking[0])');assert.equal(run('pnlCoverageSummary().countPct'),null);
+assert.equal(run('OVERVIEW_DEFERRED_FIELDS.has("position_risk")'),true);
+if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));run('data=snapshot;selectedChain="all"');d=run('pnlCoverageSummary()');assert.equal(d.returned,845);assert.equal(d.priced,646);assert.ok(Math.abs(d.exposurePct-49.61)<.02);assert.equal(d.missing[0].pair,'EUR/USD');assert.match(run('overviewTradingSummary()'),/Net trader open PnL/);assert.doesNotMatch(run('overviewTradingSummary()'),/Gross open PnL/);console.log(JSON.stringify({returned:d.returned,priced:d.priced,exposure:d.exposure,pricedExposure:d.pricedExposure,exposurePct:d.exposurePct,missing:d.missing.slice(0,4)},null,2));}
+console.log('PnL coverage, missing markets, snapshot alignment, strict denominators and unavailable net PnL passed.');
