@@ -108,3 +108,7 @@
 
 - v3.44: GFARM2 first in legacy exposure, vault health before queued removals. Separate all identified DEX GNS contract custody and pinned quote balances from modeled principal; show missing quote reads/marks explicitly. Collector follow-up: read quote balances on excluded DEX architectures (including QuickSwap and Kumbaya), discover additional assets and obtain reliable timestamped marks for WPOL and Base WETH. Do not infer LP principal from custody.
 - Privacy: mask IP literals in dashboard text/errors and suppress source links with IPs. Add publication-time privacy gate to Monitor (all JSON parts, governance files and runtime diagnostics); inspect already-published history and logs, not just rendered HTML. Never publish private endpoint details or credentials.
+
+- v3.45: prefer independently collected same-pin DEX quote custody in the contract-capital view, including unsupported architectures. Retain prior profile-based balance evidence for older snapshots. New marks are collector-supplied; factory validation and full price-range modeling for excluded pools remain pending.
+
+- v3.45: aggregate chart left USD scale, right GNS units or clearly labeled quote-side GNS equivalent at the reference mark. Replace long native aggregate bin tooltips with a multiline hover/focus/tap readout.
