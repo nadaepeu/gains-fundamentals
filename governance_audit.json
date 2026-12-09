@@ -1,8 +1,8 @@
 {
-  "before": "data/20261209T150002Z.json",
-  "after": "data/20261209T160002Z.json",
-  "before_utc": "2026-12-09T15:00:02.027255+00:00",
-  "after_utc": "2026-12-09T16:00:02.047332+00:00",
+  "before": "data/20261209T160002Z.json",
+  "after": "data/20261209T170001Z.json",
+  "before_utc": "2026-12-09T16:00:02.047332+00:00",
+  "after_utc": "2026-12-09T17:00:01.599889+00:00",
   "chains": {
     "arbitrum": {
       "pending_changes": [
@@ -10,22 +10,22 @@
           "vault": "gGNS",
           "token": "0x18c11fd286c5ec11c3b683caa813b77f5163a122",
           "before": "27.408144610610858275",
-          "after": "27.408144610610858275",
-          "net_change": "0E-18"
+          "after": "114.485370160610858275",
+          "net_change": "87.077225550000000000"
         },
         {
           "vault": "gUSDC",
           "token": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-          "before": "16451.421353",
-          "after": "16616.111408",
-          "net_change": "164.690055"
+          "before": "16616.111408",
+          "after": "16697.197557",
+          "net_change": "81.086149"
         },
         {
           "vault": "gETH",
           "token": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-          "before": "0.10886253813879384",
-          "after": "0.11024885482899384",
-          "net_change": "0.00138631669020000"
+          "before": "0.11024885482899384",
+          "after": "0.11128652262099384",
+          "net_change": "0.00103766779200000"
         },
         {
           "vault": "gDAI",
@@ -39,12 +39,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        531757810,
-        531772090
+        531772091,
+        531785917
       ],
       "block_times": [
-        1796828399,
-        1796832000
+        1796832000,
+        1796835599
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -190,9 +190,9 @@
         {
           "vault": "gUSDC",
           "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          "before": "1746.72232",
-          "after": "1779.102412",
-          "net_change": "32.380092"
+          "before": "1779.102412",
+          "after": "1818.191364",
+          "net_change": "39.088952"
         },
         {
           "vault": "gBTCUSD",
@@ -206,12 +206,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        68190115,
-        68208114
+        68208115,
+        68226112
       ],
       "block_times": [
-        1796828398,
-        1796831998
+        1796831998,
+        1796835598
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -314,12 +314,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        34031387,
-        34034986
+        34034987,
+        34038585
       ],
       "block_times": [
-        1796828397,
-        1796831997
+        1796831997,
+        1796835596
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
@@ -387,8 +387,8 @@
           "vault": "gUSDC",
           "token": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
           "before": "13.572871",
-          "after": "13.572871",
-          "net_change": "0.000000"
+          "after": "13.657871",
+          "net_change": "0.085000"
         },
         {
           "vault": "gETH",
@@ -409,12 +409,12 @@
       "treasury_outflows": [],
       "errors": [],
       "blocks": [
-        98748579,
-        98750978
+        98750979,
+        98753377
       ],
       "block_times": [
-        1796828371,
-        1796831971
+        1796831971,
+        1796835570
       ],
       "configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
       "previous_configured_treasury": "0xc07eed650ab255190ca9766162cfb47cfdf72f3a",
