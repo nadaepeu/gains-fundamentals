@@ -43,3 +43,8 @@ assert.match(run("referencePeriodComparison(periods,g,'2026-12-07','7d')"),/unav
 assert.match(run("referencePeriodComparison(periods,g,'2026-12-08','30d')"),/unavailable/);
 
 assert.match(run('data.aggregates.independent_revenue={status:"observed_only",day_utc:"2026-12-08",...periods};independentRevenuePanel("7d")'),/Latest completed day · 2026-12-08 UTC/);
+
+const countChart=run("chart('Chains with observed revenue', [{day:'2026-12-08',count:4}], 'count',v=>fmt(v,0),'linear',86400000,false,4)");
+assert.doesNotMatch(countChart,/100%|oc-chart-reference/);
+assert.match(countChart,/>4<\/text>/);
+assert.match(countChart,/cy="32"/);

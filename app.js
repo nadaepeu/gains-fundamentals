@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='3.63';
+const DASHBOARD_VERSION='3.64';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -183,16 +183,17 @@ function compactChartAxis(value,format){
     const magnitude=Math.abs(value),unit=magnitude>=1e9?[1e9,'B']:magnitude>=1e6?[1e6,'M']:[1e3,'K'];
     return (value/unit[0]).toLocaleString('en-US',{maximumFractionDigits:4})+unit[1];
 }
-function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDays=false){
+function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDays=false,countMax=null){
     const hourly=cadence===3600000, interval=hourly?'hourly':'daily', timeLabel=d=>new Date(d).toISOString().slice(0,hourly?16:10).replace('T',' ');
     const all=rows.map(r=>({d:Date.parse(r.day),v:num(typeof key==='function'?key(r):r[key])})).filter(p=>Number.isFinite(p.d)&&p.v!==null).sort((a,b)=>a.d-b.d);
     const points=all.filter(p=>scale==='log'?p.v>0:scale==='linear'?p.v>=0:true),omitted=all.length-points.length;
     const scaleNote=scale==='log'?' Logarithmic y-axis; nonpositive values are not plotted.':scale==='linear'?' Linear y-axis.':'';
     if(!points.length)return panel(title,(eventDays?'Retained receipt dates only; unobserved days are unknown.':(hourly?'Hourly':'Daily')+' observations, gaps are not zero.')+scaleNote, '<p class="empty chart-empty">'+(omitted?'No plottable observations for this scale.':(eventDays?'No retained receipt dates.':'No '+interval+' observations yet.'))+'</p>').replace('class="panel"','class="panel chart-card"');
-    const domain=scale?collateralDomain(points.map(p=>p.v),scale):null;
+    const countAxis=Number.isSafeInteger(countMax)&&countMax>0;
+    const domain=countAxis?{lo:0,hi:countMax,position:v=>v/countMax}:scale?collateralDomain(points.map(p=>p.v),scale):null;
     let t0=points[0].d,t1=points.at(-1).d,lo=domain?domain.lo:Math.min(...points.map(p=>p.v)),hi=domain?domain.hi:Math.max(...points.map(p=>p.v)),x=p=>12+(t1===t0?188:(p.d-t0)/(t1-t0)*376),y=p=>142-(domain?domain.position(p.v):hi===lo?.5:(p.v-lo)/(hi-lo))*110;
     let lines=points.slice(1).map((p,i)=>p.d-points[i].d===cadence?`<line x1="${x(points[i])}" y1="${y(points[i])}" x2="${x(p)}" y2="${y(p)}"/>`:'').join('');
-    const ref=domain?`<line class="oc-chart-reference" x1="12" x2="388" y1="${y({v:100})}" y2="${y({v:100})}"/><text class="chart-text" x="388" y="${Math.max(30,y({v:100})-4)}" text-anchor="end">100%</text>`:'';
+    const ref=domain&&!countAxis?`<line class="oc-chart-reference" x1="12" x2="388" y1="${y({v:100})}" y2="${y({v:100})}"/><text class="chart-text" x="388" y="${Math.max(30,y({v:100})-4)}" text-anchor="end">100%</text>`:'';
     const latest=scale?all.at(-1).v:points.at(-1).v;
     const sparse=points.length<=2&&!domain;
     const gaps=eventDays?0:Math.max(0,Math.round((t1-t0)/cadence)+1-new Set(points.map(p=>p.d)).size);
@@ -972,7 +973,7 @@ function independentRevenueHistory(r,day){
     const series=k=>rows.map(x=>[x.day,observedFeeAmount(x[k])]).filter(x=>x[1]!==null);
     const provider=k=>arr(a().market_history?.protocols?.['gains-network']?.[k]?.days).filter(x=>Array.isArray(x)&&validDay(x[0])&&typeof x[1]==='number'&&Number.isFinite(x[1])&&x[1]>=0);
     const coverage=rows.filter(x=>Number.isInteger(x.chains_with_revenue)&&x.chains_with_revenue>=0&&x.chains_with_revenue<=4);
-    return '<h3>Independent financial history · 90 completed UTC days</h3><p class="sub">Partial reference estimates, not verified totals. ApeChain excluded. Coverage counts chains with an observed revenue amount, not complete chains; missing dates are not zero.</p>'+chartGroup(comparisonChart('Daily revenue · observed proxy vs reported',series('revenue'),provider('revenue'),'Our partial estimate','DeFiLlama','independent events and DeFiLlama',usd,compact,'linear'),comparisonChart('Daily fees · observed proxy vs reported',series('fees'),provider('fees'),'Our partial estimate','DeFiLlama','independent events and DeFiLlama',usd,compact,'linear'),chart('Chains with observed revenue (out of 4)',coverage,'chains_with_revenue',v=>fmt(v,0),'linear'));
+    return '<h3>Independent financial history · 90 completed UTC days</h3><p class="sub">Partial reference estimates, not verified totals. ApeChain excluded. Coverage counts chains with an observed revenue amount, not complete chains; missing dates are not zero.</p>'+chartGroup(comparisonChart('Daily revenue · observed proxy vs reported',series('revenue'),provider('revenue'),'Our partial estimate','DeFiLlama','independent events and DeFiLlama',usd,compact,'linear'),comparisonChart('Daily fees · observed proxy vs reported',series('fees'),provider('fees'),'Our partial estimate','DeFiLlama','independent events and DeFiLlama',usd,compact,'linear'),chart('Chains with observed revenue (out of 4)',coverage,'chains_with_revenue',v=>fmt(v,0),'linear',86400000,false,4));
 }
 function independentRevenuePanel(p=valuationPeriod){
     const r=a().independent_revenue, day=revenueReliability(gains(),data.observed_at).day;
