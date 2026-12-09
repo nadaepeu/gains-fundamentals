@@ -17,7 +17,7 @@ ctx.row.live.epoch={epoch:0,observed_requests:0};ctx.row.live.withdraw='0';asser
 ctx.row.live.withdraw='-1';assert.equal(run('vaultWithdrawalTiming(row).target'),null);
 ctx.row.group.block=20;ctx.row.live.epoch={epoch:7};ctx.row.live.recentWithdrawals={status:'partial_recent_candidates',current_epoch:7,to_block:20,from_block:0,rows:[{unlock_epoch:'9',shares:'4',collateral:'3'}],checked_keys:1,failed_keys:0};
 assert.equal(run('recentWithdrawalSummary(row).collateral'),3);
-assert.match(run('vaultWithdrawalTimingPanel([row])'),/Recent discovered collateral/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Discovered collateral/);
 ctx.row.live.recentWithdrawals.rows=[];assert.equal(run('recentWithdrawalSummary(row).collateral'),null);
 ctx.row.live.recentWithdrawals.rows=[{unlock_epoch:'9',shares:'4',collateral:null}];assert.equal(run('recentWithdrawalSummary(row).collateral'),null);
 
@@ -26,3 +26,21 @@ assert.match(run('vaultWithdrawalTimingPanel([row])'),/Current unlock epoch; red
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/Future unlock epoch/);
 assert.match(run('vaultWithdrawalTimingPanel([row])'),/width:50%/);
 ctx.row.live.recentWithdrawals.to_block=19;assert.equal(run('recentWithdrawalSummary(row)'),null);
+
+ctx.row.group.block=20;ctx.row.live.recentWithdrawals.to_block=20;
+ctx.row.live.epoch={epoch:7,start_timestamp:1796800000,nominal_next_timestamp:1796900000};
+ctx.row.live.recentWithdrawals.retained_candidate_count=5;
+ctx.row.live.recentWithdrawals.recent_scan_ok=false;
+assert.equal(run('withdrawalEpochEstimate(row,9)'),1797000000);
+assert.equal(run('withdrawalEpochEstimate(row,7)'),null);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Estimated unlock/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/5 retained candidate keys/);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Recent event scan failed/);
+ctx.row.live.epoch.nominal_next_timestamp=1796799999;
+assert.equal(run('withdrawalEpochEstimate(row,9)'),null);
+
+ctx.row.lp_claims='20';
+assert.equal(run('discoveredWithdrawalShare(row,recentWithdrawalSummary(row))'),20);
+assert.match(run('vaultWithdrawalTimingPanel([row])'),/Discovered share of LP claims/);
+ctx.row.lp_claims='3';assert.equal(run('discoveredWithdrawalShare(row,recentWithdrawalSummary(row))'),null);
+ctx.row.lp_claims='0';assert.equal(run('discoveredWithdrawalShare(row,recentWithdrawalSummary(row))'),null);
