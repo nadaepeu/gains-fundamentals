@@ -114,7 +114,7 @@ function registerMetricHelp(labels,definition){for(const label of labels.split('
 registerMetricHelp('Network|Chain','Blockchain deployment on which the contract, position or observation was recorded. Cross-chain values are not automatically additive.');
 registerMetricHelp('Address|Contract|Pool|Handler|Controller|Manager|Diamond','On-chain address of the named entity. The network determines the contract identity; an address label does not prove beneficial ownership.');
 registerMetricHelp('Block|Pinned block','Block number used for the on-chain observation. A block number is chain-specific; the snapshot hash identifies the observed block.');
-registerMetricHelp('Observation UTC|Observed UTC|Observation (UTC)|API observation UTC|Mark UTC|Index UTC','UTC timestamp of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
+registerMetricHelp('Observation|Observed|API observation|Mark time|Index time|Mark|Index','UTC timestamp of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
 registerMetricHelp('Source|Data source|Provider','Origin of the reported observation. Provider definitions and coverage can differ; a reported number is not necessarily on-chain verified.');
 registerMetricHelp('Pair|Market|Pair / registry index','Trading market or registered pair. Registry availability does not establish that an order can currently execute.');
 registerMetricHelp('Pair index','Numeric protocol pair identifier on the relevant deployment, not a price or a rank.');
@@ -159,7 +159,7 @@ registerMetricHelp('Historical APY','Annualized change in assets per share betwe
 registerMetricHelp('Period return','Percentage change in assets per share over the measured historical interval, before annualization.');
 registerMetricHelp('Ending assets/share','Observed underlying assets per vault share at the end of the measured interval.');
 registerMetricHelp('Current epoch','Vault epoch number reported by the contract. Withdrawal eligibility depends on the request’s target epoch and applicable rules.');
-registerMetricHelp('Earliest execution UTC','Earliest execution time inferred from known scheduling/delay evidence. It is not a guarantee of execution or proof of a completed transfer.');
+registerMetricHelp('Earliest execution','Earliest execution time inferred from known scheduling/delay evidence. It is not a guarantee of execution or proof of a completed transfer.');
 registerMetricHelp('Execution / cancellation','Observed lifecycle evidence for the scheduled operation. Incomplete index coverage can leave the final state unresolved.');
 registerMetricHelp('Principal','Underlying token amounts attributable to the liquidity position itself, excluding separately collectible amounts. Check whether the display uses token units or USD.');
 registerMetricHelp('Collectible|Collectibles','Separately collectible token amounts reported for the liquidity position. Do not equate all collectibles with realized fees or add them again to pool custody.');

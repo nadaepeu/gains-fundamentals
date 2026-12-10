@@ -44,7 +44,7 @@ assert.match(run('distributionView="delisting";distribution()'),/Delisting watch
 const missingDelistingHTML=run(`(()=>{const state=a(),old=state.delisting_watch,had=Object.prototype.hasOwnProperty.call(state,'delisting_watch');try{delete state.delisting_watch;return delistingWatch();}finally{if(had)state.delisting_watch=old;else delete state.delisting_watch;}})()`);
 assert.match(missingDelistingHTML,/New Monitor collection required/);
 const observedDelistingHTML=run(`(()=>{const state=a(),old=state.delisting_watch,had=Object.prototype.hasOwnProperty.call(state,'delisting_watch');try{state.delisting_watch={observed_at:'2026-12-08T08:26:00Z'};return delistingWatch();}finally{if(had)state.delisting_watch=old;else delete state.delisting_watch;}})()`);
-assert.match(observedDelistingHTML,/Snapshot: 2026-12-08 08:26 UTC/);
+assert.match(observedDelistingHTML,/Snapshot: 2026-12-08 08:26/);
 assert.doesNotMatch(observedDelistingHTML,/New Monitor collection required/);
 assert.doesNotMatch(observedDelistingHTML,/Market-making capital &amp; buyback scenarios|Public market-maker statements/);
 assert.doesNotMatch(run(`treasuryView='balances';treasury()`),/Market-making inventory and recovery scenarios/);
@@ -267,7 +267,7 @@ const periodFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain
 assert.ok(periodFlow.includes('Recent contiguous flows'));assert.ok(periodFlow.includes('Partial interval'));assert.ok(periodFlow.includes('12.00')||periodFlow.includes('>12<'));
 
 const staleFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain:'base',target_hours:24,to_utc:'2026-12-07T10:00:00Z',covered_seconds:86400,status:'complete',stale:true,net_gns:'5'}]}})`);
-assert.ok(staleFlow.includes('Stale endpoint'));assert.ok(staleFlow.includes('As of (UTC)'));
+assert.ok(staleFlow.includes('Stale endpoint'));assert.ok(staleFlow.includes('As of'));
 
 const ambiguousFlow=run(`exchangeFlowsPanel({exchange_flow_archive:{periods:[{chain:'base',target_hours:24,status:'unavailable',stop_reason:'ambiguous_endpoint',net_gns:'123456789'}]}})`);
 assert.ok(ambiguousFlow.includes('Overlapping endpoint windows'));

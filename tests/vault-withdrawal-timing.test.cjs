@@ -95,7 +95,7 @@ assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row
 ctx.row.live.recentWithdrawals.all_epoch_scan_from_block=10;
 assert.match(run('withdrawalReconciliationBlocks(row,recentWithdrawalSummary(row))'),/Earlier history remains unverified/);
 ctx.row.live.epoch.nominal_next_timestamp=1796900000;
-assert.match(run('recentWithdrawalEpochBars(row,recentWithdrawalSummary(row))'),/Estimated redemption window ends \(UTC\)/);
+assert.match(run('recentWithdrawalEpochBars(row,recentWithdrawalSummary(row))'),/Estimated redemption window ends/);
 ctx.row.live.epoch.nominal_next_timestamp=null;
 assert.doesNotMatch(run('recentWithdrawalEpochBars(row,recentWithdrawalSummary(row))'),/Estimated redemption window ends/);
 

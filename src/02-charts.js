@@ -7,7 +7,7 @@ let chartAnchor=null,chartGesture=null;
 function chartInspectorText(state,point,announce=false){
     const [date,...value]=(point?.dataset.point||'').split(' · ');
     state.readout.setAttribute('aria-live',announce?'polite':'off');
-    state.date.textContent=point?date+' UTC':'Inspect observations';
+    state.date.textContent=point?date:'Inspect observations';
     state.value.textContent=point?value.join(' · '):'Tap, hover or use the arrows';
     state.prev.disabled=state.index===0;
     state.next.disabled=state.index===state.points.length-1;
@@ -154,7 +154,7 @@ function signedDailyFlowChart(title,rows){
     }).join('');
     const ticks=rows.map((r,i)=>i===0||i===rows.length-1||(i%7===0&&i<rows.length-3)?`<text x="${x(i)}" y="200" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}">${esc(r.day.slice(5))}</text>`:'').join('');
     return panel(title,'Signed vault counter movement in USD, not verified net trader profit. Missing dates are marked ×; zero observations are dots.',
-        `<div class="chart-summary"><b>${valid.length?esc(signedUsd(valid.at(-1).value)):'—'}</b><span>${valid.length} / ${rows.length} complete daily observations${partial.length?' · '+partial.length+' partial days':''}${valid.length?' · latest observed '+esc(valid.at(-1).day):' · no fully priced days'}</span></div><svg class="trend pnl-daily-trend" viewBox="0 0 700 212" role="img" aria-label="${esc(title+'; signed daily observations and missing days')}"><g class="chart-grid"><path d="M72 28H684M72 180H684"/></g><line class="pnl-zero-line" x1="72" x2="684" y1="104" y2="104"/><g class="chart-text"><text x="66" y="31" text-anchor="end">${valid.length||partial.length?esc(signedUsd(max)):'—'}</text><text x="66" y="108" text-anchor="end">$0</text><text x="66" y="183" text-anchor="end">${valid.length||partial.length?esc(signedUsd(-max)):'—'}</text>${ticks}</g>${marks}</svg><p class="sub">Positive / negative counter changes · solid = full scope · dashed outline = partial subtotal (not comparable to full totals) · dot = observed zero · × = unavailable. Dates in UTC.</p>`).replace('class="panel"','class="panel chart-card pnl-daily-card"');
+        `<div class="chart-summary"><b>${valid.length?esc(signedUsd(valid.at(-1).value)):'—'}</b><span>${valid.length} / ${rows.length} complete daily observations${partial.length?' · '+partial.length+' partial days':''}${valid.length?' · latest observed '+esc(valid.at(-1).day):' · no fully priced days'}</span></div><svg class="trend pnl-daily-trend" viewBox="0 0 700 212" role="img" aria-label="${esc(title+'; signed daily observations and missing days')}"><g class="chart-grid"><path d="M72 28H684M72 180H684"/></g><line class="pnl-zero-line" x1="72" x2="684" y1="104" y2="104"/><g class="chart-text"><text x="66" y="31" text-anchor="end">${valid.length||partial.length?esc(signedUsd(max)):'—'}</text><text x="66" y="108" text-anchor="end">$0</text><text x="66" y="183" text-anchor="end">${valid.length||partial.length?esc(signedUsd(-max)):'—'}</text>${ticks}</g>${marks}</svg><p class="sub">Positive / negative counter changes · solid = full scope · dashed outline = partial subtotal (not comparable to full totals) · dot = observed zero · × = unavailable.</p>`).replace('class="panel"','class="panel chart-card pnl-daily-card"');
 }
 const holdingsCompositionKeys=['staking','legacy_staking','vault','cex','dex'];
 function holdingsCompositionSeries(history,key){
