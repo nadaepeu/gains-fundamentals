@@ -25,3 +25,7 @@ ctx.fixture.aggregates.dex_liquidity_history.days.forEach((d,i)=>{d.pools[0].dep
 assert.match(run('dexHistoricalLiquidityPanel()'),/Historical price impact/);assert.equal(run('dexHistoricalDepth(dexHistoryDays(),dexHistoryDays()[0],dexHistoryDays()[1],"10")[0].history[1].usd'),9);assert.equal(run('dexHistoricalDepth(dexHistoryDays(),dexHistoryDays()[0],dexHistoryDays()[1],"10")[1].history[0].usd'),null);
 
 ctx.fixture.aggregates.dex_event_history.pools[0].kind='lb_v2_1';assert.equal(run('dexEventPools().length'),1);assert.match(run('dexLiquidityEventsPanel()'),/Liquidity Book deposit/);ctx.fixture.aggregates.dex_swap_history.pools[0].kind='lb_v2_1';assert.match(run('dexSwapHistoryPanel()'),/multiple bin-level logs/);
+
+ctx.fixture.aggregates.dex_liquidity_history.days.forEach((d,i)=>{d.pools[0].venue='Uniswap';d.pools[0].gns=25+i;});
+assert.equal(run('dexHistoricalDistribution(dexHistoryDays()[0],dexHistoryDays()[1],"venue")[0].gnsEnd'),26);assert.equal(run('dexHistoricalDistribution(dexHistoryDays()[0],dexHistoryDays()[1],"chain")[0].shareEnd'),100);assert.match(run('dexHistoricalLiquidityPanel()'),/Liquidity distribution changes/);
+ctx.fixture.aggregates.dex_liquidity_history.days[1].pools[0].venue='Other';assert.equal(run('dexHistoricalDistribution(dexHistoryDays()[0],dexHistoryDays()[1],"venue").length'),0);
