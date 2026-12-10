@@ -10,8 +10,8 @@ console.log('Trader PnL settlement evidence: partial coverage, legitimate zero, 
 ctx.fixture.aggregates.trader_pnl_periods.periods['24h'].rows=[{chain:'base',vault:'gUSDC',status:'counter_delta_observed',delta_units:'-25',current_mark_usd:'-25',elapsed_seconds:86400},{chain:'base',vault:'gWETH',status:'missing_matching_baseline',delta_units:null,current_mark_usd:null}];
 const detail=run('data=fixture;traderPnlBreakdown()');assert.match(detail,/Base · gUSDC/);assert.match(detail,/−\$25/);assert.match(detail,/Missing matching baseline/);assert.match(detail,/not verified net trader profit/);assert.match(detail,/No observations available/);
 
-assert.match(run('data=fixture;traderPnlPanel(true)'),/href="#trading"/);
-assert.doesNotMatch(run('traderPnlPanel()'),/href="#trading"/);
+assert.match(run('data=fixture;traderPnlPanel(true)'),/href="#trading\/settlements"/);
+assert.doesNotMatch(run('traderPnlPanel()'),/href="#trading\/settlements"/);
 assert.match(src,/overviewPeriodFinancialPanel\(g,vp,f\).*traderPnlPanel\(true,vp\)/);
 
 ctx.fixture.observed_at='2026-12-09T12:00:00Z';
@@ -65,3 +65,8 @@ assert.match(run('dailyTraderCounterPanel()'),/Daily settlement coverage/);
 assert.match(run(`signedDailyFlowChart('Test',[{day:'2026-12-01',value:-25},{day:'2026-12-02',value:15},{day:'2026-12-03',value:null}])`),/pnl-flow negative.*pnl-flow positive.*pnl-gap/);
 assert.equal(run(`traderDailyStatusLabel({expected:2,value:null,statusCounts:{missing_matching_baseline:1,counter_delta_priced:1}})`),'Missing baseline · 1');
 assert.equal(run(`traderDailyStatusLabel({expected:2,value:null,statusCounts:{missing_matching_baseline:3}})`),'Detailed reasons unavailable');
+
+ctx.fixture.aggregates.trader_pnl_periods.calendar_periods['7d']={expected_vaults:4,priced_vaults:2,observed_counter_change_end_mark_usd:'-250',target_from_timestamp:boundary-604800,target_to_timestamp:boundary,rows:[{chain:'base',vault:'gUSDC',asset:'0x123',status:'counter_delta_observed',end_mark_usd:'-250',delta_units:'-250',elapsed_seconds:604800}]};
+assert.match(run('data=fixture;valuationPeriod="7d";settlementCalendarPanel()'),/Base \/ gUSDC/);assert.match(run('settlementCalendarPanel()'),/pnl-net-fill negative/);assert.match(run('settlementCalendarPanel()'),/Missing baselines remain unavailable/);
+ctx.fixture.aggregates.trader_pnl_periods.calendar_periods['7d'].target_to_timestamp-=86400;
+assert.doesNotMatch(run('settlementCalendarPanel()'),/pnl-net-fill negative/);

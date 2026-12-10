@@ -284,6 +284,8 @@ assert.ok(!src.includes("'Loaded '+dt(lastRefresh)"));
 assert.equal(run('marketPeer'),'hyperliquid-perps');
 assert.match(run('marketView="history";markets()'),/Perp volume history/);
 assert.match(run('marketView="activity";markets()'),/Perp trading volume comparison/);
+// Use deterministic observations, not the freshness of the checked-in publication.
+run('valuationPeriod="7d";a().free_volume_history={end_exclusive_utc:new Date(Date.parse(data.observed_at)).toISOString().slice(0,10),venues:{gains:{name:"Gains",windows:{"7d":{expected_days:7,observed_days:7,value:12345}}},hyperliquid:{name:"Hyperliquid",windows:{"7d":{expected_days:7,observed_days:7,value:23456}}}}}');
 assert.ok(run('valuationPeriod="7d";ocbPeriodRows().some(r=>r.slug==="gains"&&r.complete)'));
 assert.match(run('marketMetric="volume";marketRank()'),/OpenChainBench/);
 assert.ok(run('marketCohort="direct";ocbPeriodRows().some(r=>r.slug==="hyperliquid")'));
@@ -746,6 +748,6 @@ run(`yieldPeriod='7d'`);
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 
-assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]).slice(-3),["news","timelocks","sources"]);
+assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]).slice(-4),["news","timelocks","timelocks/contests","sources"]);
 
 assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#history">On-chain history</a>'));
