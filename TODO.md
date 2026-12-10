@@ -321,3 +321,4 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.96: Display native ApeChain LP principal, collectibles and conservative fee bounds; retain observed Safe transition evidence without global treasury adjustment.
 
 - [x] v4.99: Show fixed-target shared-index additions/losses and advisory seven-day runtime/lock/failure evidence. Do not equate range additions with recovered events or change cron automatically.
+- [x] v5.00: Show per-vault daily native counter continuity, 7/30-day endpoint reconciliation, and dated boundary/price gaps. Not independent settlement-event accounting or verified net trader P&L.

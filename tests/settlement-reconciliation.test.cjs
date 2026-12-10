@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={observed_at:'2026-12-09T12:00:00Z',aggregates:{trader_pnl_periods:{schema:1,observed_at:'2026-12-09T12:00:00Z',daily_history:{schema:1}}}};
+assert.match(run('data=fixture;settlementReconciliationPanel()'),/reconciliation unavailable/);
+const matched={chain:'base',vault:'gUSDC',vault_address:'0x'+'1'.repeat(40),asset:'0x'+'2'.repeat(40),days:7,observed_days:7,priced_days:6,recovered_days:7,status:'matched_recovered',matched_native_delta:'0.000000',gaps:[{day:'2026-12-08',reason:'missing_usd_mark'}]};
+const other={...matched,chain:'arbitrum',vault:'gWETH',vault_address:'0x'+'3'.repeat(40),observed_days:6,priced_days:6,recovered_days:6,status:'missing_daily_pairs',matched_native_delta:null,gaps:[{day:'2026-12-07',reason:'missing_calendar_endpoint'}]};
+const p=ctx.fixture.aggregates.trader_pnl_periods.daily_history.vault_reconciliation={schema:1,periods:{'7d':{expected_vaults:2,rows:[matched,other]}}};
+let html=run('settlementReconciliationPanel()');assert.match(html,/1\/2 vaults matched/);assert.match(html,/Matched recovered pins/);assert.match(html,/Missing daily pairs/);assert.match(html,/7\/7/);assert.match(html,/6\/7/);assert.match(html,/not independent event accounting/);assert.match(html,/Native amounts are not summed/);
+matched.matched_native_delta='-123.25';html=run('settlementReconciliationPanel()');assert.match(html,/123\.25/);assert.doesNotMatch(html,/\$123\.25/);
+matched.matched_native_delta='0';matched.recovered_days=8;assert.match(run('settlementReconciliationPanel()'),/reconciliation unavailable/);matched.recovered_days=7;
+other.vault_address={};assert.match(run('settlementReconciliationPanel()'),/reconciliation unavailable/);other.vault_address='0x'+'3'.repeat(40);
+p.periods['7d'].rows=[matched,matched];assert.match(run('settlementReconciliationPanel()'),/reconciliation unavailable/);p.periods['7d'].rows=[matched,other];
+other.gaps[0].day='2026-12-09';assert.match(run('settlementReconciliationPanel()'),/reconciliation unavailable/);other.gaps[0].day='2026-12-07';
+ctx.fixture.observed_at='2026-12-10T12:00:00Z';assert.match(run('settlementReconciliationPanel()'),/reconciliation unavailable/);
+console.log('Native settlement reconciliation: coverage, zero, signed native units, malformed records, duplicate vaults and stale date rejection passed.');

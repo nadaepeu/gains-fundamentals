@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.99';
+const DASHBOARD_VERSION='5.00';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1412,6 +1412,33 @@ function traderDailyStatusLabel(r){
     if(!counts||typeof counts!=='object'||Array.isArray(counts)||Object.values(counts).some(n=>!Number.isSafeInteger(n)||n<0)||Object.values(counts).reduce((a,b)=>a+b,0)!==r.expected)return 'Detailed reasons unavailable';
     return Object.entries(counts).filter(([k,n])=>n>0&&k!=='counter_delta_priced').map(([k,n])=>(labels[k]||'Other evidence gap')+' · '+n).join('; ')||'Detailed reasons unavailable';
 }
+// Compare native counter deltas only; USD marks differ by date.
+function settlementReconciliationPanel(){
+    const source=a().trader_pnl_periods, report=source?.daily_history?.vault_reconciliation;
+    const boundary=Math.floor(Date.parse(source?.observed_at)/86400000)*86400000;
+    const statusLabels={matched_recovered:'Matched recovered pins',matched_approximate:'Matched approximate pins',missing_daily_pairs:'Missing daily pairs',discontinuous_daily_pins:'Discontinuous daily pins',missing_period_pair:'Missing period pair',period_pin_mismatch:'Period pin mismatch',counter_sum_mismatch:'Counter sum mismatch'};
+    const reasonLabels={missing_daily_row:'Missing daily row',missing_calendar_endpoint:'Missing end observation',missing_matching_baseline:'Missing baseline',missing_current:'Missing current',conflicting_endpoint:'Conflicting endpoint',conflicting_baseline:'Conflicting baseline',identity_changed:'Identity changed',missing_usd_mark:'Missing USD mark',approximate_boundary_pair:'Approximate boundary pair'};
+    const count=x=>Number.isSafeInteger(x)&&x>=0;
+    const network=x=>['arbitrum','base','polygon','megaeth','apechain'].includes(x);
+    const validAddress=x=>typeof x==='string'&&/^0x[0-9a-f]{40}$/i.test(x)&&!/^0x0{40}$/i.test(x);
+    const native=x=>typeof x==='string'&&/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(x)&&riskNumber(x)!==null;
+    const valid=(r,days)=>r&&network(r.chain)&&typeof r.vault==='string'&&r.vault.length>0&&r.vault.length<=80&&(r.vault_address===null||validAddress(r.vault_address))&&r.days===days&&count(r.observed_days)&&count(r.priced_days)&&count(r.recovered_days)&&r.observed_days<=days&&r.priced_days<=r.observed_days&&r.recovered_days<=r.observed_days&&Object.hasOwn(statusLabels,r.status)&&
+        (r.status.startsWith('matched_')?r.observed_days===days&&native(r.matched_native_delta)&&validAddress(r.asset)&&validAddress(r.vault_address)&&(r.status!=='matched_recovered'||r.recovered_days===days):r.matched_native_delta===null)&&
+        Array.isArray(r.gaps)&&r.gaps.length<=days*2&&r.gaps.every(g=>g&&Object.hasOwn(reasonLabels,g.reason)&&activityDay(g.day)!==null&&activityDay(g.day)>=boundary-days*86400000&&activityDay(g.day)<boundary);
+    const groups=[];
+    if(report?.schema===1&&Number.isFinite(boundary)&&boundary===Math.floor(Date.parse(data.observed_at)/86400000)*86400000){
+        for(const days of [7,30]){
+            const p=report.periods?.[days+'d'],rows=arr(p?.rows);
+            if(!count(p?.expected_vaults)||p.expected_vaults===0||rows.length!==p.expected_vaults||rows.length>100||!rows.every(r=>valid(r,days))||new Set(rows.map(r=>r.chain+'/'+(r.vault_address||r.vault).toLowerCase())).size!==rows.length)continue;
+            groups.push({days,rows});
+        }
+    }
+    return panel('Native settlement reconciliation','Daily native counter changes compared with period endpoint changes; not independent event accounting or verified trader P&L.',groups.length?groups.map(({days,rows})=>{
+        const matched=rows.filter(r=>r.status.startsWith('matched_')).length, recovered=rows.filter(r=>r.status==='matched_recovered').length;
+        return '<h3>'+days+' days · '+matched+'/'+rows.length+' vaults matched · '+recovered+' recovered</h3>'+table(['Vault','Daily pairs','USD marks','Recovered pairs','Matched native change','Status'],rows,r=>[esc(chain(r.chain)+' / '+r.vault),r.observed_days+'/'+days,r.priced_days+'/'+days,r.recovered_days+'/'+days,r.matched_native_delta===null?'—':esc((Number(r.matched_native_delta)>0?'+':'')+fmt(Number(r.matched_native_delta),6)),esc(statusLabels[r.status])])+
+            researchDetails('trading/native-settlement-'+days,'Dates requiring evidence · '+days+'d',()=>table(['Vault','Date','Reason'],rows.flatMap(r=>r.gaps.map(g=>({...g,chain:r.chain,vault:r.vault}))).reverse(),g=>[esc(chain(g.chain)+' / '+g.vault),esc(g.day),esc(reasonLabels[g.reason])]));
+    }).join('')+'<p class="sub">Matching arithmetic uses the same native collateral and shared block pins. It does not exclude unobserved counter resets or establish fee treatment. Native amounts are not summed across vaults; USD marks are not compared across dates.</p>':'<p class="sub">Native settlement reconciliation unavailable. Update Monitor and republish.</p>');
+}
 function dailyTraderCounterPanel(){
     const history=traderRealizedPnlHistorySeries(30);
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
@@ -1599,10 +1626,10 @@ function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
     const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,tradingViews);
     const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions and network activity. Global financial totals and historical activity remain global.</p></div>';
-    if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
+    if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+settlementReconciliationPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
     if(view==='positions')return heading+scoped()+positionRiskPanel();
     if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)));}
-    if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+dailyOpenPnlPanel();
+    if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+settlementReconciliationPanel()+dailyOpenPnlPanel();
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
     if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+dailyPairVolumePanel()+nativeGranularVolume()+reconciledActivityPanel();
     if(view==='coverage')return heading+scoped()+p.positionPanel+openPositionCoverage()+revenueReconciliationPanel(stats)+researchDetails('trading/volume-evidence','Volume sources & reconciliation',()=>volumeEvidence());
