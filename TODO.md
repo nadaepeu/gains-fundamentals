@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.98: Show recovery worker attempt outcomes, reference cadence and last success in Sources → Collection; no inferred recovery completeness.
 - [x] v4.97: Visible Overview protocol wallet directory with explorer links and copy controls; pinned WAPE custody and time-aligned common GNS USD marks for ApeChain custody and LP amounts. No global treasury adjustment; WAPE USD and broader token discovery remain open.
 - [x] v4.96: Native ApeChain LP principal and collectible fee bounds; retained Safe authorization transitions.
 - [x] v4.95: ApeChain direct Camelot NFT custody evidence and cross-chain treasury Safe signer overlap; no principal or treasury valuation attribution.
