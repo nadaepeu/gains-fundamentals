@@ -74,6 +74,40 @@ def main():
                         else:
                             assert not toggle.is_visible() and table.locator('thead').is_visible()
                         result[-1]['transaction_layout_verified']=True
+                    if route=='trading/positions':
+                        table=page.locator('.mobile-position-table')
+                        assert table.count()==1
+                        row=table.locator('tbody tr').first
+                        count=table.locator('tbody td[data-column="Market"]').count()
+                        assert count>0
+                        toggle=table.locator('#positionRiskTableView')
+                        size=page.locator('#positionRiskPageSize')
+                        assert size.input_value()==('25' if width<=900 else '100')
+                        assert count<=int(size.input_value())
+                        original=table.locator('tbody tr').evaluate_all('(rs)=>rs.map(r=>r.textContent)')
+                        if width<=900:
+                            assert toggle.is_visible() and not table.locator('thead').is_visible()
+                            assert row.evaluate('(r)=>getComputedStyle(r).display')=='grid'
+                            row.locator('details summary').click()
+                            assert row.locator('details').get_attribute('open') is not None
+                            assert row.evaluate('(r)=>r.scrollWidth<=r.clientWidth+1')
+                            row.locator('details summary').click()
+                            if args.screenshots and width==390:
+                                args.screenshots.mkdir(parents=True,exist_ok=True)
+                                row.screenshot(path=str(args.screenshots/'mobile-position.png'))
+                            toggle.check()
+                            assert table.locator('thead').is_visible()
+                            assert table.locator('tbody tr').evaluate_all('(rs)=>rs.map(r=>r.textContent)')==original
+                            table.locator('thead button.sort-column').first.click()
+                            assert table.locator('thead th').first.get_attribute('aria-sort') in ('ascending','descending')
+                            size.select_option('50')
+                            assert toggle.is_checked() and table.locator('thead').is_visible()
+                            assert table.locator('tbody td[data-column="Market"]').count()<=50
+                            toggle.uncheck()
+                            assert not table.locator('thead').is_visible()
+                        else:
+                            assert not toggle.is_visible() and table.locator('thead').is_visible()
+                        result[-1]['position_layout_verified']=True
                     if route=='treasury/activity' and page.locator('.flow-drill-button').count():
                         page.locator('.flow-drill-button').first.click()
                         dialog=page.locator('#flowDrillDialog')

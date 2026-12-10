@@ -41,3 +41,18 @@ run('positionRiskAsset="GNS";positionRiskOrder="nativeGain"');html=run('position
 run('positionRiskSide="short"');assert.match(run('positionRiskPanel()'),/0 matching published rows/);
 if(process.argv[2]){run('data=snapshot;positionRiskAsset="all";positionRiskSide="all"');let actual=run('positionRiskData()');console.log('Native snapshot:',JSON.stringify({rows:actual.rows.length,usd:actual.rows.filter(r=>r.gross_pnl_usd!==null&&r.gross_pnl_usd!==undefined).length,native:actual.rows.filter(r=>r.nativePnl!==null).length,assets:[...new Set(actual.rows.filter(r=>r.nativePnl).map(r=>r.nativePnl.symbol))]}));}
 console.log('Native PnL long/short, zero, stale/invalid input rejection, USD-independent calculation, consistency, collateral filter and native sort passed.');
+
+// The mobile layout reuses the terminal rows and retains every value.
+run('data=JSON.parse(JSON.stringify(sample));positionRiskAsset="all";positionRiskSide="all";positionRiskFilter="all";positionRiskPage="2";positionRiskPageSize="25";positionRiskTableView=true');
+html=run('positionRiskPanel()');
+assert.match(html,/mobile-position-table/);assert.match(html,/id="positionRiskTableView" type="checkbox" checked/);
+assert.match(html,/Page 2\/5/);assert.match(html,/25 rows per page/);
+assert.equal((html.match(/data-column="Market"/g)||[]).length,25);
+assert.match(html,/data-column="#" class="">26</);assert.match(html,/data-column="#" class="">50</);
+assert.match(html,/data-no-sort="true"[^>]*>Gross PnL \(asset\)/);
+assert.match(html,/data-column="Price details"/);
+run('positionRiskPage="999";positionRiskPageSize="50";positionRiskTableView=false');
+html=run('positionRiskPanel()');assert.match(html,/Page 3\/3/);assert.equal((html.match(/data-column="Market"/g)||[]).length,2);
+assert.match(html,/data-column="#" class="">102</);assert.doesNotMatch(html,/id="positionRiskTableView" type="checkbox" checked/);
+run('positionRiskPage="1";positionRiskPageSize="invalid"');assert.match(run('positionRiskPanel()'),/100 rows per page/);
+console.log('Mobile position layout, shared cells, selectable page size, final-page rank and table-view state passed.');
