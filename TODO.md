@@ -278,3 +278,4 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v4.68: Restore visible hourly delisting charts for both exchanges, including native quote midpoint and comparable net GNS flows; keep transaction tables and daily archives deferred.
 - [x] v4.69: compact revenue recovery KPIs, expandable per-category mapping/price diagnostics and period chain-day coverage; observed signatures are not verified economic allocations.
+- [x] v4.70: show validated latest-worker historical collateral identity queue progress within existing fee recovery evidence; distinguish distinct block/index keys from dated fee events. Production recovery remains open.

@@ -1154,14 +1154,24 @@ function feeComponentCounts(x,k){
     const c=x.component_coverage?.[k];
     return Number.isSafeInteger(c?.observed_events)&&Number.isSafeInteger(c?.valued_events)&&c.valued_events>=0&&c.observed_events>=c.valued_events?c:null;
 }
+function feeIdentityRecovery(rows){
+    const keys=['queue_budget','queue_selected','queue_processed','queue_resolved','queue_unresolved_attempted','rpc_attempts'];
+    const parsed=rows.map(x=>{
+        const q=x.identity_recovery,v=keys.map(k=>q?.[k]);
+        const [budget,selected,processed,resolved,unresolved,attempts]=v;
+        return {...x,q:v.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=2000)&&budget>=1&&budget<=1000&&attempts<=budget&&resolved+unresolved<=processed&&processed<=selected&&selected<=2*budget?q:null};
+    });
+    if(!parsed.some(x=>x.q))return '';
+    return '<h4>Identity recovery · latest run</h4>'+table(['Network','Processed / selected','Resolved','Still unresolved¹','RPC calls / budget'],parsed,x=>[esc(chain(x.name)),...(x.q?[fmt(x.q.queue_processed,0)+' / '+fmt(x.q.queue_selected,0),fmt(x.q.queue_resolved,0),fmt(x.q.queue_unresolved_attempted,0),fmt(x.q.rpc_attempts,0)+' / '+fmt(x.q.queue_budget,0)]:['—','—','—','—'])])+'<p class="sub">Distinct block/index keys across both retained indexes, not fee events. ¹ Attempted but unresolved in this run.</p>';
+}
 function feeValuationDiagnostics(rows){
-    if(!rows.some(x=>x.valuation_gaps))return '';
+    if(!rows.some(x=>x.valuation_gaps||x.identity_recovery))return '';
     const count=v=>Number.isSafeInteger(v)&&v>=0?fmt(v,0):'—';
     const detail=rows.flatMap(x=>Object.keys(FEE_COMPONENT_LABELS).map(k=>({x,k,c:feeComponentCounts(x,k),g:x.valuation_gaps?.components?.[k]})));
     const gapValid=({c,g})=>c&&Number.isSafeInteger(g?.missing_mapping)&&Number.isSafeInteger(g?.missing_price)&&g.missing_mapping>=0&&g.missing_price>=0&&g.missing_mapping+g.missing_price===c.observed_events-c.valued_events;
     const governance=detail.filter(r=>r.k==='governance'), known=governance.filter(r=>r.c), gaps=governance.filter(gapValid);
     const sum=(xs,f)=>xs.length?xs.reduce((n,x)=>n+f(x),0):null;
-    return '<h4>Fee recovery</h4>'+kpis(kpi('Governance events valued',count(sum(known,r=>r.c.valued_events))+' / '+count(sum(known,r=>r.c.observed_events)),known.length+'/4 chains with counts','Dated events only; undated events are excluded.'),kpi('Missing mapping',count(sum(gaps,r=>r.g.missing_mapping)),gaps.length+'/4 chains with diagnostics'),kpi('Missing price',count(sum(gaps,r=>r.g.missing_price)),gaps.length+'/4 chains with diagnostics'))+researchDetails('revenue/valuation-gaps','Recovery by chain and fee type',table(['Network','Fee type','Valued / dated','Missing mapping','Missing price'],detail,r=>[esc(chain(r.x.name)),esc(FEE_COMPONENT_LABELS[r.k]),r.c?esc(count(r.c.valued_events)+' / '+count(r.c.observed_events)):'—',gapValid(r)?count(r.g.missing_mapping):'—',gapValid(r)?count(r.g.missing_price):'—'])+table(['Network','Undated events · upper bound'],rows,x=>[esc(chain(x.name)),count(x.valuation_gaps?.undated_events_upper_bound)])+'<p class="sub">Undated counts cover all indexed fee signatures; do not add them to governance counts. Missing reasons are unknown.</p>');
+    return '<h4>Fee recovery</h4>'+kpis(kpi('Governance events valued',count(sum(known,r=>r.c.valued_events))+' / '+count(sum(known,r=>r.c.observed_events)),known.length+'/4 chains with counts','Dated events only; undated events are excluded.'),kpi('Missing mapping',count(sum(gaps,r=>r.g.missing_mapping)),gaps.length+'/4 chains with diagnostics'),kpi('Missing price',count(sum(gaps,r=>r.g.missing_price)),gaps.length+'/4 chains with diagnostics'))+researchDetails('revenue/valuation-gaps','Recovery by chain and fee type',table(['Network','Fee type','Valued / dated','Missing mapping','Missing price'],detail,r=>[esc(chain(r.x.name)),esc(FEE_COMPONENT_LABELS[r.k]),r.c?esc(count(r.c.valued_events)+' / '+count(r.c.observed_events)):'—',gapValid(r)?count(r.g.missing_mapping):'—',gapValid(r)?count(r.g.missing_price):'—'])+table(['Network','Undated events · upper bound'],rows,x=>[esc(chain(x.name)),count(x.valuation_gaps?.undated_events_upper_bound)])+'<p class="sub">Undated counts cover all indexed fee signatures; do not add them to governance counts. Missing reasons are unknown.</p>'+feeIdentityRecovery(rows));
 }
 function feePeriodCoverage(q,days){
     const cov=q?.component_coverage,expected=days*4;

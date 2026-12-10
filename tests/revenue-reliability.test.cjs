@@ -96,3 +96,9 @@ assert.equal(run('feeComponentCounts({component_coverage:{vault:{observed_events
 run(`var coverageFixture={component_coverage:{expected_chain_days:28,components:{governance:{chain_days_with_amount:5,chain_days_complete_signatures:3}}}}`);
 assert.match(run('feePeriodCoverage(coverageFixture,7)'),/Coverage by fee type/);
 assert.equal(run('feePeriodCoverage(coverageFixture,30)'),'');
+run(`feeFixture.identity_recovery={queue_budget:64,queue_selected:100,queue_processed:22,queue_resolved:20,queue_unresolved_attempted:2,rpc_attempts:64}`);
+assert.match(run('feeIdentityRecovery([feeFixture])'),/Identity recovery · latest run/);
+assert.match(run('feeIdentityRecovery([feeFixture])'),/22 \/ 100/);
+assert.match(run('feeIdentityRecovery([feeFixture])'),/64 \/ 64/);
+assert.equal(run('feeIdentityRecovery([{}])'),'');
+assert.equal(run('feeIdentityRecovery([{identity_recovery:{...feeFixture.identity_recovery,queue_resolved:21}}])'),'');
