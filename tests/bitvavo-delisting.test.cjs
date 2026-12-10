@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {readMetricsFixture}=require('./metrics-fixture.cjs');
+(async()=>{
+const snapshot=process.env.METRICS_FIXTURE?JSON.parse(fs.readFileSync(process.env.METRICS_FIXTURE,'utf8')):await readMetricsFixture();
+const code=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution'},snapshot});
+vm.runInContext(code.slice(0,code.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);run('data=validate(JSON.parse(JSON.stringify(snapshot)))');
+const actual=run(`delistingWatch()`);assert.match(actual,/Bitvavo GNS\/EUR/);assert.match(actual,/2026-12-14 13:00/);assert.match(actual,/2026-12-21/);assert.match(actual,/Binance GNS\/USDT/);
+const lazy=run(`(()=>{lazyResearchActive=true;try{return delistingWatch()}finally{lazyResearchActive=false}})()`);
+assert.match(lazy,/data-lazy-research="delisting\/bitvavo\/watch"/);assert.match(lazy,/data-lazy-research="delisting\/binance\/watch"/);assert.doesNotMatch(lazy,/Bitvavo on-chain GNS movements/);
+const fixture=run(`(()=>{const w=a().delisting_watch,d=a().gns_distribution;try{a().delisting_watch={observed_at:data.observed_at,books:[{venue:'Bitvavo',quote_currency:'EUR',status:'observed',midpoint:'0.17757',sell_quote:'0',buy_quote:'0',spread_pct:'7.3',execution_quotes:[{status:'quoted',side:'buy',quote_target:1000,gns:'5000',average_price:'0.2'},{status:'insufficient_returned_depth',side:'sell',quote_target:5000,gns:'999999999'}]},{venue:'Binance',quote_currency:'USDT',status:'observed',midpoint:'999999999'}],ticker_rows:[{venue:'Bitvavo',quote_currency:'EUR',status:'observed',volume_quote:'1234'},{venue:'Binance',quote_currency:'USDT',status:'observed',volume_quote:'999999999'}],bitvavo:{spot_market_status:{status:'observed',trading_status:'cancelOnly'}},bitvavo_windows:[{chain:'arbitrum',status:'reconciled',net_gns:'-10'}]};a().gns_distribution={custody_cohorts:[{id:'venue:cex:bitvavo',complete_configured:true,coverage_key:'test',gns:'246113.11',read_count:1,expected_count:1}]};const bit=delistingVenueWatch('Bitvavo');return bit.market+bit.details();}finally{a().delisting_watch=w;a().gns_distribution=d}})()`);
+assert.match(fixture,/0\.17757[0]? EUR/);assert.match(fixture,/1,234 EUR/);assert.match(fixture,/0 EUR/);assert.match(fixture,/cancelOnly/);assert.match(fixture,/246,113\.11/);assert.match(fixture,/Target EUR/);assert.match(fixture,/Average EUR\/GNS/);assert.match(fixture,/attribution partial/);assert.doesNotMatch(fixture,/999,999,999/);assert.doesNotMatch(fixture,/Target USDT/);
+console.log('Bitvavo deadline fallback, EUR identity, observed zero, partial fill, wallet attribution and lazy rendering passed.');
+console.log(`Delisting markup: eager ${Buffer.byteLength(actual)} bytes; deferred ${Buffer.byteLength(lazy)} bytes.`);
+})().catch(e=>{console.error(e);process.exitCode=1;});

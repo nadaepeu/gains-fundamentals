@@ -271,3 +271,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] Show deduplicated outgoing wallet and contract transfer evidence in Treasury Wallet activity, with recipient scope and scan coverage; verify production coverage separately.
 
 - [x] v4.61: Show retained DEX history observation count, dates and reported retention limit; support older payloads without assuming a limit. Browser performance verification remains pending.
+
+- [x] v4.66: Bitvavo delisting alongside Binance; compact shared chart headers/readouts, remove seven unreferenced UI functions; continue targeted UI performance and copy review.

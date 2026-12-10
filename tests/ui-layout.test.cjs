@@ -674,7 +674,7 @@ const fullLP=run(`dexPositionRanges([{chain:'base',dex:'Uniswap V3',id:'1',token
 assert.match(fullLP,/<td[^>]*>Full range<\/td>/);assert.match(fullLP,/338492131855223783697272027725896695719848892805316/);assert.doesNotMatch(fullLP,/338,492,131,855/);
 assert.equal(run(`lpPriceText(1e-20,true)`),'$1.000e-20');assert.equal(run(`lpFullRange({tick_lower:-69000,tick_upper:69000})`),false);
 const operating=run('operatingHistoryPanel()');assert.match(operating,/class="dashboard-filter-row"/);assert.match(operating,/<label for="operatingPeriod">Period<\/label>/);assert.match(operating,/<label for="operatingSeries">Series<\/label>/);
-assert.ok(run('delistingWatch()').indexOf('Binance on-chain GNS movements')<run('delistingWatch()').indexOf('Delisting trends'));
+assert.ok(run('delistingWatch()').indexOf('Binance on-chain GNS movements')<run('delistingWatch()').indexOf('Delisting trends · Binance'));
 assert.match(run(`(()=>{const d=a().gns_distribution,old=d.trader_staking;d.trader_staking=[];try{return openPnlPanel()}finally{d.trader_staking=old}})()`),/Open PnL estimates are not included/);
 assert.doesNotMatch(run(`(()=>{const d=a().gns_distribution,old=d.trader_staking;d.trader_staking=[];try{return openPnlPanel()}finally{d.trader_staking=old}})()`),/Top open PnL gainers/);
 

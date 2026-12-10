@@ -16,7 +16,8 @@ function groupAdjacentFilters(root){
 }
 function organizePanels(root,route){
     const panels=()=>[...root.querySelectorAll('section.panel:not(.chart-card)')];
-    const find=name=>panels().find(p=>panelTitle(p)===name);
+    const indexed=new Map();for(const p of panels()){const name=panelTitle(p);if(!indexed.has(name))indexed.set(name,p);else indexed.set(name,null);}
+    const find=name=>{const p=indexed.get(name);return p&&root.contains(p)?p:panels().find(p=>panelTitle(p)===name);};
     const merge=(source,target)=>{let from=find(source),to=find(target);if(!from||!to||from===to)return;let d=document.createElement('details');d.className='holdings-detail aggregate-detail';d.dataset.pref=route+'/merged/'+source;let summary=document.createElement('summary');summary.textContent=source;d.append(summary);let heading=from.querySelector(':scope > .panelhead');let explanation=heading?.querySelector('[data-info]');if(explanation){let p=document.createElement('p');p.className='sub';p.textContent=explanation.dataset.info;d.append(p);}for(let n of [...from.children])if(n!==heading)d.append(n);to.append(d);from.remove();};
     const collapse=(name,label=name)=>{const p=find(name);if(!p)return;const d=document.createElement('details');d.className='holdings-detail compact-section';d.dataset.pref=route+'/compact/'+name;const summary=document.createElement('summary');summary.textContent=label;d.append(summary);p.before(d);d.append(p);};
     if(route==='supply'){collapse('ApeChain GNS reconciliation');collapse('Bridge & migration status');}
