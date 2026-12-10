@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.37';
+const DASHBOARD_VERSION='4.38';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1974,11 +1974,41 @@ function protocolGnsTradeHistory(trades){
     const rows=[...days.values()].sort((a,b)=>a.day.localeCompare(b.day)).map(d=>{const net=d.bought-d.sold;cumulative+=net;return {...d,net,cumulative};});
     return {rows,bought,sold,net:bought-sold,count,excluded};
 }
+// Volume-weighted execution rates, in the actual counter token (never assumed USD).
+function protocolGnsExecutionRates(trades){
+    const unique=protocolGnsUniqueTrades(trades),groups=new Map(),missing={Buy:0,Sell:0};
+    for(const r of unique.rows){
+        const token=addressKey(r.counter?.token),symbol=walletKnownToken({chain:r.chain,token}),counter=protocolGnsTradeRaw(r.counter?.units,36);
+        if(!token||!symbol||counter===null||counter<=0n){missing[r.side]++;continue;}
+        const key=JSON.stringify([r.chain,token,r.side]);
+        const g=groups.get(key)||{chain:r.chain,token,symbol,side:r.side,gns:0n,counter:0n,count:0};
+        g.gns+=r.gnsRaw;g.counter+=counter;g.count++;groups.set(key,g);
+    }
+    return {rows:[...groups.values()].sort((a,b)=>a.side.localeCompare(b.side)||a.chain.localeCompare(b.chain)||a.token.localeCompare(b.token)),missing,excluded:unique.excluded};
+}
+function protocolGnsExecutionRate(counter,gns){
+    if(counter<=0n||gns<=0n)return '—';
+    // Counter uses 36 fixed decimals, GNS 18; round the ratio to 10 decimals.
+    const denominator=gns*10n**8n,rounded=(counter+denominator/2n)/denominator;
+    if(rounded===0n)return '<0.0000000001';
+    return signedWalletRawUnits(rounded,10).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+}
+function protocolGnsExecutionRatePanel(trades){
+    const h=protocolGnsExecutionRates(trades),help='Volume-weighted execution price: total actual counter-token units exchanged divided by total GNS units for that side. Excludes separately paid fees. Different counter-token contracts are not combined or assumed equal to USD.';
+    const card=(side,label)=>{
+        const rows=h.rows.filter(r=>r.side===side),missing=h.missing[side];
+        if(!rows.length)return kpi(label,'—',missing?'Counter-token evidence unavailable':side==='Buy'?'No verified buys observed':'No verified sells observed',help);
+        if(rows.length!==1||missing)return kpi(label,'—',rows.length!==1?'Multiple counter contracts · see breakdown':'Incomplete counter evidence · see breakdown',help);
+        const r=rows[0];return kpi(label,protocolGnsExecutionRate(r.counter,r.gns),displayTokenSymbol(r.symbol)+' / GNS · '+chain(r.chain)+' · '+r.count+' trades',help);
+    };
+    const details=h.rows.filter(r=>h.rows.filter(x=>x.side===r.side).length>1||h.missing[r.side]);
+    return kpis(card('Buy','Average entry price'),card('Sell','Average exit price'))+(details.length?table(['Network','Counter asset','Side','GNS','Counter amount','Average price / GNS','Trades'],details,r=>[esc(chain(r.chain)),addressLink(r.chain,r.token,displayTokenSymbol(r.symbol)),esc(r.side),vaultAmount(signedWalletRawUnits(r.gns,18)),vaultAmount(signedWalletRawUnits(r.counter,36)),esc(protocolGnsExecutionRate(r.counter,r.gns)),fmt(r.count,0)]):'')+'<p class="sub">Volume-weighted observed execution rates in counter-token units; not USD marks or inventory cost basis.'+(h.missing.Buy+h.missing.Sell?' '+(h.missing.Buy+h.missing.Sell)+' trades lack usable counter-token evidence.':'')+'</p>';
+}
 const protocolGnsAmount=raw=>(raw<0n?'−':'')+exactVaultAmount(raw<0n?-raw:raw,18);
 function protocolGnsTradeHistoryPanel(trades,showDaily=false){
     const h=protocolGnsTradeHistory(trades);if(!h.count)return h.excluded?callout('No unambiguous dated trades available for totals. '+h.excluded+' records excluded.') : '';
     const points=h.rows.map(r=>({day:r.day,net:Number(r.net)/1e18,cumulative:Number(r.cumulative)/1e18,bought:Number(r.bought)/1e18,sold:Number(r.sold)/1e18}));
-    return kpis(tokenKpi('Observed GNS bought',signedWalletRawUnits(h.bought,18)),tokenKpi('Observed GNS sold',signedWalletRawUnits(h.sold,18)),tokenKpi('Net GNS acquired',signedWalletRawUnits(h.net,18)),kpi('Verified trades',fmt(h.count,0)))+
+    return kpis(tokenKpi('Observed GNS bought',signedWalletRawUnits(h.bought,18)),tokenKpi('Observed GNS sold',signedWalletRawUnits(h.sold,18)),tokenKpi('Net GNS acquired',signedWalletRawUnits(h.net,18)),kpi('Verified trades',fmt(h.count,0)))+protocolGnsExecutionRatePanel(trades)+
         '<p class="sub">Selected archive and network only · '+esc(h.rows[0].day)+' to '+esc(h.rows.at(-1).day)+' UTC. Totals cover observed trades, not complete protocol activity. Missing dates are not zero.'+(h.excluded?' '+h.excluded+' ambiguous or invalid records excluded from totals.':'')+'</p>'+
         chart('Cumulative observed net GNS acquired',points,'cumulative',fmt)+(showDaily?chartGroup(chart('Observed daily GNS bought',points,'bought',fmt),chart('Observed daily GNS sold',points,'sold',fmt)):'')+
         '<details class="holdings-detail"><summary>Daily trade totals</summary>'+table(['UTC date','GNS bought','GNS sold','Net GNS','Trades'],h.rows.slice().reverse(),r=>[esc(r.day),vaultAmount(signedWalletRawUnits(r.bought,18)),vaultAmount(signedWalletRawUnits(r.sold,18)),vaultAmount(signedWalletRawUnits(r.net,18)),fmt(r.count,0)])+'</details>';

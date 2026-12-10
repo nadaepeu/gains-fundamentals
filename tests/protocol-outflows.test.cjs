@@ -144,6 +144,24 @@ assert.equal(run('treasurySwapSelection(swapHistoryArchive.candidates,"Buy").sho
 assert.equal(run('treasurySwapSelection(swapHistoryArchive.candidates,"Sell").shown.length'),0);
 assert.match(run('treasurySwapsPage()'),/Observed GNS bought/);
 assert.equal(run('treasurySwapSelection(swapHistoryArchive.candidates).rows.length'),run('treasurySwapSelection(report2.wallet_exchange_candidates).rows.length'));
+// Average prices are weighted by GNS size, not the arithmetic mean of transaction prices.
+ctx.rateTrades=[
+    {chain:'arbitrum',transaction:txId(3000),day,side:'Buy',gns:'100',counter:{token:counter,units:'20'}},
+    {chain:'arbitrum',transaction:txId(3001),day,side:'Buy',gns:'300',counter:{token:counter,units:'90'}},
+    {chain:'arbitrum',transaction:txId(3002),day,side:'Sell',gns:'50',counter:{token:counter,units:'17.5'}}
+];
+assert.equal(run('protocolGnsExecutionRates(rateTrades).rows.map(r=>protocolGnsExecutionRate(r.counter,r.gns)).join()'),'0.275,0.35');
+assert.match(run('protocolGnsTradeHistoryPanel(rateTrades,true)'),/Average entry price[\s\S]*?0\.275[\s\S]*?Average exit price[\s\S]*?0\.35/);
+assert.match(run('protocolGnsExecutionRatePanel(rateTrades.slice(0,2))'),/No verified sells observed/);
+ctx.mixedRates=[...ctx.rateTrades,{...ctx.rateTrades[0],transaction:txId(3003),counter:{token:dai,units:'30'}}];
+assert.match(run('protocolGnsExecutionRatePanel(mixedRates)'),/Multiple counter contracts/);
+assert.equal(run('protocolGnsExecutionRates(mixedRates).rows.length'),3);
+ctx.missingRate=[...ctx.rateTrades,{...ctx.rateTrades[0],transaction:txId(3004),counter:{token:counter,units:null}}];
+assert.match(run('protocolGnsExecutionRatePanel(missingRate)'),/Incomplete counter evidence/);
+assert.equal(run('protocolGnsExecutionRates([...rateTrades,rateTrades[0]]).excluded'),2);
+assert.equal(run('protocolGnsExecutionRate(1n,10n**18n)'),'<0.0000000001');
+assert.match(run('treasurySwapsPage()'),/Average entry price[\s\S]*?0\.2[\s\S]*?Average exit price/);
+console.log('Weighted GNS entry/exit prices, exact quote contracts, missing sells, partial evidence and duplicate exclusion passed.');
 assert.doesNotMatch(run('dailyMovementPanel("treasury","ledger")'),/All wallet swaps|Protocol GNS buys &amp; sells/);
 console.log('Swaps route, cost separation, all-history overlap deduplication, missing months, exact contract and buy/sell filters passed.');
 // All-history is opt-in. The loader must not alter the operational archive, and reports missing months.
