@@ -281,3 +281,7 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.70: show validated latest-worker historical collateral identity queue progress within existing fee recovery evidence; distinguish distinct block/index keys from dated fee events. Production recovery remains open.
 
 - [x] v4.71: preserve direct asset explorer links and copy controls in asset tables (including lazy details); scope USDm and treasury gUSDm attribution to maintainer-confirmed positions. Keep gUSDm OC, redemption restrictions and historical gross asset basis separate.
+
+- [x] v4.72: Overview daily identified POL and treasury vault claim charts (USD and share), matched coverage only; daily evidence table. Archive recovery and historical flow attribution remain open.
+
+- [x] v4.72: Include validated treasury gUSDm claims in current gross assets, with dedicated vault assets category on Overview and Treasury; keep historical gross series on its prior basis.

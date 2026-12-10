@@ -23,3 +23,18 @@ assert.equal(run('overviewProjection({scope:"aggregates",key:"gns_distribution",
 assert.equal(run('overviewProjection({scope:"aggregates",key:"gns_distribution",overview_v1:{dex_principal_inventory:{schema:1,pools:[]}}})'),true);
 if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2]));run('data=validate(snapshot)');d=run('overviewDexOwnership()');v=run('overviewVaultOwnership()');assert.ok(d.identified>0&&d.share>0&&d.share<100);assert.ok(v.identified>0&&v.share>0&&v.share<100);console.log('Snapshot:',d,v);}
 console.log('Overview ownership: weighted principal, global scope, pin/owner matching, duplicates, missing prices/claims, verified zero, legacy projection passed.');
+if(process.argv[2]){
+  const current=run('currentProtocolAssets()');
+  assert.ok(current.base>0);
+  assert.equal(current.vault,run("overviewVaultOwnership().usdmClaim"));
+  assert.ok(current.vault>0);
+  assert.equal(current.total,current.base+current.vault);
+  assert.match(run('overview()'),/Protocol vault assets/);
+  assert.match(run('protocolAssetsPanel()'),/Protocol vault assets/);
+  assert.match(run('treasuryView="balances";treasury()'),/Protocol vault assets/);
+  const previous=run('stockRows().at(-1).asset_components.conditional_assets_usd');
+  assert.equal(previous,current.base);
+  console.log('Current gross assets incl. confirmed vault claims:',current);
+  run('data.vault_holdings=[];delete data.aggregates.vault_share_observations');
+  const missing=run('currentProtocolAssets()');assert.equal(missing.vault,null);assert.equal(missing.total,missing.base);
+}
