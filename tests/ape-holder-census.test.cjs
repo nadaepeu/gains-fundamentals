@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#supply'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.pin={inventory_status:'fresh_complete',block:123,block_hash:'0x'+'1'.repeat(64),token:'0x'+'2'.repeat(40)};
+ctx.fixture={aggregates:{gns_distribution:{}}};
+assert.match(run('data=fixture;apeHolderCensus({apechain:pin})'),/No current pinned census/);
+const c={...ctx.pin,status:'reconciled',coverage_complete:true,discovered:2,read_count:2,supply_gns:'100',observed_gns:'100',residual_gns:'0',top_gns:{1:'80',5:'100',10:'100'},rows:[{address:'0x'+'3'.repeat(40),balance_gns:'80',configured_wallet_match:true},{address:'0x'+'4'.repeat(40),balance_gns:'20'}]};
+ctx.fixture.aggregates.gns_distribution.ape_holder_census=c;
+let html=run('apeHolderCensus({apechain:pin})');assert.match(html,/Exact pinned supply reconciliation/);assert.match(html,/Top 1 share/);assert.match(html,/Configured wallet address match/);assert.match(html,/Unattributed/);
+c.status='partial';assert.doesNotMatch(run('apeHolderCensus({apechain:pin})'),/Top 1 share/);
+c.block=122;assert.doesNotMatch(run('apeHolderCensus({apechain:pin})'),/Configured wallet address match/);
+assert.match(src,/https:\/\/gov\.gains\.trade\//);assert.match(src,/https:\/\/snapshot\.box\/#\/s:gains-network\.eth/);
+console.log('ApeChain holder census and governance links passed.');

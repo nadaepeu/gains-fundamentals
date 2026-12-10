@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.86';
+const DASHBOARD_VERSION='4.87';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -567,6 +567,20 @@ function apeCustodyDetails(au){
     const eligible=r=>pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&r.block===pin.block&&typeof r.block_hash==='string'&&r.block_hash.toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(r.token)===addressKey(pin.token)&&r.status==='balance_read'&&addressKey(r.address)&&num(r.balance_gns)!==null&&num(r.balance_gns)>=0;
     return '<details class="holdings-detail" data-pref="supply/ape-custody"><summary>ApeChain custody &amp; ownership evidence</summary>'+ (rows.length?table(['Contract','Category','Pinned GNS','Ownership'],rows,r=>[addressKey(r.address)?assetContractCell('apechain',r.address,r.name||r.address):'—',esc(r.category||'Unknown'),eligible(r)?vaultAmount(r.balance_gns):'—','Unverified']):'<p class="sub">No eligible ApeChain holder observations in this snapshot.</p>')+'<p class="sub">Pool balances are not protocol-owned liquidity. Beneficial ownership and holder census remain unverified; no amount is added to treasury assets. <a href="#distribution">Distribution evidence</a></p></details>';
 }
+// The census is a separate view of physical custody; never add it to treasury totals.
+function apeHolderCensus(au){
+    const pin=au.apechain||{}, c=a().gns_distribution?.ape_holder_census||{};
+    const valid=pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&c.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&String(c.block_hash||'').toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(c.token)===addressKey(pin.token);
+    const usable=valid&&['reconciled','partial'].includes(c.status);
+    const rows=usable?arr(c.rows).filter(r=>addressKey(r.address)).slice(0,100):[];
+    const complete=usable&&c.status==='reconciled'&&c.coverage_complete===true;
+    const supply=num(c.supply_gns);
+    return '<details class="holdings-detail" data-pref="supply/ape-holder-census"><summary>ApeChain holder census</summary>'+kpis(kpi('Discovered addresses',valid?fmt(c.discovered,0):'—'),kpi('Balances read',valid?fmt(c.read_count,0):'—'),kpi('Observed GNS',usable?vaultAmount(c.observed_gns):'—'),kpi('Supply residual',usable?vaultAmount(c.residual_gns):'—'))+
+        '<p class="sub">'+esc(complete?'Exact pinned supply reconciliation':valid?'Incomplete holder evidence · '+String(c.status||'unavailable'):'No current pinned census. Enable APE_HOLDER_CENSUS=1 on the Monitor.')+'</p>'+
+        (complete&&supply>0?kpis(...[1,5,10].map(n=>kpi('Top '+n+' share',num(c.top_gns?.[n])!==null?fmt(100*num(c.top_gns[n])/supply,2)+'%':'—'))):'')+
+        (rows.length?table(['Holder','Pinned GNS','Attribution'],rows,r=>[assetContractCell('apechain',r.address,r.address.slice(0,8)+'…'+r.address.slice(-4)),vaultAmount(r.balance_gns),r.configured_wallet_match===true?'Configured wallet address match':'Unattributed']):'')+
+        '<p class="sub">Explorer discovery only; balances are pinned contract reads. Address matches are not verified control, and LP custody is not beneficial ownership. '+link('https://apescan.io/token/0xe31c676d8235437597581b44c1c4f8a30e90b38a','ApeScan token')+'</p></details>';
+}
 function apePanel(){
     const au=audit(),m=au.valuation||{},b=au.apechain_bridge||{};
     const mismatch=[[b.gateway,b.active_gateway],[b.child_token,b.mapped_child],[b.root_token,b.mapped_root]].some(([x,y])=>addressKey(x)&&addressKey(y)&&addressKey(x)!==addressKey(y));
@@ -575,7 +589,7 @@ function apePanel(){
     return panel('ApeChain GNS reconciliation','Canonical route only. Unmatched inventory is excluded from primary valuation; global circulation remains unverified.',
         kpis(kpi('ApeChain observed GNS',fmt(au.apechain?.effective_supply,6),({fresh_complete:'Fresh complete inventory',fresh_incomplete:'Fresh incomplete inventory',stale_observation:'Stale observation · excluded',pin_unverified:'Pin unverified',unavailable:'Unavailable'})[au.apechain?.inventory_status]||'Inventory status not collected'),kpi('Attributed gateway escrow',fmt(b.escrow_gns,6),'GNS'),kpi('Backing residual',residual,'GNS · exact'),kpi('Canonical mapping',mapping,b.state||'Not collected'))+
         (mismatch?callout('The observed gateway mapping differs from the configured route. The alternate child token and its backing require independent verification.'):'')+
-        table(['Valuation basis','Effective GNS','Market cap'],[['Four-chain estimate',au.four_chain_effective_supply,m.four_chain_market_cap_usd],['Five-chain sum (possible double count)',m.apechain_inclusive_supply_gns,m.apechain_inclusive_market_cap_usd],['Five-chain net of identified escrow',m.apechain_escrow_adjusted_supply_gns,m.apechain_escrow_adjusted_market_cap_usd],['Primary valuation basis',m.effective_supply_gns,m.market_cap_usd]],r=>[esc(r[0]),fmt(r[1],6),usd(r[2])])+apeMappingDetails(b)+apeCustodyDetails(au)+
+        table(['Valuation basis','Effective GNS','Market cap'],[['Four-chain estimate',au.four_chain_effective_supply,m.four_chain_market_cap_usd],['Five-chain sum (possible double count)',m.apechain_inclusive_supply_gns,m.apechain_inclusive_market_cap_usd],['Five-chain net of identified escrow',m.apechain_escrow_adjusted_supply_gns,m.apechain_escrow_adjusted_market_cap_usd],['Primary valuation basis',m.effective_supply_gns,m.market_cap_usd]],r=>[esc(r[0]),fmt(r[1],6),usd(r[2])])+apeMappingDetails(b)+apeCustodyDetails(au)+apeHolderCensus(au)+
         `<p class="sub">${esc(m.apechain_status||'Awaiting new collector evidence')} · ${link(b.source||'https://arbiscan.io/tx/0x8292274a1b4c433a27736c05e3f541cfa5d804eebdb401211d5dfe9ba38bd8c7','Historical GNS deposit')} · ApeChain pin: ${num(au.apechain?.timestamp)===null?'—':dt(new Date(Number(au.apechain.timestamp)*1000).toISOString())}</p>`);
 }
 function bridgeDeliveryPanel(){const q=audit().delivery_summary;if(!q)return '';return panel('Verified bridge deliveries','Bounded recent matched receipts only, not a daily or lifetime bridge total. No global issuance adjustment is made.',kpis(kpi('Matched deliveries',fmt(q.matched_deliveries,0)),kpi('Observed bridged GNS',fmt(q.observed_matched_gns,6)),kpi('Conflicting candidates excluded',fmt(q.conflicting_candidates,0)),kpi('Rejected evidence rows',fmt(q.rejected_rows,0)))+table(['Source','Destination','Deliveries','Matched GNS'],arr(q.routes),r=>[esc(chain(r.source_chain)),esc(chain(r.destination_chain)),fmt(r.deliveries,0),fmt(r.matched_gns,6)]));}
@@ -5103,7 +5117,7 @@ function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
     const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['releases','Major releases'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
     const coverage=`<details class="holdings-detail" data-pref="news/coverage"><summary>Sources &amp; coverage</summary><p class="sub">Changelog: ${n.docs_refresh_ok===true?'refreshed':'not confirmed current'} · Last successful fetch: ${dt(n.official_releases_retrieved_at)} · Pair registry: ${n.pairs_refresh_ok===true?'refreshed':'not confirmed current'} · Listed statuses: ${n.pair_status?.refresh_ok===true?'refreshed':'not confirmed current'}. Pair changes are first observations, not necessarily effective dates.</p><p>${link(n.changelog_source||url,'Official changelog')} · ${link(n.pair_status?.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Pair registry API')}</p></details>`;
-    const heading=head('Changelog','Product updates, major upgrades and observed market changes.')+tabs;
+    const heading=head('Changelog','Product updates, major upgrades and observed market changes.')+`<p class="sub">Governance: ${link('https://gov.gains.trade/','Discussion forum')} · ${link('https://snapshot.box/#/s:gains-network.eth','Snapshot voting')} · ${link('https://gov.gains.trade/t/proposal-process-framework/133','Proposal process')}</p>`+tabs;
     if(newsView==='releases')return heading+majorReleasePanel();
     if(newsView==='pairs')return heading+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
     const retained=arr(n.official_releases).map(r=>r.published_date).filter(t=>Number.isFinite(Date.parse(t))).sort();
