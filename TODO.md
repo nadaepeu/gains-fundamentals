@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.88: Display pinned ApeChain custody candidates separately on Overview and Treasury, retain role labels and full bounded census table; no global treasury attribution.
 - [x] v4.87: Display pinned ApeChain holder census, exact coverage and concentration where reconciled; add official governance forum, voting and proposal process links. No treasury attribution.
 - [x] v4.86: Show same-pin ApeChain custody evidence without treasury attribution, and same-record 72h trader realization input coverage. Net trader profit, beneficial ownership and historical collateral identity remain unverified.
 - [x] v4.85: Show observed versus configured canonical bridge identities, independent gateway balance and exact backing residual, including partial older evidence. No alternate token adoption or global supply adjustment.

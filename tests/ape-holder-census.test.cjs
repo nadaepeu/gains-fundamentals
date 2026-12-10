@@ -12,3 +12,7 @@ c.status='partial';assert.doesNotMatch(run('apeHolderCensus({apechain:pin})'),/T
 c.block=122;assert.doesNotMatch(run('apeHolderCensus({apechain:pin})'),/Configured wallet address match/);
 assert.match(src,/https:\/\/gov\.gains\.trade\//);assert.match(src,/https:\/\/snapshot\.box\/#\/s:gains-network\.eth/);
 console.log('ApeChain holder census and governance links passed.');
+ctx.fixture.aggregates.supply_audit={apechain:ctx.pin,ape_custody_candidates:{...ctx.pin,status:'partial',supply_gns:'100',custody_candidates:[{address:'0x'+'3'.repeat(40),balance_gns:'80',custody_role:'multisig_candidate'},{address:'0x'+'4'.repeat(40),balance_gns:null,custody_role:'trading_contract_candidate'}]}};
+html=run('apeCustodyPanel()');assert.match(html,/Gains multisig candidate/);assert.match(html,/gTrade contract candidate/);assert.match(html,/Separate from treasury assets and global supply/);assert.match(html,/80\.00%|80%/);
+ctx.fixture.aggregates.supply_audit.ape_custody_candidates.block=122;assert.doesNotMatch(run('apeCustodyPanel()'),/Gains multisig candidate/);
+assert.match(src,/\$\{apeCustodyPanel\(\)\}/);assert.match(src,/protocolVaultAssetsPanel\(\)\+apeCustodyPanel\(\)/);
