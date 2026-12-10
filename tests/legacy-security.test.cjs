@@ -11,3 +11,6 @@ assert.match(run('supplyPage("security")'),/Migration security/);
 run('a().legacy_security.signals=[{state:"incomplete",detail:"Missing"}]');assert.equal(run('legacySecurityBanner()'),'');
 run('a().legacy_security.observed_at="2026-12-09T12:00:00Z"');assert.match(run('legacySecurityPanel()'),/No current security evidence/);
 console.log('Legacy migration security: unavailable, warning, link, coverage and stale evidence passed.');
+run(`a().legacy_security.observed_at=data.observed_at;a().legacy_issuance={schema:1,observed_at:data.observed_at,rows:[{chain:'arbitrum',kind:'nft',receipts:3,matched:1,mismatch:1,conflict:0,uncovered:1,matched_gns:'800',indexed_from_block:50,indexed_to_block:100}],examples:[{chain:'arbitrum',kind:'nft',tx:'0x'+'2'.repeat(64),block:70,status:'mismatch',receipt_gns:'800',indexed_gns:'800.000000000000000001'}]}`);
+html=run('legacySecurityPanel()');assert.match(html,/Independent mint comparison/);assert.match(html,/800\.000000000000000001/);assert.match(html,/Amount mismatch/);assert.match(html,/arbiscan\.io\/tx\/0x222/);assert.match(html,/uncovered receipts are not discrepancies/);assert.match(html,/2 \/ 3 retained transactions/);
+run('a().legacy_issuance.observed_at="2026-12-09T12:00:00Z"');assert.match(run('legacySecurityPanel()'),/Independent mint-index comparison unavailable/);
