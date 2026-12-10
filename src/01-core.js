@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.70';
+const DASHBOARD_VERSION='4.71';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -124,7 +124,12 @@ const dexAssets=r=>{let assets=arr(r.tokens);return new Set(assets.map(t=>t.toke
 const dexAmounts=r=>arr(r.tokens).map(t=>`<div class="dex-asset-amount"><b>${esc(String(t.symbol||'Token').replace(/^ggns$/i,'gGNS').toUpperCase().replace(/^GGNS$/,'gGNS'))}</b> <span>${vaultAmount(t.principal)}</span><small>Collectible ${vaultAmount(t.collectible)}</small></div>`).join('')||'—';
 const shares=(v,t)=>num(v)!==null&&num(t)>0?pct(Number(v)/Number(t)*100):'—';
 const mul=v=>num(v)===null?'—':fmt(v,2)+'×';
-const vaultLink=r=>{const alias=aliasFor(r.chain,r.contract),label=vaultDisplayName(r);return alias?aliasButton(alias,label):link(r.contract,label);};
+const assetContractCell=(c,v,label)=>`<span class="flow-asset-contract">${flowAssetContract({chain:c,token:v},false,label||null)}</span>`;
+const vaultLink=r=>assetContractCell(r.chain,r.contract,vaultDisplayName(r));
+const USDM_CONTRACT='0xfafddbb3fc7688494971a79cc65dca3ef82079e7', GUSDM_VAULT='0x46344456f130e9dcdea7f98cdb0e02fb9f4ab72d', OPERATING_ADDRESS='0x467fa8933ec756a52b84bdcdd538b581450ba91f';
+function maintainerOwnedUsdm(c,token,wallet){const treasury=arr(data?.chains).find(r=>r.chain===c)?.configured_treasury;return c==='megaeth'&&addressKey(token)===USDM_CONTRACT&&!!addressKey(wallet)&&(addressKey(wallet)===OPERATING_ADDRESS||addressKey(wallet)===addressKey(treasury));}
+function maintainerOwnedUsdmShares(h){const treasury=arr(data?.chains).find(r=>r.chain==='megaeth')?.configured_treasury;return h.chain==='megaeth'&&addressKey(h.contract)===GUSDM_VAULT&&!!addressKey(treasury)&&addressKey(h.wallet)===addressKey(treasury);}
+const usdmAttribution='Protocol-owned (maintainer confirmation, 2026-12-10)';
 const benchmarkLabels={'perp-fees':'Opening cost','perp-funding':'24h funding cost','perp-funding-cost-30d':'30d funding cost','perp-daily-volume':'Daily trading volume','perp-volume-share':'Rolling volume (24h average)','perp-volume-oi-ratio':'Volume / open interest','perp-pf-ratio':'Price / fees','perp-funding-stability':'Funding stability','perp-max-leverage-terms':'Leverage terms','perp-execution-quality':'Orderbook execution quality','perp-amm-volume-share':'AMM rolling volume','perp-active-markets':'Tradable markets','perp-liq-rate':'30-day liquidation rate'};
 const primaryPeers=new Set(['Gains','GMX','Hyperliquid','Lighter','Extended','edgeX','Aster','Ostium','Veranta','Avantis','Variational','Jupiter','dYdX v4','Ondo Perps','Paradex','GMTrade','GMX V2','Pacifica','SynFutures','KiloEx','GRVT','Nado','Ondo','StandX']);
 const cex=new Set(['Binance','Bybit','OKX','Bitget','MEXC','Gate','KuCoin','Deribit','Kraken']);

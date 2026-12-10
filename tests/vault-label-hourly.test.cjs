@@ -4,7 +4,7 @@ vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx),addr='0x'+'1'.repeat(40),asset='0x'+'2'.repeat(40),v={chain:'arbitrum',vault:'gDAI',contract:'https://arbiscan.io/address/'+addr,asset,share_decimals:18,asset_decimals:18},p={...v,chain:'polygon',contract:'https://polygonscan.com/address/'+addr};
 ctx.snapshot={vaults:[v,p],aggregates:{address_aliases:{rows:[{chain:'arbitrum',address:addr,alias:'gDAI Vault'},{chain:'polygon',address:addr,alias:'gDAI Vault'}]}},observed_at:'2026-12-09T13:30:00Z'};
 run('data=snapshot;selectedChain="all"');
-for(const c of ['Arbitrum','Polygon']){const i=c==='Arbitrum'?0:1;assert.match(run(`vaultLink(data.vaults[${i}])`),new RegExp(c+' / gDAI<'));assert.match(run(`aliasButton(aliasRows()[${i}])`),new RegExp(c+' / gDAI<'));}
+for(const c of ['Arbitrum','Polygon']){const i=c==='Arbitrum'?0:1;assert.match(run(`vaultLink(data.vaults[${i}])`),new RegExp(c+' / gDAI ↗<'));assert.match(run(`aliasButton(aliasRows()[${i}])`),new RegExp(c+' / gDAI<'));}
 assert.equal(run('aliasRows()[0].alias'),'gDAI Vault');
 assert.equal(run('aliasDisplayName({chain:"base",address:aliasRows()[0].address,alias:"Other Vault"})'),'Other Vault');
 // Mirror Element.closest(): normal links have no protected asset-contract ancestor.
