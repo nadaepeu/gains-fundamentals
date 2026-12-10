@@ -48,3 +48,26 @@ const depthChart=run('dexTargetDepthChart(chartRows,"buy","usd")');assert.match(
 ctx.largeDepth=[{side:'buy',target:.2,usd:123456,g:234567,modeled:1,total:1},{side:'sell',target:.1,usd:345678,g:456789,modeled:1,total:1}];
 for(const side of ['buy','sell'])for(const key of ['usd','g']){const html=run(`dexTargetDepthChart(largeDepth,"${side}","${key}")`);assert.doesNotMatch(html,/&lt;\/?span|<\/?span|vault-amount|&quot;vault-amount/);assert.match(html,/<text x="92" y="39" text-anchor="end">\$?\d+(?:\.\d+)?K<\/text>/);assert.match(html,/data-point="[^"<>]*K · 1\/1 pools"/);}
 console.log('Plain SVG depth labels and tooltips passed for all four charts.');
+
+// Fixed fee evidence must match the complete pin, token pair, factory and profile.
+ctx.fpool={...ctx.pool,venue:'Uniswap',gns_token:'0x'+'a'.repeat(40),quote_token:'0x'+'b'.repeat(40)};
+ctx.fquote={chain:ctx.fpool.chain,address:ctx.fpool.address,venue:'Uniswap',gns_token:ctx.fpool.gns_token,quote_token:ctx.fpool.quote_token,block:123,block_hash:'hash',timestamp:1000,fee_pips:3000,status:'simulated',factory:'0x'+'c'.repeat(40),quoter:'0x'+'d'.repeat(40)};
+const feeRun=(p,t,side,q)=>run(`dexTargetWithFee(${p},dexTargetDepth(${p},${t},'${side}'),${t},'${side}',${q})`);
+let f=feeRun('fpool',18,'buy','[fquote]');assert.equal(f.status,'Fixed fee modeled');near(f.g,100*(1/2-1/3));near(f.q,100/.997);near(f.fee,f.q*.003);near(f.usd,f.q*2);
+f=feeRun('fpool',2,'sell','[fquote]');near(f.g,50/.997);near(f.q,100);near(f.fee,f.g*.003);
+for(const bad of ['{block:124}','{block_hash:"other"}','{timestamp:999}','{gns_token:"0x"+"e".repeat(40)}','{quote_token:null}','{fee_pips:null}','{fee_pips:1000000}','{fee_pips:1.5}','{status:"verification_unavailable"}','{factory:null}','{quoter:null}','{venue:"Camelot"}'])assert.equal(feeRun('fpool',18,'buy',`[{...fquote,...${bad}}]`).g,null);
+assert.equal(feeRun('fpool',18,'buy','[fquote,fquote]').g,null);assert.equal(feeRun('fpool',18,'buy','[]').usd,null);
+assert.equal(feeRun('{...fpool,venue:"Camelot"}',18,'buy','[{...fquote,venue:"Camelot"}]').usd,null);
+assert.equal(feeRun('fpool',8,'buy','[fquote]').g,null);
+f=feeRun('fpool',18,'buy','[{...fquote,fee_pips:0}]');near(f.q,100);assert.equal(f.fee,0);
+// Joe V1 fees remain in the reserves; grossing up the frictionless input alone
+// would overshoot the target. Check the actual post-trade ratio in both directions.
+ctx.fcp={...ctx.cp,venue:'traderjoe',token:ctx.fpool.gns_token,quote_token:ctx.fpool.quote_token};
+ctx.fcq={...ctx.fquote,address:ctx.cp.address,venue:'traderjoe',pool_version:'joe_v1',quote_method:'constant_product_reserve_math',reserve_status:'observed',total_reserve_gns:100,total_reserve_quote:400};
+f=feeRun('fcp',32,'buy','[fcq]');assert.equal(f.status,'Fixed fee modeled');near(2*(400+f.q)/(100-f.g),32);near(f.g,100*f.q*.997/(400+f.q*.997));near(f.fee,f.q*.003);
+f=feeRun('fcp',2,'sell','[fcq]');near(2*(400-f.q)/(100+f.g),2);near(f.q,400*f.g*.997/(100+f.g*.997));near(f.fee,f.g*.003);
+assert.equal(feeRun('fcp',32,'buy','[{...fcq,total_reserve_gns:101}]').g,null);
+assert.equal(feeRun('fcp',32,'buy','[{...fcq,fee_pips:500}]').g,null);
+let fsu=run('dexTargetFeeSummary(dexTargetDepthSummary([fpool,fcp],18,"buy"),18,"buy",[fquote])');assert.equal(fsu.modeled,1);assert.equal(fsu.eligible,2);near(fsu.usd,200/.997);
+if(process.argv[2]){const results=run('[.15,.20,.25,.50].map(t=>{const side=t<.192?"sell":"buy",d=dexTargetDepthSummary(dexPoolProfiles(),t,side),f=dexTargetFeeSummary(d,t,side);return {t,side,eligible:f.eligible,modeled:f.modeled,g:f.g,usd:f.usd}})');console.log('Fixed fee snapshot replay:',JSON.stringify(results));assert.ok(results.every(r=>r.modeled>0&&r.modeled<=r.eligible));run('dexCustomTarget="0.25"');const html=run('dexTargetDepthPanel()');assert.match(html,/Fee-inclusive target/);assert.match(html,/Input fee \(native\)/);assert.doesNotMatch(html,/NaN|Infinity|>undefined</);}
+console.log('Same-pin fixed fee evidence, input gross-up, reserve ratio and missing fee coverage passed.');

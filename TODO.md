@@ -3,6 +3,8 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.64: Separate fixed-fee target depth for same-pin verified Uniswap V3 and Trader Joe V1; dynamic-fee pools remain unavailable.
+- [ ] Verify fee-aware target depth against pinned contract simulations and extend dynamic-fee paths without assuming static rates.
 - [x] v4.63: Display marked historical pool turnover with price coverage and native Liquidity Book fee splits; missing fee evidence remains unavailable.
 - [x] v4.62: Show unscanned liquidity/swap pools, internal gaps, head lag and omitted windows; older snapshots without event fields remain unavailable.
 - [x] v4.60: Require identified DEX NFT owners to match the configured treasury address before reporting protocol-attributed principal. Other principal and beneficial ownership remain unverified.
