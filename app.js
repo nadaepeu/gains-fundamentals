@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.55';
+const DASHBOARD_VERSION='4.56';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2714,8 +2714,8 @@ function dexHistoricalLiquidityPanel(){
 }
 
 // The event series is independent of snapshot valuation and contains only scanned windows.
-function dexEventPools(){
-    const h=a().dex_event_history;if(h?.schema!==1)return [];
+function dexEventPools(field='dex_event_history'){
+    const h=a()[field];if(h?.schema!==1)return [];
     const end=Date.parse(data.observed_at)/1000,seen=new Set(),dupes=new Set(),out=[];
     for(const p of filtered(arr(h.pools))){
         const address=addressKey(p.address),g=addressKey(p.gns_token),q=addressKey(p.quote_token),key=p.chain+'/'+address;
@@ -2747,6 +2747,21 @@ function dexLiquidityEventsPanel(){
         table(['Pool','Event','GNS units','Quote units','Quote token','Events'],summary,r=>[row(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
         researchDetails('dex/event-days','Daily observations by scan window',()=>table(['Date','Pool','Event','GNS units','Quote units','Events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>actions.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),row(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
         researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[row(p),p.windows.length?esc(date(p.windows[0].from_timestamp)):'—',p.windows.length?esc(date(p.windows.at(-1).to_timestamp)):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])+table(['Network','Excluded pool','Reason'],filtered(arr(a().dex_event_history?.excluded)),p=>[esc(chain(p.chain)),addressLink(p.chain,p.address),esc(p.reason)])));
+}
+
+function dexSwapHistoryPanel(){
+    const pools=dexEventPools('dex_swap_history'),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
+    if(!n)return panel('Historical pool turnover','Native Swap event amounts, not USD volume or fees.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>');
+    const labels={buy:'GNS buys',sell:'GNS sells',ambiguous:'Ambiguous legs'},kinds=Object.keys(labels),rows=[];
+    for(const p of scanned)for(const k of kinds){const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));rows.push({p,k,values});}
+    const poolLabel=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
+    const totals=k=>rows.filter(r=>r.k===k).flatMap(r=>r.values);
+    return panel('Historical pool turnover','Observed Swap events in supported pools. GNS buys and sells are relative to the pool. Gross ambiguous legs are not included in directed turnover.',
+        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} block windows. Not unique trader transactions or complete daily totals. USD volume and realized fees are not verified.</p>`+
+        kpis(tokenKpi('Observed GNS bought',dexEventAmount(totals('buy'),'gns'),'Scanned pool windows'),tokenKpi('Observed GNS sold',dexEventAmount(totals('sell'),'gns'),'Scanned pool windows'),kpi('Realized fees','—','Not independently indexed'))+
+        table(['Pool','Direction','GNS units','Quote units','Quote token','Swap events'],rows,r=>[poolLabel(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
+        researchDetails('dex/swap-days','Daily observations by scan window',()=>table(['Date','Pool','Direction','GNS units','Quote units','Swap events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>kinds.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),poolLabel(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
+        researchDetails('dex/swap-coverage','Swap scan coverage',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[poolLabel(p),p.windows.length?esc(dt(new Date(p.windows[0].from_timestamp*1000).toISOString())):'—',p.windows.length?esc(dt(new Date(p.windows.at(-1).to_timestamp*1000).toISOString())):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])));
 }
 
 function dexTargetDepthPanel(){
@@ -5078,14 +5093,14 @@ function dexMarketPage(){
     const rowsFor=kind=>rows.filter(r=>r.category===kind&&(selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(r.chain):r.chain===selectedChain));
     const chainDex=()=>{let cs=[...new Set([...arr(data.chains).map(r=>r.chain),...arr(d.discovery).map(r=>r.chain),...rows.map(r=>r.chain)])];return table(['Chain','Identified GNS','USD mark','Pools read','Discovery'],cs.filter(c=>selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(c):selectedChain===c),c=>{let rs=rowsFor('dex').filter(r=>r.chain===c),good=rs.filter(r=>num(r.balance_gns)!==null),amount=good.length?sum(...good.map(r=>r.balance_gns)):null;return [esc(chain(c)),fmt(amount,4),usd(val(amount)),esc(good.length+'/'+rs.length),esc(arr(d.discovery).find(r=>r.chain===c)?.status||'Not collected')];});};
     const aggregate=dexAggregateInventoryPanel(true),qr=arr(d.dex_quotes?.rows).filter(r=>selectedChain==='all'||r.chain===selectedChain);
-    const jump=[['dex-aggregate','Market bins'],['dex-pool','Pool explorer'],['dex-depth','Price impact'],['dex-history','Liquidity history'],['dex-events','LP events'],['dex-ownership','Ownership'],['dex-markets','Markets & evidence']];
+    const jump=[['dex-aggregate','Market bins'],['dex-pool','Pool explorer'],['dex-depth','Price impact'],['dex-history','Liquidity history'],['dex-events','LP events'],['dex-turnover','Swap history'],['dex-ownership','Ownership'],['dex-markets','Markets & evidence']];
     const section=(id,body)=>`<section class="dex-workbench-section" id="${id}" tabindex="-1">${body}</section>`;
     return head('Staking & markets','GNS liquidity across decentralized exchanges.')+sectionTabs('distribution-view','dex',distributionTabs)+
     (d.status!=='collected'?callout('No staking or exchange observations in this snapshot. Run the updated collector to populate this page.'):'')+
     `<div class="dex-workbench"><div class="dex-workbench-top">${selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain)}<nav class="dex-workbench-nav" aria-label="DEX liquidity sections">${jump.map(([id,label])=>`<button type="button" data-dex-jump="${id}">${label}</button>`).join('')}</nav></div>`+
     `<div class="dex-market-summary">${spotActivitySummary(d,a().delisting_watch||{},selectedChain,'dex',rowsFor('dex'),price,four)}</div>`+
     section('dex-aggregate',aggregate.inventory)+section('dex-pool',dexPoolLiquidity())+section('dex-depth',dexTargetDepthPanel()||panel('Modeled cumulative depth to target price','', '<p class="empty">No comparable pool price reference for target-depth estimates.</p>'))+
-    section('dex-history',dexHistoricalLiquidityPanel())+section('dex-events',dexLiquidityEventsPanel())+section('dex-ownership',dexOwnershipPanel())+
+    section('dex-history',dexHistoricalLiquidityPanel())+section('dex-events',dexLiquidityEventsPanel())+section('dex-turnover',dexSwapHistoryPanel())+section('dex-ownership',dexOwnershipPanel())+
     section('dex-markets',panel('Decentralized exchanges','Identified GNS balances by network. Pool custody is not executable liquidity or LP principal. Treasury-owned LP positions are already inside these balances.',chainDex()+`<p class="sub"><a href="#treasury/liquidity">Protocol-owned liquidity positions →</a></p>`+
       researchDetails('dex/venue','Venue breakdown',()=>dexVenueValueTable(dexPoolProfiles()))+
       researchDetails('dex/individual-pools','Individual pools',()=>table(['Chain / venue / pair','GNS balance','GNS-only USD mark','Full LP value (USD)','Coverage','Details'],dexSortedPools(dexPoolProfiles()),r=>[esc(chain(r.chain)+' · '+(r.venue||r.name||'DEX')+' · '+(r.pair||'')),vaultAmount(r.balance_gns),usd(val(r.balance_gns)),vaultDollar(dexPoolFullValue(r)),esc(dexPoolStatus(r)),detailsButton([[r.name||r.venue||'Pool',addressLink(r.chain,r.address,r.address)]])]))+
@@ -5714,7 +5729,7 @@ let splitMetricsCache=null,overviewMetricsCache=null;
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage']);
+const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage']);
 // Page-wide (all tabs, filters and details) dependencies. Unknown fields and
 // root fields remain eager. Sources is deliberately a full audit view.
 const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history']);
@@ -5722,7 +5737,7 @@ const ROUTE_REQUIRED_FIELDS={
     overview:[...ROUTE_SPLIT_FIELDS].filter(k=>!OVERVIEW_DEFERRED_FIELDS.has(k)),
     treasury:['timelocks','gns_distribution','delisting_watch'],
     supply:['legacy_nfts','gns_distribution','timelocks'],
-    distribution:['dex_liquidity_history','dex_event_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
+    distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
     vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage'],
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news'],
     markets:['news','market_history','free_volume_history'],

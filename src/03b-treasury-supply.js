@@ -716,8 +716,8 @@ function dexHistoricalLiquidityPanel(){
 }
 
 // The event series is independent of snapshot valuation and contains only scanned windows.
-function dexEventPools(){
-    const h=a().dex_event_history;if(h?.schema!==1)return [];
+function dexEventPools(field='dex_event_history'){
+    const h=a()[field];if(h?.schema!==1)return [];
     const end=Date.parse(data.observed_at)/1000,seen=new Set(),dupes=new Set(),out=[];
     for(const p of filtered(arr(h.pools))){
         const address=addressKey(p.address),g=addressKey(p.gns_token),q=addressKey(p.quote_token),key=p.chain+'/'+address;
@@ -749,6 +749,21 @@ function dexLiquidityEventsPanel(){
         table(['Pool','Event','GNS units','Quote units','Quote token','Events'],summary,r=>[row(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
         researchDetails('dex/event-days','Daily observations by scan window',()=>table(['Date','Pool','Event','GNS units','Quote units','Events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>actions.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),row(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
         researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[row(p),p.windows.length?esc(date(p.windows[0].from_timestamp)):'—',p.windows.length?esc(date(p.windows.at(-1).to_timestamp)):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])+table(['Network','Excluded pool','Reason'],filtered(arr(a().dex_event_history?.excluded)),p=>[esc(chain(p.chain)),addressLink(p.chain,p.address),esc(p.reason)])));
+}
+
+function dexSwapHistoryPanel(){
+    const pools=dexEventPools('dex_swap_history'),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
+    if(!n)return panel('Historical pool turnover','Native Swap event amounts, not USD volume or fees.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>');
+    const labels={buy:'GNS buys',sell:'GNS sells',ambiguous:'Ambiguous legs'},kinds=Object.keys(labels),rows=[];
+    for(const p of scanned)for(const k of kinds){const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));rows.push({p,k,values});}
+    const poolLabel=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
+    const totals=k=>rows.filter(r=>r.k===k).flatMap(r=>r.values);
+    return panel('Historical pool turnover','Observed Swap events in supported pools. GNS buys and sells are relative to the pool. Gross ambiguous legs are not included in directed turnover.',
+        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} block windows. Not unique trader transactions or complete daily totals. USD volume and realized fees are not verified.</p>`+
+        kpis(tokenKpi('Observed GNS bought',dexEventAmount(totals('buy'),'gns'),'Scanned pool windows'),tokenKpi('Observed GNS sold',dexEventAmount(totals('sell'),'gns'),'Scanned pool windows'),kpi('Realized fees','—','Not independently indexed'))+
+        table(['Pool','Direction','GNS units','Quote units','Quote token','Swap events'],rows,r=>[poolLabel(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
+        researchDetails('dex/swap-days','Daily observations by scan window',()=>table(['Date','Pool','Direction','GNS units','Quote units','Swap events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>kinds.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),poolLabel(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
+        researchDetails('dex/swap-coverage','Swap scan coverage',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[poolLabel(p),p.windows.length?esc(dt(new Date(p.windows[0].from_timestamp*1000).toISOString())):'—',p.windows.length?esc(dt(new Date(p.windows.at(-1).to_timestamp*1000).toISOString())):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])));
 }
 
 function dexTargetDepthPanel(){
