@@ -73,3 +73,11 @@ assert.doesNotMatch(run('settlementCalendarPanel()'),/pnl-net-fill negative/);
 
 ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows=[{day:'2026-12-07',expected_vaults:4,observed_vaults:2,priced_vaults:2,observed_counter_change_end_mark_usd:'-320',configured_scope_counter_change_end_mark_usd:null},{day:'2026-12-08',expected_vaults:4,observed_vaults:4,priced_vaults:4,observed_counter_change_end_mark_usd:'0',configured_scope_counter_change_end_mark_usd:'0'}];
 const partialChart=run('data=fixture;traderRealizedPnlHistoryPreviewPanel()');assert.match(partialChart,/pnl-partial negative/);assert.match(partialChart,/1 partial days/);assert.match(partialChart,/1 \/ 30/);assert.match(partialChart,/Partial subtotal/);assert.match(partialChart,/2\/4 vaults/);
+
+// Older snapshots have unknown boundary provenance; new counts cannot exceed priced vaults.
+assert.equal(run('traderRealizedPnlHistorySeries().recoveredDays'),null);
+ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows[1].recovered_pair_priced_vaults=4;
+assert.equal(run('traderRealizedPnlHistorySeries().recoveredDays'),1);
+assert.match(run('dailyTraderCounterPanel()'),/Recovered boundary days/);
+ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows[1].recovered_pair_priced_vaults=5;
+assert.equal(run('traderRealizedPnlHistorySeries().recoveredDays'),null);

@@ -909,9 +909,9 @@ function traderRealizedPnlHistorySeries(days=30){
         const date=boundary-i*86400000,r=dates.get(date),day=new Date(date).toISOString().slice(0,10);
         const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(r.priced_vaults)&&r.priced_vaults<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
         const full=valid&&r.priced_vaults===r.expected_vaults&&riskNumber(r.configured_scope_counter_change_end_mark_usd)!==null&&riskNumber(r.configured_scope_counter_change_end_mark_usd)===riskNumber(r.observed_counter_change_end_mark_usd);
-        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,partialValue:valid&&r.priced_vaults>0&&r.priced_vaults<r.expected_vaults&&r.configured_scope_counter_change_end_mark_usd===null?riskNumber(r.observed_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null, observed:valid?r.observed_vaults:null, priced:valid?r.priced_vaults:null, statusCounts:valid?r.status_counts:null});
+        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,partialValue:valid&&r.priced_vaults>0&&r.priced_vaults<r.expected_vaults&&r.configured_scope_counter_change_end_mark_usd===null?riskNumber(r.observed_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null, observed:valid?r.observed_vaults:null, priced:valid?r.priced_vaults:null, statusCounts:valid?r.status_counts:null,recoveredPairs:valid&&count(r.recovered_pair_priced_vaults)&&r.recovered_pair_priced_vaults<=r.priced_vaults?r.recovered_pair_priced_vaults:null});
     }
-    return {rows,fullDays:rows.filter(r=>r.value!==null).length};
+    return {rows,fullDays:rows.filter(r=>r.value!==null).length,recoveredDays:rows.some(r=>r.recoveredPairs!==null)?rows.filter(r=>r.value!==null&&r.recoveredPairs===r.expected).length:null};
 }
 function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     const history=traderRealizedPnlHistorySeries(30), scope=context==='trading'?'Global history · all configured vaults. Chain selection does not apply.':'Global history · all configured vaults.';
@@ -935,10 +935,10 @@ function dailyTraderCounterPanel(){
     const history=traderRealizedPnlHistorySeries(30);
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
     return panel('Daily vault PnL counter history','Last 30 completed UTC days · end-observation USD marks · not verified net trader profit.',
-        kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30','Not an independent settlement census'))+
+        kpis(kpi('Fully priced days',fmt(history.fullDays,0)+' / 30','Configured vault scope'),kpi('Recovered boundary days',history.recoveredDays===null?'—':fmt(history.recoveredDays,0)+' / 30','Both endpoints from archive recovery'))+
         signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
-        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults priced','Full-scope counter change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
-        '<p class="sub">Target UTC boundaries use observations within 15 minutes. Outlined bars are partial vault subtotals, not full totals. Vault scope is the current configured set; counter changes are not fee-adjusted trader profit.</p>');
+        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults priced','Recovered pairs','Full-scope counter change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.recoveredPairs===null?'—':fmt(r.recoveredPairs,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
+        '<p class="sub">Recovered midnight pins preferred; fallback within 15 minutes. Outlined bars: partial subtotals. Not net trader profit.</p>');
 }
 function dailyOpenPnlPanel(){
     const history=a().trader_pnl_periods?.open_history;

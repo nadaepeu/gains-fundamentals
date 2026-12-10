@@ -287,3 +287,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.72: Include validated treasury gUSDm claims in current gross assets, with dedicated vault assets category on Overview and Treasury; keep historical gross series on its prior basis.
 
 - [x] v4.73: Compact protocol vault deposit/withdraw event widget; treasury sender/receiver split, scan coverage and expandable transactions. Complete cost basis and settlement reconciliation remain pending.
+
+- [x] v4.74: Expose recovered boundary-pair coverage alongside daily settlement proxy; retain legacy unknown values. Verified net trader P&L remains open.
