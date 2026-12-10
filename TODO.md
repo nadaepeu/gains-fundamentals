@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.93: Source-time contest performance charts and adjacent observation changes; flag missing dates and counter revisions; avoid duplicate static community campaigns when live catalogue evidence exists. Actual payouts remain open.
 - [x] v4.92: Real contest catalogue dates, eligibility and configured rewards; bounded detail/leaderboard observations, reconciliation and stale states. Payouts and reward denomination remain unverified.
 - [x] v4.91: Experimental contest catalogue observations, explicit retained/latest separation and Gold Rush partner campaign; no combined archive count or assumed prize payments.
 - [x] v4.90: Governance proposal/discussion source status and retained observations; expand contest archive with older campaigns, round dates and separate unverified proposal leads. Live contest feed remains open.

@@ -1068,10 +1068,10 @@ const contestListing='https://gains.trade/contests';
 const contestDecemberReport='https://gov.gains.trade/t/oc-investment-december-contest/207/2';
 const contestOctoberReport='https://gov.gains.trade/t/oc-investment-december-contest/207';
 const contestArchive=[
-    {name:'BuerTrades',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-11-10',end:'2026-12-10',source:'https://gains.trade/contests/view?id=buertrades',rules:'Members only; PnL $1,200 / time-weighted volume $1,800'},
-    {name:'Cryptomist',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-30',end:'2026-11-30'},
-    {name:'Cajetan Academy',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-29',end:'2026-11-30'},
-    {name:'Atlas Capital',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-15',end:'2026-11-30'},
+    {apiId:'buertrades',name:'BuerTrades',network:'Arbitrum',prize:'3,000 (currency unverified)',type:'Community',start:'2026-11-10',end:'2026-12-31',source:'https://gains.trade/contests/view?id=buertrades',rules:'Members only; PnL 1,200 / volume 1,800'},
+    {apiId:'cryptomist',name:'Cryptomist',network:'Arbitrum',prize:'3,000 (currency unverified)',type:'Community',start:'2026-10-30',end:'2026-12-31'},
+    {apiId:'cajetan-academy',name:'Cajetan Academy',network:'Arbitrum',prize:'3,000 (currency unverified)',type:'Community',start:'2026-10-29',end:'2026-12-31'},
+    {apiId:'atlas-capital',name:'Atlas Capital',network:'Arbitrum',prize:'3,000 (currency unverified)',type:'Community',start:'2026-10-15',end:'2026-12-31'},
     {name:'Naughty or Nice',network:'Arbitrum',prize:'300K+ USDC',reportedPool:'$320,000',type:'Hybrid',start:'2025-12-03',end:'2025-12-24',ended:true,source:contestDecemberReport,rules:'USDC; $130K PnL (50 ranks), $190K time-weighted volume (300 ranks)'},
     {name:'Trick or Trade',network:'Arbitrum',prize:'400K+ USDC',type:'Hybrid',start:'2025-10-22',end:'2025-11-19',ended:true,source:'https://chainwire.org/2025/10/17/gtrade-launches-trick-or-trade-halloween-trading-contest-on-arbitrum-with-400000-in-rewards/',rules:'$200K PnL / $200K volume announced'},
     {name:'500x Tradeathon',network:'Base',prize:'$20,000 in BtcUSD',type:'Two rounds',start:'2025-09-11',end:'2025-09-25',ended:true,source:'https://medium.com/gains-network/the-500x-tradeathon-20-000-in-prizes-two-rounds-7a30e88f1d0a',rules:'Round 1: Sep 11–18; round 2: Sep 18–25; $10K each. Possible overlap with BtcUSD listing; do not aggregate.'},
@@ -1096,24 +1096,55 @@ function contestScheduleStatus(r,day){
     if(day===r.end)return 'Scheduled end day';
     return 'Within listed dates';
 }
+// Contest totals are cumulative source observations, not independently indexed trades.
+function contestHistoryRows(raw){
+    const keys=['totalTraders','totalTrades','totalVolumeUsd','totalFeesUsd','totalPnl','totalVolumePoints'], byDay=new Map();
+    for(const r of arr(raw).slice(-90)){
+        if(!r||typeof r.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||typeof r.server_time!=='string'||!/(Z|[+-]\d{2}:\d{2})$/.test(r.server_time))continue;
+        const stamp=Date.parse(r.server_time);if(!Number.isFinite(stamp)||new Date(stamp).toISOString().slice(0,10)!==r.day)continue;
+        const valid=r.conflict!==true&&keys.every(k=>typeof r.stats?.[k]==='number'&&Number.isFinite(r.stats[k])&&(k==='totalPnl'||r.stats[k]>=0)&&(!['totalTraders','totalTrades'].includes(k)||Number.isSafeInteger(r.stats[k])));
+        const point={day:r.day,server_time:r.server_time,stamp,conflict:r.conflict===true,stats:valid?Object.fromEntries(keys.map(k=>[k,r.stats[k]])):null};
+        const prev=byDay.get(r.day);if(!prev||stamp>prev.stamp)byDay.set(r.day,point);
+        else if(stamp===prev.stamp&&JSON.stringify(prev.stats)!==JSON.stringify(point.stats))byDay.set(r.day,{...point,stats:null,conflict:true});
+    }
+    const rows=[...byDay.values()].sort((a,b)=>a.day.localeCompare(b.day));
+    return rows.map((r,i)=>{
+        const prev=rows[i-1],adjacent=prev&&Date.parse(r.day)-Date.parse(prev.day)===86400000;
+        const hours=adjacent?(r.stamp-prev.stamp)/3600000:null;
+        const comparable=adjacent&&hours>0&&r.stats&&prev.stats;
+        const revision=comparable&&['totalTrades','totalVolumeUsd','totalFeesUsd','totalVolumePoints'].some(k=>r.stats[k]<prev.stats[k]);
+        const changes=comparable&&!revision?Object.fromEntries(keys.map(k=>[k,r.stats[k]-prev.stats[k]])):null;
+        return {...r,hours:comparable?hours:null,changes,revision:!!revision};
+    });
+}
+function contestHistoryContent(raw){
+    const rows=contestHistoryRows(raw),valid=rows.filter(r=>r.stats),changes=rows.filter(r=>r.changes);
+    if(!rows.length)return '<p class="sub">No retained contest history yet.</p>';
+    return '<p class="sub">Latest backend observation per UTC date. Changes compare consecutive observed dates, not exact midnight-to-midnight activity. Missing dates and counter revisions are not treated as zero.</p>'+kpis(kpi('Observed dates',fmt(valid.length,0)),kpi('Comparable intervals',fmt(changes.length,0)),kpi('Conflicting dates',fmt(rows.filter(r=>r.conflict).length,0)),kpi('Counter decreases',fmt(rows.filter(r=>r.revision).length,0)))+
+        chartGroup(chart('Contest cumulative volume',rows,r=>r.stats?.totalVolumeUsd),chart('Contest cumulative reported fees',rows,r=>r.stats?.totalFeesUsd),chart('Contest participant count',rows,r=>r.stats?.totalTraders,fmt),chart('Contest cumulative reported P&L',rows,r=>r.stats?.totalPnl),chart('Contest volume change · adjacent dates',rows,r=>r.changes?.totalVolumeUsd),chart('Contest fee change · adjacent dates',rows,r=>r.changes?.totalFeesUsd))+
+        table(['Date','Source time','Interval (h)','Participant change','Trades change','Volume change','Fee change','P&L change','Evidence'],rows.slice(-14).reverse(),r=>[esc(r.day),esc(dt(r.server_time)),fmt(r.hours,1),fmt(r.changes?.totalTraders,0),fmt(r.changes?.totalTrades,0),usd(r.changes?.totalVolumeUsd),usd(r.changes?.totalFeesUsd),usd(r.changes?.totalPnl),esc(r.conflict?'Conflicting source timestamp':r.revision?'Counter decrease / review':r.changes?'Observed interval':'No comparable baseline')])+'<p class="sub">Participant change is net count change, not new unique participants. Reported fees are not protocol revenue; actual rewards and incremental revenue remain unverified.</p>';
+}
 function contestPublicCatalogue(){
     const c=a().news?.public_contests||{},rows=arr(c.rows),fresh=c.status==='refreshed'&&Array.isArray(c.latest_ids),ids=new Set(fresh?c.latest_ids:[]);
-    const status=({refreshed:'Latest response refreshed',unavailable:'Unavailable — retained evidence only',disabled:'Experimental discovery disabled'})[c.status]||'Not collected';
+    const status=({refreshed:'Latest response refreshed',unavailable:'Unavailable — retained evidence only',disabled:'Catalogue discovery disabled'})[c.status]||'Not collected';
     const dateLabel=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v:v?dt(v):'—';
     const detail=r=>typeof r.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(r.id)?link('https://backend-global.gains.trade/api/contests/'+encodeURIComponent(r.id),'API details'):'—';
     const listing=rs=>table(['Contest','Network','Access','Source status','Start','End','Configured rewards','Observed','Evidence'],rs,r=>[esc(r.name||'—'),esc(r.network||'—'),esc(r.gated===true?'Gated':r.public_join===true?'Public':r.category||'—'),esc(r.source_status||'—'),esc(dateLabel(r.start)),esc(dateLabel(r.end)),esc(fmt(r.reward_config?.total)),esc(dt(r.observed_at)),detail(r)]);
     const active=rows.filter(r=>ids.has(r.id)&&r.is_active===true),rewardKnown=active.length>0&&active.every(r=>num(r.reward_config?.total)!==null);
     const evidence=rows.filter(r=>c.details?.[r.id]);
+    const histories=rows.filter(r=>arr(c.daily_history?.[r.id]).length&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(r.id||''));
+    const historyPanels=histories.map(r=>researchDetails('contests/history/'+r.id,r.name+' · performance history',()=>contestHistoryContent(c.daily_history[r.id]))).join('');
     const detailPanels=evidence.map(r=>{const d=c.details[r.id],s=d.stats||{},lb=d.leaderboard||{},lr=arr(lb.rows),freshDetail=fresh&&ids.has(r.id)&&d.status==='refreshed'&&d.attempted_at===c.attempted_at;
         return '<details><summary>'+esc(r.name)+' · '+esc(freshDetail?'Refreshed':d.status==='unavailable'?'Unavailable / retained':d.status==='leaderboard_unavailable'?'Leaderboard unavailable':'Retained observation')+'</summary><p class="sub">Source time: '+esc(dt(d.server_time))+' · '+esc(lb.complete===true?(lb.reconciled===true?'Complete page reconciles':lb.reconciled===false?'Detail / leaderboard totals differ':'Reconciliation unavailable'):lb.complete===false?'Partial first page':'Leaderboard unavailable')+'</p>'+kpis(kpi('Participants',fmt(s.totalTraders,0)),kpi('Trades',fmt(s.totalTrades,0)),kpi('Volume',compact(s.totalVolumeUsd)),kpi('Reported fees',usd(s.totalFeesUsd)),kpi('Reported P&L',usd(s.totalPnl)))+(lr.length?table(['Rank','Trader','P&L','Volume','Fees','Trades'],lr,x=>[fmt(x.rank,0),r.network==='arbitrum'&&/^0x[0-9a-f]{40}$/i.test(x.address||'')?link('https://arbiscan.io/address/'+x.address,x.address.slice(0,8)+'…'+x.address.slice(-4)):esc(x.address||'—'),usd(x.pnlUsd),compact(x.volumeUsd),usd(x.feesUsd),fmt(x.tradeCount,0)]):'')+'</details>';}).join('');
     return panel('Contest catalogue discovery','Source-reported metadata and bounded leaderboards; actual payouts unverified.',
         '<p class="sub">'+esc(status)+' · Last success: '+esc(dt(c.last_success_at))+' · '+link('https://backend-global.gains.trade/api/contests','Catalogue API')+'</p>'+kpis(kpi('Latest response records',fmt(fresh?c.latest_count:null,0)),kpi('Retained API records',fmt(c.status?rows.length:null,0)),kpi('Active contests',fmt(fresh&&rows.some(r=>r.live_schema)?active.length:null,0)),kpi('Active configured rewards',fmt(rewardKnown?active.reduce((n,r)=>n+Number(r.reward_config.total),0):null)))+
         (fresh?'<h3>Latest response</h3>'+(rows.some(r=>ids.has(r.id))?listing(rows.filter(r=>ids.has(r.id))):'<p class="sub">No records in the latest supported response; not proof that no contests exist.</p>'):'')+
         (rows.some(r=>!ids.has(r.id))?'<details><summary>Earlier retained API records</summary>'+listing(rows.filter(r=>!ids.has(r.id)))+'</details>':'')+
-        (detailPanels?'<h3>Contest statistics &amp; leaderboards</h3>'+detailPanels:'')+'<p class="sub">Configured reward currency and funding are unverified. API and announcement archives may overlap; counts are not added. Source totals are not independently verified payouts or protocol-funded expense.</p>');
+        (detailPanels?'<h3>Contest statistics &amp; leaderboards</h3>'+detailPanels:'')+(historyPanels?'<h3>Contest performance history</h3>'+historyPanels:'')+'<p class="sub">Configured reward currency and funding are unverified. API and announcement archives may overlap; counts are not added. Source totals are not independently verified payouts or protocol-funded expense.</p>');
 }
 function contestPanel(){
-    const day=new Date().toISOString().slice(0,10),current=contestArchive.filter(r=>!r.ended&&r.start&&r.end&&r.end>=day),past=contestArchive.filter(r=>!current.includes(r)).sort((a,b)=>(b.start||'').localeCompare(a.start||''));
+    const apiIds=new Set(arr(a().news?.public_contests?.rows).filter(r=>r.live_schema===true).map(r=>r.id)),archive=contestArchive.filter(r=>!r.apiId||!apiIds.has(r.apiId));
+    const day=new Date().toISOString().slice(0,10),current=archive.filter(r=>!r.ended&&r.start&&r.end&&r.end>=day),past=archive.filter(r=>!current.includes(r)).sort((a,b)=>(b.start||'').localeCompare(a.start||''));
     const contestTable=rows=>table(['Contest','Network (listed)','Type','Start date','End date','Advertised prize pool','Reported final pool','Schedule status','Rules / eligibility','Source'],rows,r=>[esc(r.name),esc(r.network),esc(r.type),esc(r.start||'—'),esc(r.end||'—'),esc(r.prize),esc(r.reportedPool||'—'),esc(contestScheduleStatus(r,day)),esc(r.rules||'—'),link(r.source||contestListing,'Source')]);
     const outcomes=[
         ['Funding / pool','$400K announced; protocol funds','$320K reported; $300K OC + $20K governance fund'],
@@ -1130,7 +1161,7 @@ function contestPanel(){
         '<p>'+link(contestListing,'Official contests & leaderboards ↗')+' · '+link('https://gains.trade/contests/view?id=buertrades','BuerTrades contest details ↗')+'</p>'+callout('Announcement archive: the schedule uses published dates, not a live status feed. Participants, payouts and attributable trading volume remain unverified.')+
         '<h3>Current and upcoming · listed dates</h3>'+(current.length?contestTable(current):'<p class="sub">No known contest within its listed dates. Check the official page for new contests.</p>')+
         '<h3>Campaign proposals &amp; announcements</h3><p class="sub">Not verified as executed competitions.</p>'+table(['Campaign','Evidence'],[['v10 launch competition · August 2025',link('https://medium.com/gains-network/gtrade-v10-is-live-built-to-scale-22dbd635de20','Announcement')],['TechnoTrading AI · proposed July 2026 start',link('https://gov.gains.trade/t/algotrading-competition-on-gtrade-by-technotrading-ai/209','Forum proposal')],['Arbitrum Q1 2026 grant campaign',link(contestOctoberReport,'Proposed follow-up')]],r=>[esc(r[0]),r[1]])+contestGovernanceCandidates()+'<h3>Historical contest performance</h3><p class="sub">Team-reported results, not independently reconciled. The two volume and fee comparisons have different baselines; vault P&L uses the vault perspective.</p>'+table(['Metric','Trick or Trade · Oct–Nov 2025','Naughty or Nice · Dec 2025'],outcomes,r=>r.map(esc))+'<p>'+link(contestOctoberReport,'October retrospective summary')+' · '+link(contestDecemberReport,'December retrospective')+'</p>'+
-        '<h3>Historical contest archive</h3><p class="sub">Known competitions and announcements ('+contestArchive.length+' records), not a complete historical index. Missing dates and results remain unavailable.</p>'+contestTable(past)+'<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
+        '<h3>Historical contest archive</h3><p class="sub">Known competitions and announcements ('+archive.length+' records shown; matched API campaigns listed above), not a complete historical index. Missing dates and results remain unavailable.</p>'+contestTable(past)+'<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
 }
 function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
