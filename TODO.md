@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.01: Display bounded independent settlement event windows and exact native candidate counter residuals; separate unsupported and unscanned vaults; no trader PnL attribution.
 - [x] v4.98: Show recovery worker attempt outcomes, reference cadence and last success in Sources → Collection; no inferred recovery completeness.
 - [x] v4.97: Visible Overview protocol wallet directory with explorer links and copy controls; pinned WAPE custody and time-aligned common GNS USD marks for ApeChain custody and LP amounts. No global treasury adjustment; WAPE USD and broader token discovery remain open.
 - [x] v4.96: Native ApeChain LP principal and collectible fee bounds; retained Safe authorization transitions.

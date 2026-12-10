@@ -1094,6 +1094,30 @@ function settlementReconciliationPanel(){
             researchDetails('trading/native-settlement-'+days,'Dates requiring evidence · '+days+'d',()=>table(['Vault','Date','Reason'],rows.flatMap(r=>r.gaps.map(g=>({...g,chain:r.chain,vault:r.vault}))).reverse(),g=>[esc(chain(g.chain)+' / '+g.vault),esc(g.day),esc(reasonLabels[g.reason])]));
     }).join('')+'<p class="sub">Matching arithmetic uses the same native collateral and shared block pins. It does not exclude unobserved counter resets or establish fee treatment. Native amounts are not summed across vaults; USD marks are not compared across dates.</p>':'<p class="sub">Native settlement reconciliation unavailable. Update Monitor and republish.</p>');
 }
+// Bounded independent event observations; never a global settlement subtotal.
+function settlementEventPanel(){
+    const report=a().settlement_events, labels={not_scanned:'Not scanned',unsupported_implementation:'Unsupported implementation',missing_current_identity:'Missing current identity',archive_unavailable:'Archive unavailable',observed_window:'Observed window'};
+    const count=x=>Number.isSafeInteger(x)&&x>=0;
+    const address=x=>typeof x==='string'&&/^0x[0-9a-f]{40}$/i.test(x)&&!/^0x0{40}$/i.test(x);
+    const hash=x=>typeof x==='string'&&/^0x[0-9a-f]{64}$/i.test(x);
+    const raw=x=>typeof x==='string'&&/^-?\d{1,81}$/.test(x);
+    const fields=['sent_raw','received_raw','received_less_deplete_raw','counter_delta_raw','sent_less_gross_raw','sent_less_post_deplete_raw','gross_residual_raw','post_deplete_residual_raw'];
+    const units=(x,d)=>{const v=BigInt(x),abs=(v<0n?-v:v).toString().padStart(d+1,'0'),fraction=d?abs.slice(-d).replace(/0+$/,''):'';return (v<0n?'-':'')+(d?abs.slice(0,-d):abs)+(fraction?'.'+fraction:'');};
+    const validateWindow=(r,w)=>{
+        if(!w||w.chain!==r.chain||w.chain!=='arbitrum'||w.vault!==r.vault||w.implementation!=='0xeb754588eff264793bb80be65866d11bc8d6cbdd'||!address(w.vault_address)||!address(w.asset)||!count(w.asset_decimals)||w.asset_decimals>36||!count(w.from_block)||!count(w.to_block)||w.to_block<=w.from_block||w.to_block-w.from_block>10000||!hash(w.from_hash)||!hash(w.to_hash)||!count(w.from_timestamp)||!count(w.to_timestamp)||w.to_timestamp<w.from_timestamp||w.to_timestamp*1000>Date.parse(report.observed_at)||!count(w.sent_events)||!count(w.received_events)||!count(w.burn_flag_events)||w.sent_events+w.received_events>=200||w.burn_flag_events>w.received_events||!fields.every(k=>raw(w[k])))return false;
+        const [sent,received,post,delta,gross,net,gr,nr]=fields.map(k=>BigInt(w[k]));
+        return sent>=0n&&received>=0n&&post>=0n&&post<=received&&gross===sent-received&&net===sent-post&&gr===delta-gross&&nr===delta-net&&(!w.sent_events?sent===0n:true)&&(!w.received_events?received===0n:true);
+    };
+    const rows=arr(report?.rows);
+    const valid=report?.schema===1&&Number.isFinite(Date.parse(report.observed_at))&&Date.parse(report.observed_at)===Date.parse(data.observed_at)&&rows.length>0&&rows.length<=100&&new Set(rows.map(r=>r?.chain+'/'+r?.vault)).size===rows.length&&rows.every(r=>r&&['arbitrum','base','polygon','megaeth','apechain'].includes(r.chain)&&typeof r.vault==='string'&&r.vault.length>0&&r.vault.length<=80&&Object.hasOwn(labels,r.status)&&(r.status==='observed_window'?validateWindow(r,r.window):r.window===undefined));
+    if(!valid)return panel('Settlement event observations','Independent bounded event scans; not verified net trader P&L.','<p class="sub">Event observations unavailable. Update Monitor and run an opt-in settlement scan.</p>');
+    const observed=rows.filter(r=>r.status==='observed_window');
+    const native=(w,k)=>esc(units(w[k],w.asset_decimals));
+    return panel('Settlement event observations','Latest retained compatible window per vault; not a complete settlement ledger.',
+        '<p class="sub">'+observed.length+'/'+rows.length+' configured vaults with a retained event window. Historical anchors checked at scan time.</p>'+table(['Vault','Blocks (opening → closing)','Sent events','Received events','Status'],rows,r=>[esc(chain(r.chain)+' / '+r.vault),r.window?fmt(r.window.from_block,0)+' → '+fmt(r.window.to_block,0):'—',r.window?fmt(r.window.sent_events,0):'—',r.window?fmt(r.window.received_events,0):'—',esc(labels[r.status])])+
+        (observed.length?researchDetails('trading/settlement-event-native','Native amounts and candidate counter residuals',()=>table(['Vault','Sent','Gross received','Post-depletion received','Counter change','Gross residual','Post-depletion residual'],observed,r=>{const w=r.window;return [esc(chain(r.chain)+' / '+r.vault),...['sent_raw','received_raw','received_less_deplete_raw','counter_delta_raw','gross_residual_raw','post_deplete_residual_raw'].map(k=>native(w,k))];})):'')+
+        '<p class="sub">Residual = counter change minus (sent − received), calculated separately for gross and post-depletion receipts. A zero residual is arithmetic agreement only; amounts are native collateral and not summed across vaults. No after-fee trader P&amp;L inference.</p>');
+}
 function dailyTraderCounterPanel(){
     const history=traderRealizedPnlHistorySeries(30);
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
@@ -1281,7 +1305,7 @@ function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
     const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,tradingViews);
     const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions and network activity. Global financial totals and historical activity remain global.</p></div>';
-    if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+settlementReconciliationPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
+    if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+settlementReconciliationPanel()+settlementEventPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
     if(view==='positions')return heading+scoped()+positionRiskPanel();
     if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)));}
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+settlementReconciliationPanel()+dailyOpenPnlPanel();

@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx), stamp='2026-12-10T12:00:00Z';
+ctx.fixture={observed_at:stamp,aggregates:{}};
+assert.match(run('data=fixture;settlementEventPanel()'),/observations unavailable/);
+const w={chain:'arbitrum',vault:'gUSDC',vault_address:'0x'+'1'.repeat(40),asset:'0x'+'2'.repeat(40),implementation:'0xeb754588eff264793bb80be65866d11bc8d6cbdd',asset_decimals:6,from_block:10,to_block:20,from_hash:'0x'+'a'.repeat(64),to_hash:'0x'+'b'.repeat(64),from_timestamp:1796900000,to_timestamp:1796901000,sent_events:1,received_events:1,burn_flag_events:1,sent_raw:'100000000',received_raw:'150000000',received_less_deplete_raw:'120000000',counter_delta_raw:'-20000000',sent_less_gross_raw:'-50000000',sent_less_post_deplete_raw:'-20000000',gross_residual_raw:'30000000',post_deplete_residual_raw:'0'};
+const report=ctx.fixture.aggregates.settlement_events={schema:1,observed_at:stamp,rows:[{chain:'arbitrum',vault:'gUSDC',status:'observed_window',window:w},{chain:'arbitrum',vault:'gETH',status:'not_scanned'},{chain:'base',vault:'gUSDC',status:'unsupported_implementation'}]};
+let html=run('settlementEventPanel()');assert.match(html,/1\/3 configured vaults/);assert.match(html,/Unsupported implementation/);assert.match(html,/Not scanned/);assert.match(html,/Gross residual/);assert.match(html,/Post-depletion residual/);assert.match(html,/zero residual is arithmetic agreement only/);assert.match(html,/-20/);
+w.post_deplete_residual_raw='1';assert.match(run('settlementEventPanel()'),/observations unavailable/);w.post_deplete_residual_raw='0';
+w.to_block=10011;assert.match(run('settlementEventPanel()'),/observations unavailable/);w.to_block=20;
+report.rows.push(report.rows[0]);assert.match(run('settlementEventPanel()'),/observations unavailable/);report.rows.pop();
+report.observed_at='2026-12-09T12:00:00Z';assert.match(run('settlementEventPanel()'),/observations unavailable/);report.observed_at=stamp;
+w.sent_raw='100000000000000000000000000000000001';w.sent_less_gross_raw=(BigInt(w.sent_raw)-BigInt(w.received_raw)).toString();w.sent_less_post_deplete_raw=(BigInt(w.sent_raw)-BigInt(w.received_less_deplete_raw)).toString();w.gross_residual_raw=(BigInt(w.counter_delta_raw)-BigInt(w.sent_less_gross_raw)).toString();w.post_deplete_residual_raw=(BigInt(w.counter_delta_raw)-BigInt(w.sent_less_post_deplete_raw)).toString();assert.match(run('settlementEventPanel()'),/100000000000000000000000000000\.000001/);
+console.log('Settlement event panel: missing, partial, exact integer residuals, invalid ranges, duplicates and stale publication passed.');
