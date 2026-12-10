@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.62';
+const DASHBOARD_VERSION='4.63';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2790,7 +2790,7 @@ function dexEventCoverageNote(field,pools){
 function dexEventAmount(items,field){
     // Sum retained decimal strings exactly; never coerce a missing observation to zero.
     let total=0n,scale=0;
-    for(const v of items){const s=String(v?.[field]??'');if(!/^\d+(?:\.\d+)?$/.test(s)||s.length>120)return null;const [a,b='']=s.split('.');if(b.length>scale){total*=10n**BigInt(b.length-scale);scale=b.length;}total+=BigInt(a+b)*10n**BigInt(scale-b.length);}
+    for(const v of items){const s=String(v?.[field]??''),m=/^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(s);if(!m||s.length>240)return null;const exponent=Number(m[3]||0);if(!Number.isSafeInteger(exponent)||Math.abs(exponent)>120)return null;let n=BigInt(m[1]+(m[2]||'')),digits=(m[2]||'').length-exponent;if(digits<0){n*=10n**BigInt(-digits);digits=0;}if(digits>scale){total*=10n**BigInt(digits-scale);scale=digits;}total+=n*10n**BigInt(scale-digits);}
     const digits=String(total).padStart(scale+1,'0');return scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits;
 }
 function dexLiquidityEventsPanel(){
@@ -2805,18 +2805,34 @@ function dexLiquidityEventsPanel(){
         researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>dexEventCoverageTable(pools,row)+dexEventExclusions('dex_event_history')));
 }
 
+// These are observed quote-side marks, not a sum of both legs or execution-time USD.
+function dexSwapMarked(values){
+    const priced=values.filter(v=>v.quote_turnover_usd_estimate!=null&&dexEventAmount([v],'quote_turnover_usd_estimate')!==null);
+    return {value:priced.length?dexEventAmount(priced,'quote_turnover_usd_estimate'):null,priced:priced.length,total:values.length};
+}
+function dexSwapFeeRows(pools){
+    return pools.filter(p=>p.kind==='lb_v2_1').map(p=>{
+        const covered=p.windows.filter(w=>w.fee_evidence==='lb_swap_event_v1'&&arr(w.days).every(d=>Object.values(d.actions||{}).every(a=>a.fees&&['total_gns','total_quote','dex_protocol_gns','dex_protocol_quote','lp_gns','lp_quote'].every(k=>dexEventAmount([a.fees],k)!==null))));
+        const fees=covered.flatMap(w=>arr(w.days).flatMap(d=>Object.values(d.actions||{}).map(a=>a.fees)));
+        return {p,windows:covered,covered:covered.length,total:p.windows.length,amount:k=>covered.length?dexEventAmount(fees,k):null};
+    });
+}
 function dexSwapHistoryPanel(){
     const pools=dexEventPools('dex_swap_history'),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
-    if(!n)return panel('Historical pool turnover','Native Swap event amounts, not USD volume or fees.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>'+dexEventCoverageNote('dex_swap_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_swap_history'));
+    if(!n)return panel('Historical pool turnover','Native Swap event amounts; USD marks and fee evidence where available.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>'+dexEventCoverageNote('dex_swap_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_swap_history'));
     const labels={buy:'GNS buys',sell:'GNS sells',ambiguous:'Ambiguous legs'},kinds=Object.keys(labels),rows=[];
     for(const p of scanned)for(const k of kinds){const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));rows.push({p,k,values});}
     const poolLabel=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
-    const totals=k=>rows.filter(r=>r.k===k).flatMap(r=>r.values);
+    const quoteLabel=p=>addressLink(p.chain,p.quote_token,p.quote_token.slice(0,8)+'…'+p.quote_token.slice(-4));
+    const totals=k=>rows.filter(r=>r.k===k).flatMap(r=>r.values),marked=dexSwapMarked([...totals('buy'),...totals('sell')]),feeRows=dexSwapFeeRows(scanned);
     return panel('Historical pool turnover','Observed Swap logs in supported pools. Liquidity Book can emit multiple bin-level logs per trade. GNS buys and sells are relative to the pool. Gross ambiguous legs are not included in directed turnover.',
-        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} block windows. Not unique trader transactions or complete daily totals. USD volume and realized fees are not verified.</p>`+dexEventCoverageNote('dex_swap_history',pools)+
-        kpis(tokenKpi('Observed GNS bought',dexEventAmount(totals('buy'),'gns'),'Scanned pool windows'),tokenKpi('Observed GNS sold',dexEventAmount(totals('sell'),'gns'),'Scanned pool windows'),kpi('Realized fees','—','Not independently indexed'))+
-        table(['Pool','Direction','GNS units','Quote units','Quote token','Swap logs'],rows,r=>[poolLabel(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
-        researchDetails('dex/swap-days','Daily observations by scan window',()=>table(['Date','Pool','Direction','GNS units','Quote units','Swap logs','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>kinds.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),poolLabel(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
+        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} block windows. Not unique trader transactions or complete daily totals. USD estimates use one historical quote-token mark near midday for each observed day, not execution prices. Unpriced observations are excluded from the USD subtotal.</p>`+dexEventCoverageNote('dex_swap_history',pools)+
+        kpis(tokenKpi('Observed GNS bought',dexEventAmount(totals('buy'),'gns'),'Scanned pool windows'),tokenKpi('Observed GNS sold',dexEventAmount(totals('sell'),'gns'),'Scanned pool windows'),kpi('Marked turnover',marked.value===null?'—':compact(Number(marked.value)),marked.priced+'/'+marked.total+' directed day-window observations priced'),kpi('Observed swap fees',feeRows.some(r=>r.covered)?'LB only':'—','Event evidence; not Gains revenue'))+
+        table(['Pool','Direction','GNS units','Quote units','Quote token','Swap logs','Marked USD subtotal','Priced observations'],rows,r=>{const m=dexSwapMarked(r.values);return [poolLabel(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quoteLabel(r.p),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0),r.k==='ambiguous'?'—':vaultDollar(m.value),r.k==='ambiguous'?'—':m.priced+'/'+m.total];})+
+        '<h3>Liquidity Book swap fees</h3><p class="sub">Native fee amounts emitted by LB v2.1 Swap events. DEX protocol fees belong to the DEX, not Gains; LP fees are total less DEX protocol fees. Older windows and other pool types have no verified fee evidence. Values are covered-window subtotals. <a href="https://developers.lfj.gg/guides/tracking-volume" target="_blank" rel="noopener noreferrer">Fee event methodology</a>.</p>'+
+        (feeRows.length?table(['Pool','Quote token','Fee windows','Total GNS','Total quote','DEX protocol GNS','DEX protocol quote','LP GNS','LP quote'],feeRows,r=>[poolLabel(r.p),quoteLabel(r.p),r.covered+'/'+r.total,...['total_gns','total_quote','dex_protocol_gns','dex_protocol_quote','lp_gns','lp_quote'].map(k=>vaultAmount(r.amount(k)))]):'<p class="empty">No Liquidity Book swap windows published.</p>')+
+        researchDetails('dex/swap-fee-days','Daily Liquidity Book fee observations',()=>table(['Date','Pool','Quote token','Total GNS','Total quote','DEX protocol GNS','DEX protocol quote','LP GNS','LP quote','Scanned blocks'],feeRows.flatMap(r=>r.windows.flatMap(w=>arr(w.days).map(d=>({p:r.p,w,d,fees:Object.values(d.actions||{}).map(a=>a.fees)})))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),poolLabel(r.p),quoteLabel(r.p),...['total_gns','total_quote','dex_protocol_gns','dex_protocol_quote','lp_gns','lp_quote'].map(k=>vaultAmount(dexEventAmount(r.fees,k))),esc(r.w.from_block+'–'+r.w.to_block)]))+
+        researchDetails('dex/swap-days','Daily observations by scan window',()=>table(['Date','Pool','Direction','GNS units','Quote units','Swap logs','Marked USD','Quote USD mark','Mark time','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>kinds.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),poolLabel(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),vaultDollar(r.v.quote_turnover_usd_estimate),vaultAmount(r.d.quote_usd_mark?.price),Number.isSafeInteger(r.d.quote_usd_mark?.timestamp)?esc(dt(new Date(r.d.quote_usd_mark.timestamp*1000).toISOString())):'—',esc(r.w.from_block+'–'+r.w.to_block)]))+
         researchDetails('dex/swap-coverage','Swap scan coverage',()=>dexEventCoverageTable(pools,poolLabel)+dexEventExclusions('dex_swap_history')));
 }
 
