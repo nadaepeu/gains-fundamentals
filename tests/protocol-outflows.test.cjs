@@ -128,6 +128,13 @@ assert.match(noGns,/GNS ↗/);assert.match(noGns,/None retained/);assert.equal(r
 const costs=run('dailyMovementFrom="'+otherDay+'";dailyMovementTo="'+otherDay+'";dailyMovementGroup="day";dailyMovementPanel("treasury","external")');
 assert.match(costs,/Operational costs/);assert.match(costs,/Observed operational wallet flows/);assert.doesNotMatch(costs,/Wallet swaps &amp; exchange evidence|Verified wallet exchange flows/);
 const swapsHtml=run('treasuryView="swaps";treasury()');
+// Amount formatter returns safe HTML, not plain text. Both exchange renderers must preserve it.
+for(const html of [swapsHtml,run('supportedWalletSwapsPanel(report2.wallet_exchange_candidates)')]){
+    assert.match(html,/<span class="vault-amount" data-sort-number="20" title="20">20<\/span>/);
+    assert.match(html,/<span class="vault-amount" data-sort-number="100" title="100">100<\/span>/);
+    assert.doesNotMatch(html,/&lt;span class=&quot;vault-amount|&lt;span class="vault-amount/);
+}
+
 assert.match(swapsHtml,/All wallet swaps/);assert.match(swapsHtml,/1 verified swaps/);assert.match(swapsHtml,/Unverified exchange candidate/);assert.match(swapsHtml,new RegExp(stableTx));assert.doesNotMatch(swapsHtml,new RegExp(swapTx));assert.doesNotMatch(swapsHtml,new RegExp(spam));
 assert.equal(run('JSON.stringify(viewState("treasury")[1])'),'["balances","history","liquidity","fees","activity","swaps","transactions"]');
 assert.equal(run('supportedWalletExchanges([{...report2.wallet_exchange_candidates.find(r=>r.transaction==="'+stableTx+'")},{...report2.wallet_exchange_candidates.find(r=>r.transaction==="'+stableTx+'"),outgoing:[{token:"'+counter+'",raw:"1",units:"1"}]}]).length'),0);
