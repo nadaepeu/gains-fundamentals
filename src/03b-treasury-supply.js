@@ -700,6 +700,21 @@ function dexHistoryPoolKey(r){const address=addressKey(r?.address),gns=addressKe
 function dexHistoryMap(day){const map=new Map(),seen=new Set();for(const r of filtered(arr(day?.pools))){const k=dexHistoryPoolKey(r);if(!k)continue;if(seen.has(k)){map.delete(k);continue;}seen.add(k);map.set(k,r);}return map;}
 function dexHistoryValue(row,key,band){const v=num(row?.bands?.[band]?.[key]);return v!==null&&v>=0?v:null;}
 function dexHistoryDays(){const end=Date.parse(data.observed_at),h=a().dex_liquidity_history;if(h?.schema!==1||!Number.isFinite(end))return [];const seen=new Set(),dupes=new Set(),rows=[];for(const r of arr(h.days)){const t=Date.parse(r?.observed_at);if(!Number.isFinite(t)||t>end||new Date(t).toISOString().slice(0,10)!==r.day||!Array.isArray(r.pools))continue;if(seen.has(r.day))dupes.add(r.day);seen.add(r.day);rows.push(r);}return rows.filter(r=>!dupes.has(r.day)).sort((a,b)=>a.day.localeCompare(b.day));}
+// Compare a fixed cohort independently for each direction. Pool-relative targets
+// are not a simultaneous market-wide execution at a common USD target.
+function dexHistoricalDepth(days,from,to,band){
+    const start=dexHistoryMap(from),end=dexHistoryMap(to),range=days.filter(r=>r.day>=from.day&&r.day<=to.day);
+    const value=(r,side,k)=>{const v=num(r?.depth?.[band]?.[side]?.[k]);return v!==null&&v>0?v:null;};
+    const rows=['buy','sell'].map(side=>{const keys=[...start.keys()].filter(k=>end.has(k)&&['gns','quote_usd'].every(f=>value(start.get(k),side,f)!==null&&value(end.get(k),side,f)!==null));const total=(m,f)=>keys.length&&keys.every(k=>value(m.get(k),side,f)!==null)?keys.reduce((s,k)=>s+value(m.get(k),side,f),0):null;return {side,keys,history:range.map(d=>{const m=dexHistoryMap(d);return {day:d.day,gns:total(m,'gns'),usd:total(m,'quote_usd')};})};});
+    return rows;
+}
+function dexHistoricalDepthPanel(days,from,to,band){
+    if(from.day>to.day)return '';
+    const rows=dexHistoricalDepth(days,from,to,band);
+    const label=r=>r.side==='buy'?'Buy to +'+band+'%':'Sell to −'+band+'%';
+    if(!rows.some(r=>r.keys.length))return '<h3>Historical price impact</h3><p class="empty">No comparable modeled depth observations yet. Republish with Monitor 0.7.102 or later; missing profiles remain unavailable.</p>';
+    return `<h3>Historical price impact</h3><p class="sub">Frictionless pool-relative targets; each pool moves from its own spot. Not a common market-wide target. Liquidity Book figures are lower bounds before entering the target bin. Missing dates remain gaps.</p>${table(['Direction','Matched pools','Quote USD start','Quote USD end','GNS start','GNS end'],rows,r=>[label(r),r.keys.length,vaultDollar(r.history[0]?.usd),vaultDollar(r.history.at(-1)?.usd),vaultAmount(r.history[0]?.gns),vaultAmount(r.history.at(-1)?.gns)])}${rows.filter(r=>r.keys.length).map(r=>chartGroup(chart(label(r)+' · quote USD',r.history,'usd'),chart(label(r)+' · GNS units',r.history,'gns',compactAmountLabel))).join('')}`;
+}
 function dexHistoricalLiquidityPanel(){
     const days=dexHistoryDays();if(!days.length)return panel('Historical liquidity','Daily pinned observations · comparable pool profiles only.','<p class="empty">No retained historical liquidity summaries yet. Publish with Monitor 0.7.99 or later.</p>');
     const from=days.find(r=>r.day===dexHistoryFrom)||days[0],to=days.find(r=>r.day===dexHistoryTo)||days.at(-1),start=dexHistoryMap(from),end=dexHistoryMap(to),band=['5','10','25'].includes(dexHistoryBand)?dexHistoryBand:'10';
@@ -712,7 +727,7 @@ function dexHistoricalLiquidityPanel(){
     const conc=table(['Relative range','GNS inventory','GNS share','Quote inventory USD','Quote share','Pools priced'],concentration,r=>['±'+r.b+'%',vaultAmount(r.g),r.gs===null?'—':pct(r.gs),vaultDollar(r.q),r.qs===null?'—':pct(r.qs),r.n+'/'+currentRows.length]);
     const change=(x,y,k)=>{const a=value(x,k),b=value(y,k);return a===null||b===null?null:b-a;};
     const comparison=from.day>to.day?'<p class="empty">Select an earlier start date.</p>':`<p class="sub">${keys.length} comparable priced pools · ${start.size} starting / ${end.size} ending full profiles. Relative ranges follow each pool’s observed spot; price movements can change principal without deposits or withdrawals. Concentration shares use full principal of the same priced pools.</p>${chartGroup(chart('GNS inventory within ±'+band+'%',history,'gns',compactAmountLabel),chart('Quote inventory within ±'+band+'% · USD',history,'quote'))}${table(['Pool','GNS start','GNS end','GNS change','Quote USD start','Quote USD end','Quote USD change'],pairs,([k,x])=>{const y=end.get(k);return [esc(chain(x.chain))+' · '+addressLink(x.chain,x.address,x.address.slice(0,8)+'…'+x.address.slice(-4)),vaultAmount(value(x,'gns')),vaultAmount(value(y,'gns')),vaultAmount(change(x,y,'gns')),vaultDollar(value(x,'quote_usd')),vaultDollar(value(y,'quote_usd')),vaultDollar(change(x,y,'quote_usd'))];})}`;
-    return panel('Historical liquidity','30-day retained daily snapshots · full tick/bin profiles only for near-spot inventory. Constant-product reserves have no finite price band.',controls+`<h3>Liquidity concentration · ${esc(to.day)}</h3>${conc}<h3>Comparable historical inventory</h3>${comparison}<p class="sub">Inventory is not executable depth. Changes in USD quote inventory include price effects. Missing pools and days are excluded, never zero-filled; this does not establish liquidity additions or removals.</p>`);
+    return panel('Historical liquidity','30-day retained daily snapshots · full tick/bin profiles only for near-spot inventory. Constant-product reserves have no finite price band.',controls+`<h3>Liquidity concentration · ${esc(to.day)}</h3>${conc}<h3>Comparable historical inventory</h3>${comparison}${dexHistoricalDepthPanel(days,from,to,band)}<p class="sub">Inventory is not executable depth. Changes in USD quote inventory include price effects. Missing pools and days are excluded, never zero-filled; this does not establish liquidity additions or removals.</p>`);
 }
 
 // The event series is independent of snapshot valuation and contains only scanned windows.
