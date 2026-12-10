@@ -248,12 +248,20 @@ function apeLPDetails(au){
         '<p class="sub">'+esc(usable?(q.status==='complete'?'Direct NFT enumeration complete':'Partial direct NFT enumeration'):current?'Position evidence unavailable · '+String(q.status||'unknown'):'No current evidence. Enable APE_LP_MONITOR=1 on the Monitor.')+'</p>'+
         (usable?'<p class="sub">'+assetContractCell('apechain',q.manager,'Position manager')+' · '+assetContractCell('apechain',q.pool,'GNS/WAPE pool')+'</p>':'')+
         (rows.length?table(['Position ID','Liquidity (raw)','Owner'],rows,r=>[esc(r.id),esc(r.liquidity),assetContractCell('apechain',r.owner,'Watched Safe')]):'')+
-        '<p class="sub">Direct custody only; staked or delegated NFTs, other holders and beneficial ownership are not resolved. Raw liquidity is not GNS or USD principal. No treasury valuation adjustment.</p></details>';
+        (()=>{const tokens=rows.flatMap(r=>arr(r.tokens).filter(t=>addressKey(t.address)&&[addressKey(q.token),'0x48b62137edfa95a428d35c09e44256a739f6b557'].includes(addressKey(t.address))).slice(0,2).map(t=>({...t,id:r.id})));const amount=v=>num(v)!==null&&num(v)>=0?vaultAmount(v):'—';return tokens.length?table(['Position','Asset','Principal','Collectible','Fee bounds'],tokens,t=>[esc(t.id),assetContractCell('apechain',t.address,addressKey(t.address)===addressKey(q.token)?'GNS':'WAPE'),amount(t.principal),amount(t.collectible),num(t.fee_bounds?.fee_lower)!==null&&num(t.fee_bounds?.fee_upper)!==null&&num(t.fee_bounds.fee_lower)>=0&&num(t.fee_bounds.fee_upper)>=num(t.fee_bounds.fee_lower)?amount(t.fee_bounds.fee_lower)+' – '+amount(t.fee_bounds.fee_upper):'—']):'';})()+
+        '<p class="sub">Direct custody only. Independent read-only simulations at the pinned block; collectibles may include removed principal. Native amounts only; no treasury valuation adjustment. Staked or delegated NFTs remain unresolved.</p></details>';
+}
+function apeSafeHistory(au){
+    const h=au.ape_safe_history||{};if(!Object.keys(h).length)return '';
+    const valid=r=>r&&Number.isSafeInteger(r.block)&&r.block>0&&/^0x[0-9a-f]{64}$/i.test(r.block_hash||'')&&addressKey(r.address)==='0x34f4911911a0883856e8d15e99fda2d8e0fdbf60'&&addressKey(r.token)==='0xe31c676d8235437597581b44c1c4f8a30e90b38a'&&Array.isArray(r.owners)&&r.owners.length>0&&r.owners.length<=100&&r.owners.every(o=>addressKey(o)&&!/^0x0{39}[01]$/i.test(o))&&new Set(r.owners.map(addressKey)).size===r.owners.length&&Number.isSafeInteger(r.threshold)&&r.threshold>=1&&r.threshold<=r.owners.length;
+    const rows=arr(h.changes).filter(r=>valid(r.before)&&valid(r.after)&&r.before.block<r.after.block).slice(-100).reverse();
+    const delta=(a,b)=>a.owners.filter(o=>!b.owners.map(addressKey).includes(addressKey(o))).map(o=>assetContractCell('apechain',o,o.slice(0,8)+'…'+o.slice(-4))).join(' · ')||'—';
+    return '<details class="holdings-detail" data-pref="supply/ape-safe-history"><summary>Observed multisig changes</summary><p class="sub">'+esc(String(h.status||'unknown'))+' · Last accepted block '+(valid(h.last)?fmt(h.last.block,0):'—')+'</p>'+(rows.length?table(['Observed block interval','Threshold','Added owners','Removed owners'],rows,r=>[fmt(r.before.block,0)+' → '+fmt(r.after.block,0),r.before.threshold+' / '+r.before.owners.length+' → '+r.after.threshold+' / '+r.after.owners.length,delta(r.after,r.before),delta(r.before,r.after)]):'<p class="sub">No retained changes. This is not a complete authorization event history.</p>')+'<p class="sub">Changes are observed between snapshots, not exact event blocks. Up to 100 retained transitions.</p></details>';
 }
 // Observed Safe interface responses do not establish beneficial ownership.
 function apeSafeDetails(au){
     const pin=au.apechain||{},q=au.ape_safe||{};
-    if(!Object.keys(q).length)return '';
+    if(!Object.keys(q).length)return apeSafeHistory(au);
     const valid=pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&q.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&String(q.block_hash||'').toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(q.token)===addressKey(pin.token)&&addressKey(q.address)&&['safe_interface_observed','safe_interface_unavailable','inconsistent_safe_response'].includes(q.status);
     const owners=arr(q.owners),keys=owners.map(addressKey),t=q.threshold;
     const safe=valid&&q.status==='safe_interface_observed'&&owners.length>0&&owners.length<=100&&keys.every(k=>k&&!/^0x0{39}[01]$/i.test(k))&&new Set(keys).size===owners.length&&Number.isSafeInteger(t)&&t>=1&&t<=owners.length;
@@ -261,11 +269,11 @@ function apeSafeDetails(au){
     return '<details class="holdings-detail" data-pref="supply/ape-safe"><summary>ApeChain multisig evidence</summary>'+kpis(kpi('Signature threshold',safe?`${fmt(t,0)} of ${fmt(owners.length,0)}`:'—'),kpi('Native APE',native,'Unpriced custody'))+
         (valid?'<p class="sub">Candidate: '+assetContractCell('apechain',q.address,'Safe interface')+' · '+esc(safe?'Consistent pinned owner and threshold responses':q.status==='inconsistent_safe_response'?'Inconsistent Safe responses':'Safe interface unavailable')+'</p>':'<p class="sub">No usable current pinned multisig evidence.</p>')+
         (safe?table(['Observed owner'],owners,v=>[assetContractCell('apechain',v,v.slice(0,8)+'…'+v.slice(-4))])+apeSignerComparison(pin,keys,t):'')+
-        '<p class="sub">Owner addresses and threshold do not prove signer identities, exclusive control, enabled modules or beneficial ownership. Native APE is not included in treasury totals.</p></details>';
+        '<p class="sub">Owner addresses and threshold do not prove signer identities, exclusive control, enabled modules or beneficial ownership. Native APE is not included in treasury totals.</p></details>'+apeSafeHistory(au);
 }
 function apeCustodyPanel(){
     const au=audit(),pin=au.apechain||{},c=au.ape_custody_candidates||{};
-    if(!Object.keys(c).length&&!Object.keys(au.ape_safe||{}).length)return '';
+    if(!Object.keys(c).length&&!Object.keys(au.ape_safe||{}).length&&!Object.keys(au.ape_safe_history||{}).length)return '';
     const valid=pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&c.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&String(c.block_hash||'').toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(c.token)===addressKey(pin.token)&&['partial','reconciled'].includes(c.status);
     const rows=valid?arr(c.custody_candidates).filter(r=>addressKey(r.address)&&apeCustodyRole(r)).slice(0,3):[];
     return panel('ApeChain custody candidates','Separate from treasury assets and global supply.',(rows.length?table(['Address / role','Pinned GNS','Share of supply'],rows,r=>[assetContractCell('apechain',r.address,apeCustodyRole(r)),vaultAmount(r.balance_gns),pct(safeRatio(r.balance_gns,c.supply_gns,100))]):'<p class="sub">No usable pinned custody observations.</p>')+apeSafeDetails(au)+apeLPDetails(au)+'<p class="sub">Provisional research attribution; signer identities, trading obligations, LP ownership and bridge backing remain unverified. <a href="#supply/bridges">Holder evidence</a></p>');

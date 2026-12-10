@@ -314,3 +314,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.78: Display archived bridge snapshot replay coverage and matched native burn/mint legs by chain; never infer complete bridge volumes or adjust supply from bounded evidence.
 - [x] v4.79: Legacy migration security tab, Overview and News review signals, pinned contract permissions and 30-day transition history. No inferred exploitation or clean bill of health.
 - [ ] P0: Independent legacy issuance attribution, implementation changes and original NFT identity reconciliation.
+
+- [x] v4.96: Display native ApeChain LP principal, collectibles and conservative fee bounds; retain observed Safe transition evidence without global treasury adjustment.
