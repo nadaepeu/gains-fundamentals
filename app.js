@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.46';
+const DASHBOARD_VERSION='4.47';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -161,16 +161,97 @@ function newsEvents(n){const [from,to]=newsRange();return arr(n.events).filter(e
 const chartGroup=(...charts)=>{const empty=charts.filter(c=>c.includes('class="empty chart-empty"')),visible=charts.filter(c=>!c.includes('class="empty chart-empty"'));return `<div class="chart-grid-layout">${visible.join('')}${empty.length===1?empty[0]:''}</div>${empty.length>1?`<details class="holdings-detail chart-empty-group"><summary>${empty.length} charts without observations</summary><div class="chart-grid-layout">${empty.join('')}</div></details>`:''}`;};
 // Point labels are escaped, and work for both normal and cloned expanded SVGs.
 function pointAttrs(day,value,label='',hourly=false){const iso=new Date(day).toISOString(),date=hourly?iso.slice(0,16).replace('T',' '):iso.slice(0,10);const text=[date,label,value].filter(v=>v!==''&&v!=null).join(' · ');return `data-point="${esc(text)}" tabindex="0" aria-label="${esc(text)}"`;}
-let chartTip=null, chartAnchor=null;
-function hideChartPoint(){if(chartAnchor)chartAnchor.classList.remove('point-active');chartAnchor=null;chartTip?.remove();chartTip=null;}
-function showChartPoint(point){if(!point||!point.isConnected)return;if(chartAnchor===point&&chartTip)return;hideChartPoint();chartAnchor=point;point.classList.add('point-active');let host=point.closest('svg').parentElement;let tip=document.createElement('div');tip.className='chart-point-tooltip';tip.setAttribute('role','tooltip');tip.textContent=point.dataset.point;host.append(tip);chartTip=tip;let a=point.getBoundingClientRect(),h=host.getBoundingClientRect();let left=a.left+a.width/2-h.left;tip.style.left=Math.max(0,Math.min(host.clientWidth-tip.offsetWidth,left-tip.offsetWidth/2))+'px';let top=a.top-h.top-tip.offsetHeight-8;tip.style.top=(top>=0?top:a.bottom-h.top+8)+'px';}
-function nearestChartPoint(svg,x,y){let best=null,dist=Infinity;for(let p of svg.querySelectorAll('[data-point]')){let r=p.getBoundingClientRect(),d=Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2);if(d<dist){best=p;dist=d;}}return dist<=30?best:null;}
-document.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;let svg=e.target.closest?.('svg.trend');if(!svg){if(chartAnchor)hideChartPoint();return;}let p=nearestChartPoint(svg,e.clientX,e.clientY);if(p)showChartPoint(p);else hideChartPoint();});
-document.addEventListener('pointerdown',e=>{let svg=e.target.closest?.('svg.trend');if(e.pointerType==='touch'&&svg){let p=nearestChartPoint(svg,e.clientX,e.clientY);if(p)showChartPoint(p);else hideChartPoint();}else if(!svg)hideChartPoint();});
-document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-point]'))showChartPoint(e.target);});
-document.addEventListener('focusout',e=>{if(e.target===chartAnchor)hideChartPoint();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')hideChartPoint();});
-window.addEventListener('resize',hideChartPoint);window.addEventListener('scroll',hideChartPoint,true);
+// A persistent, in-flow readout avoids clipped popups and tiny touch targets.
+const chartInspectors=new WeakMap();
+let chartAnchor=null,chartGesture=null;
+function chartInspectorText(state,point,announce=false){
+    const [date,...value]=(point?.dataset.point||'').split(' · ');
+    state.readout.setAttribute('aria-live',announce?'polite':'off');
+    state.date.textContent=point?date+' UTC':'Inspect observations';
+    state.value.textContent=point?value.join(' · '):'Tap, hover or use the arrows';
+    state.prev.disabled=state.index===0;
+    state.next.disabled=state.index===state.points.length-1;
+}
+function hideChartPoint(){
+    if(chartAnchor)chartAnchor.classList.remove('point-active');
+    chartAnchor=null;chartGesture=null;
+}
+function showChartPoint(point,announce=false){
+    if(!point||!point.isConnected)return;
+    const state=chartInspectors.get(point.closest('svg.trend'));
+    if(!state)return;
+    if(chartAnchor!==point){
+        if(chartAnchor)chartAnchor.classList.remove('point-active');
+        chartAnchor=point;point.classList.add('point-active');
+    }
+    const index=state.points.indexOf(point);
+    if(index!==state.index||announce){state.index=index;chartInspectorText(state,point,announce);}
+}
+function initChartInspectors(root){
+    for(const svg of root.querySelectorAll('svg.trend')){
+        if(chartInspectors.has(svg))continue;
+        // Comparison charts have one DOM group per series: navigate chronologically.
+        const points=[...svg.querySelectorAll('[data-point]')].sort((a,b)=>a.dataset.point.localeCompare(b.dataset.point));
+        if(!points.length)continue;
+        const old=svg.nextElementSibling;if(old?.classList.contains('chart-inspector'))old.remove();
+        for(const point of points)point.classList.remove('point-active');
+        const toolbar=document.createElement('div');toolbar.className='chart-inspector';
+        toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label','Inspect '+(svg.getAttribute('aria-label')||'chart'));
+        const prev=document.createElement('button'),next=document.createElement('button'),readout=document.createElement('div'),date=document.createElement('span'),value=document.createElement('span');
+        for(const [button,label,symbol] of [[prev,'Previous observation','‹'],[next,'Next observation','›']]){button.type='button';button.textContent=symbol;button.setAttribute('aria-label',label);button.title=label;}
+        readout.className='chart-inspector-readout';readout.setAttribute('aria-atomic','true');date.className='chart-inspector-date';value.className='chart-inspector-value';readout.append(date,value);
+        toolbar.append(prev,readout,next);svg.after(toolbar);
+        const state={points,prev,next,readout,date,value,index:-1};chartInspectors.set(svg,state);
+        const step=direction=>{const index=state.index<0?(direction<0?points.length-1:0):Math.max(0,Math.min(points.length-1,state.index+direction));showChartPoint(points[index],true);};
+        prev.onclick=()=>step(-1);next.onclick=()=>step(1);
+        // A single observation is more useful as a dated readout than an empty selector.
+        if(points.length===1){state.index=0;toolbar.classList.add('single-observation');chartInspectorText(state,points[0]);}
+        else chartInspectorText(state,null);
+    }
+}
+function chartPointGeometry(svg){return [...svg.querySelectorAll('[data-point]')].map(point=>{const r=point.getBoundingClientRect();return {point,x:r.left+r.width/2,y:r.top+r.height/2,top:r.top,bottom:r.bottom};});}
+function nearestChartPoint(svg,x,y,byTime=false,geometry=null){
+    let best=null,dist=Infinity,vertical=Infinity;
+    for(const p of geometry||chartPointGeometry(svg)){
+        // Touch selects the nearest date, and the nearest series/segment at that date.
+        const dy=Math.max(0,p.top-y,y-p.bottom),d=byTime?Math.abs(x-p.x):Math.hypot(x-p.x,dy);
+        if(d<dist-0.01||(Math.abs(d-dist)<=0.01&&dy<vertical)){best=p.point;dist=d;vertical=dy;}
+    }
+    return byTime||dist<=30?best:null;
+}
+document.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch'){
+        const g=chartGesture;if(!g||g.id!==e.pointerId)return;
+        const dx=Math.abs(e.clientX-g.x),dy=Math.abs(e.clientY-g.y);
+        if(!g.scrub&&dy>8&&dy>dx){chartGesture=null;return;}
+        if(dx>8&&dx>=dy)g.scrub=true;
+        if(g.scrub)showChartPoint(nearestChartPoint(g.svg,e.clientX,e.clientY,true,g.geometry));
+        return;
+    }
+    const svg=e.target.closest?.('svg.trend');if(!svg)return;
+    const p=nearestChartPoint(svg,e.clientX,e.clientY);if(p)showChartPoint(p);
+});
+document.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch')return;
+    if(!e.isPrimary){chartGesture=null;return;}
+    const svg=e.target.closest?.('svg.trend');
+    chartGesture=svg&&chartInspectors.has(svg)?{svg,id:e.pointerId,x:e.clientX,y:e.clientY,scrub:false,geometry:chartPointGeometry(svg)}:null;
+});
+document.addEventListener('pointerup',e=>{
+    const g=chartGesture;if(!g||g.id!==e.pointerId)return;
+    chartGesture=null;
+    if(g.scrub||Math.hypot(e.clientX-g.x,e.clientY-g.y)<=8)showChartPoint(nearestChartPoint(g.svg,e.clientX,e.clientY,true,g.geometry),true);
+});
+document.addEventListener('pointercancel',e=>{if(chartGesture?.id===e.pointerId)chartGesture=null;});
+document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-point]'))showChartPoint(e.target,true);});
+document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){hideChartPoint();return;}
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)||!e.target.matches?.('svg.trend [data-point]'))return;
+    const state=chartInspectors.get(e.target.closest('svg.trend'));if(!state)return;
+    const i=state.points.indexOf(e.target),next=e.key==='Home'?0:e.key==='End'?state.points.length-1:Math.max(0,Math.min(state.points.length-1,i+(e.key==='ArrowLeft'?-1:1)));
+    e.preventDefault();state.points[next].focus();
+});
+window.addEventListener('resize',()=>{chartGesture=null;});window.addEventListener('scroll',()=>{chartGesture=null;},true);
 function collateralDomain(values,scale){
     const valid=values.map(num).filter(v=>v!==null&&v>=0),positive=valid.filter(v=>v>0);
     const log=scale==='log';
@@ -213,11 +294,13 @@ function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDa
     let lines=points.slice(1).map((p,i)=>p.d-points[i].d===cadence?`<line x1="${x(points[i])}" y1="${y(points[i])}" x2="${x(p)}" y2="${y(p)}"/>`:'').join('');
     const ref=domain&&!countAxis&&domain.lo<=100&&domain.hi>=100?`<line class="oc-chart-reference" x1="12" x2="388" y1="${y({v:100})}" y2="${y({v:100})}"/><text class="chart-text" x="388" y="${Math.max(30,y({v:100})-4)}" text-anchor="end">100%</text>`:'';
     const latest=scale?all.at(-1).v:points.at(-1).v;
-    const sparse=points.length<=2&&!domain;
+    const sparse=points.length<=2&&!domain,flat=!domain&&hi===lo;
+    const gridPath=flat?'M12 87H388':'M12 32H388M12 87H388M12 142H388';
+    const axisLabels=flat?`<text x="12" y="81">${esc(compactChartAxis(lo,format))}</text>`:`<text x="12" y="19">${esc(compactChartAxis(hi,format))}</text><text x="12" y="157">${esc(compactChartAxis(lo,format))}</text>`;
     const gaps=eventDays?0:Math.max(0,Math.round((t1-t0)/cadence)+1-new Set(points.map(p=>p.d)).size);
     const change=points.length===2?points[1].v-points[0].v:null;
     const changeNote=change!==null&&points[0].v!==0?` · ${change>=0?'+':''}${(change/Math.abs(points[0].v)*100).toFixed(3)}% between observations`:'';
-    return panel(title,(eventDays?'Cumulative retained receipts on observed event dates; gaps are not evidence of zero redemptions.':hourly?'Latest recorded observation per UTC hour; line breaks indicate missing hours.':'Latest recorded observation per UTC date; line breaks indicate missing days.')+scaleNote,`<div class="chart-summary"><b>${esc(format(latest))}</b><span>${points.length} ${eventDays?'receipt date':interval+' observation'}${points.length===1?'':'s'}${esc(changeNote)}${gaps?' · '+gaps+' missing '+(hourly?'hour':'day')+(gaps===1?'':'s'):''}${sparse?' · Auto-scaled axis':''}${scale?' · '+(scale==='log'?'Logarithmic':scale==='coverage-focus'?'Linear · zoomed'+(domain.lo>100?' · 100% below scale':domain.hi<100?' · 100% above scale':''):'Linear'):''}${omitted?' · '+omitted+' not plotted':''}</span></div><svg class="trend${sparse?' sparse-trend':''}" viewBox="0 0 400 190" role="img" aria-label="${esc(title+' '+interval+' observations'+scaleNote)}"><g class="chart-grid"><path d="M12 32H388M12 87H388M12 142H388"/></g>${ref}<g class="chart-line">${lines}</g><g class="chart-point">${points.map(p=>`<circle cx="${x(p)}" cy="${y(p)}" r="3" ${pointAttrs(p.d,format===compact?usd(p.v):format(p.v),'',hourly)}></circle>`).join('')}</g><g class="chart-text"><text x="12" y="19">${esc(compactChartAxis(hi,format))}</text><text x="12" y="157">${esc(compactChartAxis(lo,format))}</text><text x="12" y="180">${esc(timeLabel(t0))}</text>${t1!==t0?`<text x="388" y="180" text-anchor="end">${esc(timeLabel(t1))}</text>`:''}</g></svg>`).replace('class="panel"','class="panel chart-card"');
+    return panel(title,(eventDays?'Cumulative retained receipts on observed event dates; gaps are not evidence of zero redemptions.':hourly?'Latest recorded observation per UTC hour; line breaks indicate missing hours.':'Latest recorded observation per UTC date; line breaks indicate missing days.')+scaleNote,`<div class="chart-summary"><b>${esc(format(latest))}</b><span>${points.length} ${eventDays?'receipt date':interval+' observation'}${points.length===1?'':'s'}${esc(changeNote)}${gaps?' · '+gaps+' missing '+(hourly?'hour':'day')+(gaps===1?'':'s'):''}${flat?(points.length===1?' · Single observation':' · Constant observed value'):sparse?' · Auto-scaled axis':''}${scale?' · '+(scale==='log'?'Logarithmic':scale==='coverage-focus'?'Linear · zoomed'+(domain.lo>100?' · 100% below scale':domain.hi<100?' · 100% above scale':''):'Linear'):''}${omitted?' · '+omitted+' not plotted':''}</span></div><svg class="trend${sparse?' sparse-trend':''}" viewBox="0 0 400 190" role="img" aria-label="${esc(title+' '+interval+' observations'+scaleNote)}"><g class="chart-grid"><path d="${gridPath}"/></g>${ref}<g class="chart-line">${lines}</g><g class="chart-point">${points.map(p=>`<circle cx="${x(p)}" cy="${y(p)}" r="3" ${pointAttrs(p.d,format===compact?usd(p.v):format(p.v),'',hourly)}></circle>`).join('')}</g><g class="chart-text">${axisLabels}<text x="12" y="180">${esc(timeLabel(t0))}</text>${t1!==t0?`<text x="388" y="180" text-anchor="end">${esc(timeLabel(t1))}</text>`:''}</g></svg>`).replace('class="panel"','class="panel chart-card"');
 }
 // Signed daily flows: retain the entire calendar, including leading and trailing gaps.
 function signedDailyFlowChart(title,rows){
@@ -5101,7 +5184,7 @@ function hydrateResearch(detail,route){
     const body=slot.parentElement;body.innerHTML=html;lazyResearchBodies.delete(key);
     applyWalletAliases(body);compactContracts(body);organizePanels(body,route);groupAdjacentFilters(body);labelTableRegions(body);cleanRendered(body);normalizeGnsLabels(body);addAddressCopyButtons(body);labelMetricControls(body);enhanceCharts(body);detailsToggle(body,route);compactQuantityCells(body);sortableTables(body,route);enhanceMetricHelp(body);bindPageControls(route);
 }
-function enhanceCharts(root){for(let card of root.querySelectorAll('.chart-card')){let head=card.querySelector('.panelhead');if(!head||!card.querySelector('svg.trend'))continue;let button=document.createElement('button');button.type='button';button.className='chart-expand';button.textContent='⛶';button.setAttribute('aria-label','Expand '+panelTitle(card));button.title='Expand chart';head.append(button);button.onclick=()=>{hideMetric();let dialog=$('chartDialog'),body=$('chartDialogBody');$('chartDialogTitle').textContent=panelTitle(card);body.replaceChildren(...[...card.children].filter(x=>x!==head).map(x=>x.cloneNode(true)));enhanceMetricHelp(body);dialog.showModal();};}}
+function enhanceCharts(root){initChartInspectors(root);for(let card of root.querySelectorAll('.chart-card')){let head=card.querySelector('.panelhead');if(!head||!card.querySelector('svg.trend')||head.querySelector('.chart-expand'))continue;let button=document.createElement('button');button.type='button';button.className='chart-expand';button.textContent='⛶';button.setAttribute('aria-label','Expand '+panelTitle(card));button.title='Expand chart';head.append(button);button.onclick=()=>{hideMetric();hideChartPoint();let dialog=$('chartDialog'),body=$('chartDialogBody');$('chartDialogTitle').textContent=panelTitle(card);body.replaceChildren(...[...card.children].filter(x=>x!==head).map(x=>x.cloneNode(true)));initChartInspectors(body);enhanceMetricHelp(body);dialog.showModal();};}}
 const sortPrefs=new Map(), collator=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 // Recognize explicit aggregate labels, not arbitrary metric names containing "total".
 function aggregateRowLabel(value){return /^(?:(?:Configured|Selected) chain sum|(?:Four|Five)[- ]chain sum|All chains|Known priced subtotal|Total|Aggregate|Subtotal|Total including operating wallet|Total identified GNS holdings)(?:$|\s*[·:(])/i.test(String(value??'').trim());}
