@@ -70,3 +70,6 @@ ctx.fixture.aggregates.trader_pnl_periods.calendar_periods['7d']={expected_vault
 assert.match(run('data=fixture;valuationPeriod="7d";settlementCalendarPanel()'),/Base \/ gUSDC/);assert.match(run('settlementCalendarPanel()'),/pnl-net-fill negative/);assert.match(run('settlementCalendarPanel()'),/Missing baselines remain unavailable/);
 ctx.fixture.aggregates.trader_pnl_periods.calendar_periods['7d'].target_to_timestamp-=86400;
 assert.doesNotMatch(run('settlementCalendarPanel()'),/pnl-net-fill negative/);
+
+ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows=[{day:'2026-12-07',expected_vaults:4,observed_vaults:2,priced_vaults:2,observed_counter_change_end_mark_usd:'-320',configured_scope_counter_change_end_mark_usd:null},{day:'2026-12-08',expected_vaults:4,observed_vaults:4,priced_vaults:4,observed_counter_change_end_mark_usd:'0',configured_scope_counter_change_end_mark_usd:'0'}];
+const partialChart=run('data=fixture;traderRealizedPnlHistoryPreviewPanel()');assert.match(partialChart,/pnl-partial negative/);assert.match(partialChart,/1 partial days/);assert.match(partialChart,/1 \/ 30/);assert.match(partialChart,/Partial subtotal/);assert.match(partialChart,/2\/4 vaults/);

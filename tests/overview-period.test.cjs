@@ -10,7 +10,7 @@ const riskHtml=run('overviewVaultRisk()');
 assert.match(riskHtml,/Vault risk watch/);
 assert.match(riskHtml,/Discovered LP withdrawals:[\s\S]*?Full queues unverified[\s\S]*?#vaults\/locks/);
 assert.match(riskHtml,/Current coverage · independent of reporting period/);
-assert.doesNotMatch(riskHtml,/&lt;span class=/);
+assert.doesNotMatch(riskHtml,/&lt;span class=/);assert.doesNotMatch(riskHtml,/\baccounting\b/i);
 const now=Date.parse(snapshot.observed_at);
 ctx.riskFixture=[{evolvingRatio:55.5,evolvingNet:-200,price:1,group:{utc:snapshot.observed_at}},{evolvingRatio:100,evolvingNet:0,price:1,group:{utc:snapshot.observed_at}},{evolvingRatio:104.999,evolvingNet:1,price:null,group:{utc:snapshot.observed_at}},{evolvingRatio:105,evolvingNet:5,price:1,group:{utc:snapshot.observed_at}},{evolvingRatio:null,evolvingNet:null,price:null},{evolvingRatio:0,evolvingNet:-10,price:1,group:{utc:new Date(now-10800000).toISOString()}}];
 const risk=get(`overviewVaultRiskRows(riskFixture,${now})`);
@@ -28,7 +28,7 @@ for(const [p,label] of [['1d','Day'],['7d','Week'],['30d','Month (30 days)'],['3
   assert.match(html,/Unchanged:<\/strong> current balances/);
   assert.match(html,/Current snapshot · independent of reporting period/);
   assert.ok(html.includes('Historical APY follows '+label));
-  assert.ok(html.includes(riskHtml));assert.ok(html.indexOf('Vault risk watch')<html.indexOf('Trader P&amp;L · vault settlement proxy'));
+  assert.ok(html.includes(riskHtml));assert.ok(html.indexOf('Protocol financials')<html.indexOf('Protocol balance sheet &amp; market'));assert.ok(html.indexOf('Protocol balance sheet &amp; market')<html.indexOf('Vault risk watch'));assert.ok(html.indexOf('Vault risk watch')<html.indexOf('Trader P&amp;L · vault settlement proxy'));
   assert.ok(html.includes('Trader P&amp;L · vault settlement proxy · '+label));
   assert.match(html,/Fixed 30 completed UTC days · independent of reporting period|Historical trader settlement data unavailable/);
   assert.equal((html.match(/overview-selected-period/g)||[]).length,1);

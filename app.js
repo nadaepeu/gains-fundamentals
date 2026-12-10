@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.35';
+const DASHBOARD_VERSION='4.36';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -213,16 +213,17 @@ function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDa
 }
 // Signed daily flows: retain the entire calendar, including leading and trailing gaps.
 function signedDailyFlowChart(title,rows){
-    const valid=rows.filter(r=>Number.isFinite(r.value)), max=Math.max(1,...valid.map(r=>Math.abs(r.value))), left=72,right=684,step=(right-left)/Math.max(1,rows.length),zero=104,scale=76/max;
+    const valid=rows.filter(r=>Number.isFinite(r.value)), partial=rows.filter(r=>r.value===null&&Number.isFinite(r.partialValue)), max=Math.max(1,...valid.map(r=>Math.abs(r.value)),...partial.map(r=>Math.abs(r.partialValue))), left=72,right=684,step=(right-left)/Math.max(1,rows.length),zero=104,scale=76/max;
     const x=i=>Math.round((left+step*(i+.5))*100)/100, signedUsd=v=>(v>0?'+':'')+compact(v);
-    const marks=rows.map((r,i)=>{const xx=x(i),w=Math.round(Math.min(24,step*.68)*100)/100,attrs=pointAttrs(Date.parse(r.day),r.value===null?'Unavailable':usd(r.value));
+    const marks=rows.map((r,i)=>{const xx=x(i),w=Math.round(Math.min(24,step*.68)*100)/100,isPartial=r.value===null&&Number.isFinite(r.partialValue),v=isPartial?r.partialValue:r.value,attrs=pointAttrs(Date.parse(r.day),isPartial?'Partial subtotal: '+usd(v)+' · '+r.priced+'/'+r.expected+' vaults':v===null?'Unavailable':usd(v));
+        if(isPartial)return v===0?`<circle class="pnl-partial-zero" cx="${xx}" cy="${zero}" r="3" ${attrs}/>`:`<rect class="pnl-partial ${v>0?'positive':'negative'}" x="${(xx-w/2).toFixed(2)}" y="${Math.min(zero,zero-v*scale).toFixed(2)}" width="${w}" height="${(Math.abs(v)*scale).toFixed(2)}" ${attrs}/>`;
         if(r.value===null)return `<path class="pnl-gap" d="M${xx-3} ${zero-3}l6 6m-6 0l6 -6" ${attrs}/>`;
         if(r.value===0)return `<circle class="pnl-zero" cx="${xx}" cy="${zero}" r="3" ${attrs}/>`;
         return `<rect class="pnl-flow ${r.value>0?'positive':'negative'}" x="${(xx-w/2).toFixed(2)}" y="${Math.min(zero,zero-r.value*scale).toFixed(2)}" width="${w}" height="${(Math.abs(r.value)*scale).toFixed(2)}" ${attrs}/>`;
     }).join('');
     const ticks=rows.map((r,i)=>i===0||i===rows.length-1||(i%7===0&&i<rows.length-3)?`<text x="${x(i)}" y="200" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}">${esc(r.day.slice(5))}</text>`:'').join('');
     return panel(title,'Signed vault counter movement in USD, not verified net trader profit. Missing dates are marked ×; zero observations are dots.',
-        `<div class="chart-summary"><b>${valid.length?esc(signedUsd(valid.at(-1).value)):'—'}</b><span>${valid.length} / ${rows.length} complete daily observations${valid.length?' · latest observed '+esc(valid.at(-1).day):' · no fully priced days'}</span></div><svg class="trend pnl-daily-trend" viewBox="0 0 700 212" role="img" aria-label="${esc(title+'; signed daily observations and missing days')}"><g class="chart-grid"><path d="M72 28H684M72 180H684"/></g><line class="pnl-zero-line" x1="72" x2="684" y1="104" y2="104"/><g class="chart-text"><text x="66" y="31" text-anchor="end">${valid.length?esc(signedUsd(max)):'—'}</text><text x="66" y="108" text-anchor="end">$0</text><text x="66" y="183" text-anchor="end">${valid.length?esc(signedUsd(-max)):'—'}</text>${ticks}</g>${marks}</svg><p class="sub">Positive / negative counter changes · dot = observed zero · × = unavailable. Dates in UTC.</p>`).replace('class="panel"','class="panel chart-card pnl-daily-card"');
+        `<div class="chart-summary"><b>${valid.length?esc(signedUsd(valid.at(-1).value)):'—'}</b><span>${valid.length} / ${rows.length} complete daily observations${partial.length?' · '+partial.length+' partial days':''}${valid.length?' · latest observed '+esc(valid.at(-1).day):' · no fully priced days'}</span></div><svg class="trend pnl-daily-trend" viewBox="0 0 700 212" role="img" aria-label="${esc(title+'; signed daily observations and missing days')}"><g class="chart-grid"><path d="M72 28H684M72 180H684"/></g><line class="pnl-zero-line" x1="72" x2="684" y1="104" y2="104"/><g class="chart-text"><text x="66" y="31" text-anchor="end">${valid.length||partial.length?esc(signedUsd(max)):'—'}</text><text x="66" y="108" text-anchor="end">$0</text><text x="66" y="183" text-anchor="end">${valid.length||partial.length?esc(signedUsd(-max)):'—'}</text>${ticks}</g>${marks}</svg><p class="sub">Positive / negative counter changes · solid = full scope · dashed outline = partial subtotal (not comparable to full totals) · dot = observed zero · × = unavailable. Dates in UTC.</p>`).replace('class="panel"','class="panel chart-card pnl-daily-card"');
 }
 const holdingsCompositionKeys=['staking','legacy_staking','vault','cex','dex'];
 function holdingsCompositionSeries(history,key){
@@ -1124,7 +1125,7 @@ function traderRealizedPnlHistorySeries(days=30){
         const date=boundary-i*86400000,r=dates.get(date),day=new Date(date).toISOString().slice(0,10);
         const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(r.priced_vaults)&&r.priced_vaults<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
         const full=valid&&r.priced_vaults===r.expected_vaults&&riskNumber(r.configured_scope_counter_change_end_mark_usd)!==null&&riskNumber(r.configured_scope_counter_change_end_mark_usd)===riskNumber(r.observed_counter_change_end_mark_usd);
-        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null, observed:valid?r.observed_vaults:null, priced:valid?r.priced_vaults:null, statusCounts:valid?r.status_counts:null});
+        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,partialValue:valid&&r.priced_vaults>0&&r.priced_vaults<r.expected_vaults&&r.configured_scope_counter_change_end_mark_usd===null?riskNumber(r.observed_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null, observed:valid?r.observed_vaults:null, priced:valid?r.priced_vaults:null, statusCounts:valid?r.status_counts:null});
     }
     return {rows,fullDays:rows.filter(r=>r.value!==null).length};
 }
@@ -1134,9 +1135,9 @@ function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     const latest=[...history.rows].reverse().find(r=>r.value!==null);
     const latestLabel=latest?latest.day+' UTC · '+(latest.value>0?'+':'')+compact(latest.value):'Awaiting complete daily pricing';
     return panel('Recent trader realized P&L history','Last 30 completed UTC days · signed vault-counter settlement proxy, not verified net trader profit.',
-        (context==='overview'?'<p class="overview-basis">Fixed 30 completed UTC days · independent of reporting period</p>':'')+kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest fully priced day',latestLabel,latest?'Configured vault scope · end-observation marks':'Missing or partial days remain gaps'))+
+        (context==='overview'?'<p class="overview-basis">Fixed 30 completed UTC days · independent of reporting period</p>':'')+kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest fully priced day',latestLabel,latest?'Configured vault scope · end-observation marks':'No complete days; partial subtotals shown separately'))+
         signedDailyFlowChart('Daily trader realized P&L proxy · configured vault scope',history.rows)+
-        '<p class="sub">This uses changes in the signed vault totalClosedPnl counter with end-of-day collateral marks. Missing or partial days remain gaps rather than zeros. <a href="#trading/history">Full history and coverage →</a></p>');
+        '<p class="sub">This uses changes in the signed vault totalClosedPnl counter with end-of-day collateral marks. Missing days remain gaps; outlined bars are partial vault subtotals, not protocol totals. <a href="#trading/history">Full history and coverage →</a></p>');
 }
 function traderDailyStatusLabel(r){
     if(r.expected===null)return 'No valid daily row';
@@ -1152,8 +1153,8 @@ function dailyTraderCounterPanel(){
     return panel('Daily vault PnL counter history','Last 30 completed UTC days · end-observation USD marks · not verified net trader profit.',
         kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30','Not an independent settlement census'))+
         signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
-        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',table(['UTC day','Vaults observed','Vaults priced','Full-scope counter change','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),esc(traderDailyStatusLabel(r))]))+
-        '<p class="sub">Target UTC boundaries use observations within 15 minutes. Missing or partial days are not plotted as full totals. Vault scope is the current configured set; counter changes are not fee-adjusted trader profit.</p>');
+        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',table(['UTC day','Vaults observed','Vaults priced','Full-scope counter change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
+        '<p class="sub">Target UTC boundaries use observations within 15 minutes. Outlined bars are partial vault subtotals, not full totals. Vault scope is the current configured set; counter changes are not fee-adjusted trader profit.</p>');
 }
 function dailyOpenPnlPanel(){
     const history=a().trader_pnl_periods?.open_history;
@@ -1186,21 +1187,52 @@ function tradingExposureSummary(showLink=false,d=pnlCoverageSummary()){
         (showLink?'<p><a href="#trading/open-pnl'+(selectedChain!=='all'?'?chain='+encodeURIComponent(selectedChain):'')+'">Open P&amp;L breakdown →</a></p>':''));
 }
 // Curated historical announcements; advertised prize pools are not verified spend.
+// Source-backed contest announcements and retrospective observations, not live API data.
+const contestListing='https://gains.trade/contests';
+const contestDecemberReport='https://gov.gains.trade/t/oc-investment-december-contest/207/2';
+const contestOctoberReport='https://gov.gains.trade/t/oc-investment-december-contest/207';
 const contestArchive=[
-    {name:'Naughty or Nice',network:'Arbitrum',prize:'300K+ USDC',type:'Hybrid',source:'https://gov.gains.trade/t/oc-investment-december-contest/207'},
-    {name:'Trick or Trade',network:'Arbitrum',prize:'400K+ USDC',type:'Hybrid'},
-    {name:'BtcUSD',network:'Base',prize:'10K BtcUSD',type:'DEGEN ROYALE'},
-    {name:'GNS',network:'Arbitrum',prize:'10K GNS',type:'Classic',source:'https://medium.com/gains-network/the-first-gns-trading-contest-is-here-10-000-gns-in-prizes-055cd1944957'},
-    {name:'SPX',network:'Base',prize:'16K SPX',type:'Classic'},
-    {name:'ALPH',network:'Arbitrum',prize:'$10K in ALPH',type:'Classic'},
-    {name:'HIPPO',network:'Arbitrum',prize:'2.75M HIPPO',type:'Classic'},
-    {name:'APU',network:'Base',prize:'11.5M APU',type:'Classic'}
+    {name:'BuerTrades',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-11-10',end:'2026-12-10',source:'https://gains.trade/contests/view?id=buertrades',rules:'Members only; PnL $1,200 / time-weighted volume $1,800'},
+    {name:'Cryptomist',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-30',end:'2026-11-30'},
+    {name:'Cajetan Academy',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-29',end:'2026-11-30'},
+    {name:'Atlas Capital',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-15',end:'2026-11-30'},
+    {name:'Naughty or Nice',network:'Arbitrum',prize:'300K+ USDC',reportedPool:'$320,000',type:'Hybrid',start:'2025-12-03',end:'2025-12-24',ended:true,source:contestDecemberReport,rules:'USDC; $130K PnL (50 ranks), $190K time-weighted volume (300 ranks)'},
+    {name:'Trick or Trade',network:'Arbitrum',prize:'400K+ USDC',type:'Hybrid',start:'2025-10-22',end:'2025-11-19',ended:true,source:'https://chainwire.org/2025/10/17/gtrade-launches-trick-or-trade-halloween-trading-contest-on-arbitrum-with-400000-in-rewards/',rules:'$200K PnL / $200K volume announced'},
+    {name:'500x Tradeathon',network:'—',prize:'$20,000',type:'Two rounds',source:'https://medium.com/gains-network/the-500x-tradeathon-20-000-in-prizes-two-rounds-7a30e88f1d0a',rules:'Announced September 2025; separate round leaderboards'},
+    {name:'GNS',network:'Arbitrum',prize:'10K GNS',type:'Classic',start:'2025-04-08',end:'2025-04-18',ended:true,source:'https://medium.com/gains-network/the-first-gns-trading-contest-is-here-10-000-gns-in-prizes-055cd1944957',rules:'GNS collateral via gGNS'},
+    {name:'BtcUSD',network:'Base',prize:'10K BtcUSD',type:'DEGEN ROYALE',ended:true},
+    {name:'SPX',network:'Base',prize:'16K SPX',type:'Classic',ended:true},
+    {name:'ALPH',network:'Arbitrum',prize:'$10K in ALPH',type:'Classic',ended:true},
+    {name:'HIPPO',network:'Arbitrum',prize:'2.75M HIPPO',type:'Classic',ended:true},
+    {name:'APU',network:'Base',prize:'11.5M APU',type:'Classic',ended:true}
 ];
+function contestScheduleStatus(r,day){
+    if(r.ended)return 'Ended (reported)';
+    if(!r.start||!r.end)return 'Dates unverified';
+    if(day<r.start)return 'Scheduled (listed dates)';
+    if(day>r.end)return 'Past end date';
+    if(day===r.end)return 'Scheduled end day';
+    return 'Within listed dates';
+}
 function contestPanel(){
-    const official='https://gains.trade/contests';
-    return panel('Trading contests','Official contest listings and historical announced incentives. Not verified payouts or protocol expenses.',
-        '<p>'+link(official,'Official contests & leaderboards ↗')+' · '+link('https://gains.trade/contests/view?id=buertrades','BuerTrades contest details ↗')+'</p>'+callout('Live contest status, dates, participants, actual prize payouts and attributable trading volume are not yet indexed. The official page is the source for current status.')+
-        '<h3>Historical contest archive</h3><p class="sub">Source: official contest listing, reviewed December 2026. Network labels follow the listing and may not describe every eligible deployment.</p>'+table(['Contest','Network','Type','Advertised prize pool','Status','Source'],contestArchive,r=>[esc(r.name),esc(r.network),esc(r.type),esc(r.prize),'Ended (listed)',link(r.source||official,'Source')])+ '<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
+    const day=new Date().toISOString().slice(0,10),current=contestArchive.filter(r=>!r.ended&&r.end&&r.end>=day),past=contestArchive.filter(r=>!current.includes(r));
+    const contestTable=rows=>table(['Contest','Network (listed)','Type','Start date','End date','Advertised prize pool','Reported final pool','Schedule status','Rules / eligibility','Source'],rows,r=>[esc(r.name),esc(r.network),esc(r.type),esc(r.start||'—'),esc(r.end||'—'),esc(r.prize),esc(r.reportedPool||'—'),esc(contestScheduleStatus(r,day)),esc(r.rules||'—'),link(r.source||contestListing,'Source')]);
+    const outcomes=[
+        ['Funding / pool','$400K announced; protocol funds','$320K reported; $300K OC + $20K governance fund'],
+        ['Volume comparison','2.2× total; 2.75× core vs preceding 30 days','~1.5× average daily total vs October contest; core declined'],
+        ['Fee comparison','2× vs preceding period','Average daily fees broadly unchanged vs October contest'],
+        ['Reported fee ROI','~1:1; ~1.2× excluding excess marketing','—'],
+        ['Vault P&L','+$130K total; +$260K core','−$23K total; +$250K core'],
+        ['GNS burned','750K+','251,201'],
+        ['Returning traders','—','~50% of prior participants; 22/30 top traders returned'],
+        ['Returning trader volume share','—','~60%'],
+        ['Independently verified payouts','—','—']
+    ];
+    return panel('Trading contests','Source-backed contest schedule and historical results. Advertised rewards are not actual protocol expenses.',
+        '<p>'+link(contestListing,'Official contests & leaderboards ↗')+' · '+link('https://gains.trade/contests/view?id=buertrades','BuerTrades contest details ↗')+'</p>'+callout('Live contest status, new competitions, participants, payouts and attributable trading volume are not yet indexed. The schedule uses published dates, not a live feed. Source review: 2026-12-10.')+
+        '<h3>Current and upcoming · listed dates</h3>'+(current.length?contestTable(current):'<p class="sub">No known contest within its listed dates. Check the official page for new contests.</p>')+
+        '<h3>Historical contest performance</h3><p class="sub">Team-reported results, not independently reconciled. The two volume and fee comparisons have different baselines; vault P&L uses the vault perspective.</p>'+table(['Metric','Trick or Trade · Oct–Nov 2025','Naughty or Nice · Dec 2025'],outcomes,r=>r.map(esc))+'<p>'+link(contestOctoberReport,'October retrospective summary')+' · '+link(contestDecemberReport,'December retrospective')+'</p>'+
+        '<h3>Historical contest archive</h3><p class="sub">Known competitions and announcements, not a complete historical index. Missing dates and results remain unavailable.</p>'+contestTable(past)+'<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
 }
 function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
@@ -1403,7 +1435,7 @@ function overview(){
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`);
     const financialEvidence=protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Ownership and restrictions not established.'))+overviewChainFees(vp);
     return head('Protocol overview','Financial snapshot')+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
-        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${summary}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
+        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.
@@ -2940,11 +2972,11 @@ function overviewVaultRisk(){
     const counts=`${rows.length-missing.length}/${rows.length} observed · ${rows.filter(r=>r.risk==='shortfall').length} below 100% · ${rows.filter(r=>r.risk==='watch').length} within watch band${stale.length?' · '+stale.length+' stale':''}`;
     const cards=flagged.map(r=>{
         const ratio=r.collateralization_pct, short=r.risk==='shortfall',label=short?'Below 100%':'Thin buffer',net=vaultNetFor(r,'evolving'),amount=r.coverageNet===null?'USD unavailable':usd(Math.abs(r.coverageNet));
-        return `<div class="vault-risk-item ${short?'vault-risk-shortfall':'vault-risk-watch'}"><div class="vault-risk-heading"><strong>${link(r.contract,chain(r.chain)+' / '+r.vault)}</strong><span>${label}</span></div><div class="vault-risk-value">${fmt(ratio,3)}%</div><div class="vault-risk-track" role="img" aria-label="${esc(fmt(ratio,3)+'% evolving coverage; 100% reference line; scale 0 to 120%')}"><span class="vault-risk-fill" style="width:${Math.min(100,ratio/120*100)}%"></span><span class="vault-risk-threshold"></span></div><div class="vault-risk-detail">${net===null?'Accounting amount unavailable':esc(amount+' accounting '+(short?'shortfall':'surplus')+' · ')+vaultAmount(rawVaultNet(r,'evolving'),r.asset_symbol,true)}</div><small>${esc(r.group?.source||'Observation unavailable')} · ${esc(dt(r.group?.utc))}${r.stale?' · Stale or unverified time':''}</small></div>`;
+        return `<div class="vault-risk-item ${short?'vault-risk-shortfall':'vault-risk-watch'}"><div class="vault-risk-heading"><strong>${link(r.contract,chain(r.chain)+' / '+r.vault)}</strong><span>${label}</span></div><div class="vault-risk-value">${fmt(ratio,3)}%</div><div class="vault-risk-track" role="img" aria-label="${esc(fmt(ratio,3)+'% evolving coverage; 100% reference line; scale 0 to 120%')}"><span class="vault-risk-fill" style="width:${Math.min(100,ratio/120*100)}%"></span><span class="vault-risk-threshold"></span></div><div class="vault-risk-detail">${net===null?'Collateral amount unavailable':esc(amount+' collateral '+(short?'shortfall':'surplus')+' · ')+vaultAmount(rawVaultNet(r,'evolving'),r.asset_symbol,true)}</div><small>${esc(r.group?.source||'Observation unavailable')} · ${esc(dt(r.group?.utc))}${r.stale?' · Stale or unverified time':''}</small></div>`;
     }).join('');
     const empty=flagged.length?'':`<p class="sub">${rows.length&&!missing.length&&!stale.length?'No observed vaults below 105%.':'No flagged readings available; coverage or freshness is incomplete.'}</p>`;
     const gaps=missing.length?`<p class="sub">Unavailable: ${esc(missing.map(r=>chain(r.chain)+' / '+r.vault).join(', '))}</p>`:'';
-    return panel('Vault risk watch','Current evolving accounting coverage, not cash solvency or proof of ownership. Below 100% is an accounting shortfall; 100–<105% is a dashboard watch band. Dashed line = 100%.',`<p class="overview-basis">Current coverage · independent of reporting period · ${esc(counts)}</p><div class="vault-risk-grid">${cards}</div>${empty}${gaps}${withdrawalOverviewIndicator(liveVaultRows(arr(data.vaults),'withdrawals'))}<div class="sub vault-risk-footer">Watch band: 100%–under 105% · Dashed line: 100% · USD marks from snapshot. <a href="#vaults">View vault health →</a></div>`);
+    return panel('Vault risk watch','Current evolving coverage, not cash solvency or proof of ownership. Below 100% indicates a coverage shortfall; 100–<105% is a dashboard watch band. Dashed line = 100%.',`<p class="overview-basis">Current coverage · independent of reporting period · ${esc(counts)}</p><div class="vault-risk-grid">${cards}</div>${empty}${gaps}${withdrawalOverviewIndicator(liveVaultRows(arr(data.vaults),'withdrawals'))}<div class="sub vault-risk-footer">Watch band: 100%–under 105% · Dashed line: 100% · USD marks from snapshot. <a href="#vaults">View vault health →</a></div>`);
 }
 function overviewVaultCoverage(p=valuationPeriod){
     const mode='evolving';
