@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.85';
+const DASHBOARD_VERSION='4.86';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -561,6 +561,12 @@ function apeMappingDetails(b){
     return '<details class="holdings-detail"><summary>Canonical mapping evidence</summary>'+table(['Check','Configured','Observed','Status'],rows,r=>[esc(r[0]),addressKey(r[2])?assetContractCell(r[1],r[2],r[2].slice(0,8)+'…'+r[2].slice(-4)):'—',addressKey(r[3])?assetContractCell(r[1],r[3],r[3].slice(0,8)+'…'+r[3].slice(-4)):'—',esc(status(r))])+
         kpis(kpi('Observed gateway balance',vaultAmount(b.observed_gateway_balance_gns),'GNS · diagnostic only'))+'<p class="sub">A gateway balance is not attributed to the configured child until all mappings match. An alternate address is not automatically adopted.</p></details>';
 }
+// A pinned contract balance is custody evidence, not beneficial ownership.
+function apeCustodyDetails(au){
+    const pin=au.apechain||{}, rows=arr(a().gns_distribution?.rows).filter(r=>r.chain==='apechain');
+    const eligible=r=>pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&r.block===pin.block&&typeof r.block_hash==='string'&&r.block_hash.toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(r.token)===addressKey(pin.token)&&r.status==='balance_read'&&addressKey(r.address)&&num(r.balance_gns)!==null&&num(r.balance_gns)>=0;
+    return '<details class="holdings-detail" data-pref="supply/ape-custody"><summary>ApeChain custody &amp; ownership evidence</summary>'+ (rows.length?table(['Contract','Category','Pinned GNS','Ownership'],rows,r=>[addressKey(r.address)?assetContractCell('apechain',r.address,r.name||r.address):'—',esc(r.category||'Unknown'),eligible(r)?vaultAmount(r.balance_gns):'—','Unverified']):'<p class="sub">No eligible ApeChain holder observations in this snapshot.</p>')+'<p class="sub">Pool balances are not protocol-owned liquidity. Beneficial ownership and holder census remain unverified; no amount is added to treasury assets. <a href="#distribution">Distribution evidence</a></p></details>';
+}
 function apePanel(){
     const au=audit(),m=au.valuation||{},b=au.apechain_bridge||{};
     const mismatch=[[b.gateway,b.active_gateway],[b.child_token,b.mapped_child],[b.root_token,b.mapped_root]].some(([x,y])=>addressKey(x)&&addressKey(y)&&addressKey(x)!==addressKey(y));
@@ -569,7 +575,7 @@ function apePanel(){
     return panel('ApeChain GNS reconciliation','Canonical route only. Unmatched inventory is excluded from primary valuation; global circulation remains unverified.',
         kpis(kpi('ApeChain observed GNS',fmt(au.apechain?.effective_supply,6),({fresh_complete:'Fresh complete inventory',fresh_incomplete:'Fresh incomplete inventory',stale_observation:'Stale observation · excluded',pin_unverified:'Pin unverified',unavailable:'Unavailable'})[au.apechain?.inventory_status]||'Inventory status not collected'),kpi('Attributed gateway escrow',fmt(b.escrow_gns,6),'GNS'),kpi('Backing residual',residual,'GNS · exact'),kpi('Canonical mapping',mapping,b.state||'Not collected'))+
         (mismatch?callout('The observed gateway mapping differs from the configured route. The alternate child token and its backing require independent verification.'):'')+
-        table(['Valuation basis','Effective GNS','Market cap'],[['Four-chain estimate',au.four_chain_effective_supply,m.four_chain_market_cap_usd],['Five-chain sum (possible double count)',m.apechain_inclusive_supply_gns,m.apechain_inclusive_market_cap_usd],['Five-chain net of identified escrow',m.apechain_escrow_adjusted_supply_gns,m.apechain_escrow_adjusted_market_cap_usd],['Primary valuation basis',m.effective_supply_gns,m.market_cap_usd]],r=>[esc(r[0]),fmt(r[1],6),usd(r[2])])+apeMappingDetails(b)+
+        table(['Valuation basis','Effective GNS','Market cap'],[['Four-chain estimate',au.four_chain_effective_supply,m.four_chain_market_cap_usd],['Five-chain sum (possible double count)',m.apechain_inclusive_supply_gns,m.apechain_inclusive_market_cap_usd],['Five-chain net of identified escrow',m.apechain_escrow_adjusted_supply_gns,m.apechain_escrow_adjusted_market_cap_usd],['Primary valuation basis',m.effective_supply_gns,m.market_cap_usd]],r=>[esc(r[0]),fmt(r[1],6),usd(r[2])])+apeMappingDetails(b)+apeCustodyDetails(au)+
         `<p class="sub">${esc(m.apechain_status||'Awaiting new collector evidence')} · ${link(b.source||'https://arbiscan.io/tx/0x8292274a1b4c433a27736c05e3f541cfa5d804eebdb401211d5dfe9ba38bd8c7','Historical GNS deposit')} · ApeChain pin: ${num(au.apechain?.timestamp)===null?'—':dt(new Date(Number(au.apechain.timestamp)*1000).toISOString())}</p>`);
 }
 function bridgeDeliveryPanel(){const q=audit().delivery_summary;if(!q)return '';return panel('Verified bridge deliveries','Bounded recent matched receipts only, not a daily or lifetime bridge total. No global issuance adjustment is made.',kpis(kpi('Matched deliveries',fmt(q.matched_deliveries,0)),kpi('Observed bridged GNS',fmt(q.observed_matched_gns,6)),kpi('Conflicting candidates excluded',fmt(q.conflicting_candidates,0)),kpi('Rejected evidence rows',fmt(q.rejected_rows,0)))+table(['Source','Destination','Deliveries','Matched GNS'],arr(q.routes),r=>[esc(chain(r.source_chain)),esc(chain(r.destination_chain)),fmt(r.deliveries,0),fmt(r.matched_gns,6)]));}
@@ -1230,6 +1236,17 @@ function revenueReconciliationPanel(stats){
         table(['Network','Vault','From','To','Implied governance accrual','Vault rewards'],r.evidence,x=>[esc(chain(x.chain)),esc(x.vault),esc(dt(x.from_utc)),esc(dt(x.to_utc)),usd(x.implied_gov_accrual_current_mark_usd),usd(x.reward_delta_current_mark_usd)])+
         '<p class="sub">Implied accrual = pending balance change + indexed claims, at current collateral marks; other adjustments not ruled out. Snapshot intervals and provider calendar windows are different. Do not add these amounts or treat them as independently verified protocol revenue.</p>');
 }
+// Same-record input coverage does not establish a net P&L amount.
+function traderRealizationEvidence(){
+    const source=arr(a().granular_volume?.chains), networks=['arbitrum','base','polygon','megaeth','apechain'];
+    const fields=['records','numeric_pnl','positive_price','valid_collateral_index','joint_inputs'];
+    const count=x=>Number.isSafeInteger(x)&&x>=0;
+    const valid=x=>x&&fields.every(k=>count(x[k]))&&fields.slice(1).every(k=>x[k]<=x.records)&&x.joint_inputs<=Math.min(x.numeric_pnl,x.positive_price,x.valid_collateral_index)&&x.joint_inputs>=Math.max(0,x.numeric_pnl+x.positive_price+x.valid_collateral_index-2*x.records);
+    const rows=networks.map(network=>{const found=source.filter(r=>r.chain===network),e=found.length===1?found[0].trader_pnl_evidence:null,c=e?.realization_input_coverage;return {network,c: ['schema_observed','empty_reconciled'].includes(e?.status)&&e.source_window==='72h'&&valid(c)&&count(e.records)&&count(c.unknown_action_records)&&c.records+c.unknown_action_records<=e.records?c:null};});
+    const cell=(r,k)=>r.c?fmt(r.c[k],0):'—';
+    const details=rows.flatMap(r=>arr(r.c?.by_collateral).filter(x=>valid(x)&&(x.collateral_index===null||Number.isInteger(x.collateral_index)&&x.collateral_index>=0&&x.collateral_index<256)).map(x=>({...x,network:r.network})));
+    return panel('Trader realization evidence · 72h','Backend action records; units, fee treatment and settlement semantics unverified.',table(['Network','Candidate records','Numeric PnL','Positive price','Collateral index','All inputs on same record','Unknown actions'],rows,r=>[esc(chain(r.network)),...fields.map(k=>cell(r,k)),cell(r,'unknown_action_records')])+researchDetails('trading/realization-inputs','Collateral-index input coverage',()=>table(['Network','Backend collateral index','Records','Numeric PnL','Positive price','All inputs'],details,r=>[esc(chain(r.network)),r.collateral_index===null?'Unknown':fmt(r.collateral_index,0),fmt(r.records,0),fmt(r.numeric_pnl,0),fmt(r.positive_price,0),fmt(r.joint_inputs,0)]))+'<p class="sub">Includes full closes, liquidations, resizes, leverage updates and explicit realization candidates. Historical token identity and event semantics are not verified. Net trader P&amp;L remains unavailable; no amounts or wallet identities published.</p>');
+}
 function traderPnlPanel(overviewMode=false, selected=valuationPeriod, showLink=overviewMode){
     const d=a().trader_pnl_periods||{}, periods=d.schema===1?(overviewMode?d.calendar_periods:d.periods)||{}:{};
     const boundary=Math.floor(Date.parse(data.observed_at)/86400000)*86400;
@@ -1406,7 +1423,7 @@ function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
     const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,tradingViews);
     const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions and network activity. Global financial totals and historical activity remain global.</p></div>';
-    if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
+    if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
     if(view==='positions')return heading+scoped()+positionRiskPanel();
     if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)));}
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+dailyOpenPnlPanel();

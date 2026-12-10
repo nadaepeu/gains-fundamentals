@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#supply'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={aggregates:{}};
+assert.match(run('data=fixture;apeCustodyDetails({})'),/No eligible ApeChain holder/);
+const pin={inventory_status:'fresh_complete',block:123,block_hash:'0x'+'1'.repeat(64),token:'0x'+'2'.repeat(40)};
+ctx.pin=pin;const r={chain:'apechain',block:123,block_hash:pin.block_hash,token:pin.token,address:'0x'+'3'.repeat(40),name:'Camelot',category:'dex',status:'balance_read',balance_gns:'123.456'};
+ctx.fixture.aggregates.gns_distribution={rows:[r]};
+let html=run('apeCustodyDetails({apechain:pin})');assert.match(html,/123\.45/);assert.match(html,/Unverified/);assert.match(html,/not protocol-owned liquidity/);
+r.block=122;assert.doesNotMatch(run('apeCustodyDetails({apechain:pin})'),/123\.45/);
+const c={records:9,numeric_pnl:8,positive_price:7,valid_collateral_index:8,joint_inputs:6,unknown_action_records:0,by_collateral:[]};
+ctx.fixture.aggregates.granular_volume={chains:[{chain:'arbitrum',trader_pnl_evidence:{status:'schema_observed',source_window:'72h',records:10,realization_input_coverage:c}}]};
+html=run('traderRealizationEvidence()');assert.match(html,/All inputs on same record/);assert.match(html,/>6</);assert.match(html,/Net trader P&amp;L remains unavailable/);
+c.joint_inputs=99;assert.doesNotMatch(run('traderRealizationEvidence()'),/>99<|>9</);
+console.log('ApeChain custody pin and joint trader realization evidence passed.');
