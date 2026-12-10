@@ -73,3 +73,11 @@ assert.doesNotMatch(compactInventory,/class="barrow"|class="lp-inventory-asset"|
 assert.equal((compactInventory.match(/<table>/g)||[]).length,1);
 assert.match(run('data=pricedFixture;treasuryLpInventoryPanel("polygon")'),/No verified GNS LP positions/);
 console.log('Compact LP inventory: separate native and USD values, zero versus missing marks, one table, asset links and subset coverage passed.');
+
+// GNS ownership share uses native quantities, not USD composition or legacy supply.
+assert.equal(run('protocolGnsSupplyShare(800000,20000000)'),4);
+assert.equal(run('protocolGnsSupplyShare(0,20000000)'),0);
+for(const pair of [[null,20000000],[100,null],[100,0],[-1,100],[101,100]]){ctx.shareInputs=pair;assert.equal(run('protocolGnsSupplyShare(shareInputs[0],shareInputs[1])'),null);}
+assert.match(run('data=operatingFixture;protocolAssetsPanel()'),/Own GNS \/ effective supply/);
+assert.match(run('protocolAssetsPanel()'),/GNS share of assets/);
+console.log('Protocol GNS supply share: native basis, zero, missing and inconsistent denominators passed.');

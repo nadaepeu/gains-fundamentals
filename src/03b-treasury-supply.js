@@ -715,6 +715,42 @@ function dexHistoricalLiquidityPanel(){
     return panel('Historical liquidity','30-day retained daily snapshots · full tick/bin profiles only for near-spot inventory. Constant-product reserves have no finite price band.',controls+`<h3>Liquidity concentration · ${esc(to.day)}</h3>${conc}<h3>Comparable historical inventory</h3>${comparison}<p class="sub">Inventory is not executable depth. Changes in USD quote inventory include price effects. Missing pools and days are excluded, never zero-filled; this does not establish liquidity additions or removals.</p>`);
 }
 
+// The event series is independent of snapshot valuation and contains only scanned windows.
+function dexEventPools(){
+    const h=a().dex_event_history;if(h?.schema!==1)return [];
+    const end=Date.parse(data.observed_at)/1000,seen=new Set(),dupes=new Set(),out=[];
+    for(const p of filtered(arr(h.pools))){
+        const address=addressKey(p.address),g=addressKey(p.gns_token),q=addressKey(p.quote_token),key=p.chain+'/'+address;
+        if(!address||!g||!q||g===q||!['v3','joe_v1'].includes(p.kind)||!Number.isSafeInteger(p.snapshot_block))continue;
+        if(seen.has(key)){dupes.add(key);continue;}seen.add(key);
+        let last=-1,invalid=false;const windows=[];
+        for(const w of arr(p.windows)){
+            if(!Number.isSafeInteger(w.from_block)||!Number.isSafeInteger(w.to_block)||w.from_block<0||w.from_block<=last||w.to_block<w.from_block||w.to_block>p.snapshot_block||!Number.isSafeInteger(w.from_timestamp)||!Number.isSafeInteger(w.to_timestamp)||w.from_timestamp<0||w.to_timestamp<w.from_timestamp||w.to_timestamp>end||!Array.isArray(w.days)){invalid=true;break;}
+            last=w.to_block;windows.push(w);
+        }
+        if(!invalid)out.push({...p,windows});
+    }
+    return out.filter(p=>!dupes.has(p.chain+'/'+addressKey(p.address)));
+}
+function dexEventAmount(items,field){
+    // Sum retained decimal strings exactly; never coerce a missing observation to zero.
+    let total=0n,scale=0;
+    for(const v of items){const s=String(v?.[field]??'');if(!/^\d+(?:\.\d+)?$/.test(s)||s.length>120)return null;const [a,b='']=s.split('.');if(b.length>scale){total*=10n**BigInt(b.length-scale);scale=b.length;}total+=BigInt(a+b)*10n**BigInt(scale-b.length);}
+    const digits=String(total).padStart(scale+1,'0');return scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits;
+}
+function dexLiquidityEventsPanel(){
+    const pools=dexEventPools(),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
+    if(!n)return panel('Liquidity additions & removals','Actual pool events, not changes in marked inventory.',`<p class="empty">No verified event scan windows published yet.</p><p class="sub">Run the independent DEX event backfill. Missing scans are not zero activity.</p>`);
+    const actions=['add','remove','collect'],labels={add:'Added principal',remove:'Removed principal',collect:'Collected tokens'},summary=[];
+    for(const p of scanned){for(const k of actions){if(k==='collect'&&p.kind!=='v3')continue;const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));summary.push({p,k,values});}}
+    const row=(p)=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
+    const date=t=>dt(new Date(t*1000).toISOString());
+    return panel('Liquidity additions & removals','Observed pool-wide Mint and Burn events. V3 removed principal is credited before collection; collections can include withdrawn principal and fees.',`<p class="sub">${scanned.length}/${pools.length} supported pools have retained scans · ${n} block windows. These are scanned-window subtotals, not complete daily or lifetime totals. No ownership attribution. Unsupported architectures are excluded.</p>`+
+        table(['Pool','Event','GNS units','Quote units','Quote token','Events'],summary,r=>[row(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
+        researchDetails('dex/event-days','Daily observations by scan window',()=>table(['Date','Pool','Event','GNS units','Quote units','Events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>actions.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),row(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
+        researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[row(p),p.windows.length?esc(date(p.windows[0].from_timestamp)):'—',p.windows.length?esc(date(p.windows.at(-1).to_timestamp)):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])+table(['Network','Excluded pool','Reason'],filtered(arr(a().dex_event_history?.excluded)),p=>[esc(chain(p.chain)),addressLink(p.chain,p.address),esc(p.reason)])));
+}
+
 function dexTargetDepthPanel(){
     const profiles=dexPoolProfiles(),r=dexInventoryAggregate(profiles,'25'),ref=r.reference;
     if(!(ref>0))return '';

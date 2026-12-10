@@ -436,9 +436,17 @@ function protocolAssetBars(rows,format){
     const ordered=rows.slice().sort((a,b)=>(num(b[1])??-Infinity)-(num(a[1])??-Infinity));
     return bars(ordered,format);
 }
+// Use the same effective-supply denominator as Token supply / market capitalization.
+// This is an on-chain inventory proxy, not independently verified circulating supply.
+function protocolGnsSupplyShare(units, denominator){
+    const n=num(units), q=num(denominator);
+    return n!==null&&n>=0&&q!==null&&q>0&&n<=q?safeRatio(n,q,100):null;
+}
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},op=operatingSubtotal(),combined=sum(oc.total,op);
     const g=ownGnsComposition(),lp=treasuryGnsLiquidity(),operating=operatingGnsEvidence(),walletLp=walletLpGnsTotal(lp,operating),lpShare=safeRatio(lp.lpComplete?lp.principal:null,walletLp,100);
+    const valuation=audit().valuation||{}, effectiveSupply=valuation.effective_supply_gns??audit().four_chain_effective_supply??supply().sum_effective_chain_supply;
+    const supplyShare=protocolGnsSupplyShare(g.combined.units,effectiveSupply), supplyBasis=valuation.apechain_included?'Escrow-adjusted 5-chain supply':'4-chain effective supply';
     const other=num(combined)!==null&&num(g.combined.usd)!==null&&combined>=g.combined.usd?combined-g.combined.usd:null;
     const dollars=[['Treasury token balances',z.wallet_erc20_usd],['DEX principal',z.dex_principal_usd],['DEX collectibles',z.dex_collectible_usd],['Pending governance fees',z.pending_gov_usd],['Estimated protocol-owned OC',oc.oc],['Operating wallet',op]];
     const gns=[...g.rows,g.op],gnsLabel=v=>num(v)===null?'—':compactAmountLabel(Number(v))+' GNS',coverage=(n,t)=>n+' / '+(t??'unknown');
@@ -452,7 +460,7 @@ function protocolAssetsPanel(){
         `<p class="sub"><a href="#treasury">Treasury balances &amp; asset history</a> · <a href="#vaults">Vault collateralization</a> · <a href="#sources">Pinned block &amp; pricing evidence</a> · ${link('https://gains.trade/vaults','Official vaults')}</p>`;
     return panel('Protocol assets & GNS exposure',description,
         `<div class="protocol-assets-unified"><div class="protocol-assets-hero"><span class="sub">Estimated total protocol assets</span><div class="valuehero">${vaultDollar(combined)}</div><p class="sub">Total including operating wallet · ${esc(dt(data.observed_at))}</p></div>`+
-        kpis(tokenKpi('Own GNS units',g.combined.units,'Gross asset scope'),kpi('Own GNS USD',usd(g.combined.usd)),kpi('Own GNS share',pct(safeRatio(g.combined.usd,combined,100))),kpi('GNS deployed in LPs · share',pct(lpShare),'Of verified wallet & LP GNS'))+
+        kpis(tokenKpi('Own GNS units',g.combined.units,'Gross asset scope'),kpi('Own GNS USD',usd(g.combined.usd)),kpi('GNS share of assets',pct(safeRatio(g.combined.usd,combined,100)),'USD composition'),kpi('Own GNS / effective supply',pct(supplyShare),`${supplyBasis} · ${gnsLabel(effectiveSupply)}`,'Estimated own GNS units divided by effective GNS supply, excluding identified burn sinks. Effective supply is a proxy for circulation, not verified circulating supply. Includes assumed standard-vault OC; missing or inconsistent inputs are not treated as zero.'),kpi('GNS deployed in LPs · share',pct(lpShare),'Of verified wallet & LP GNS'))+
         '<div class="protocol-assets-composition"><div><h3>Asset composition · USD</h3>'+protocolAssetBars(dollars,usd)+'</div><div><h3>GNS component breakdown</h3>'+protocolAssetBars(gns.map(r=>[r.label,r.units]),gnsLabel)+'</div></div>'+
         `<div class="protocol-assets-liquidity"><span>Wallet &amp; LP GNS <strong>${esc(gnsLabel(walletLp))}</strong></span><span>In-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.inRange:null))}</strong></span><span>Out-of-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.outRange:null))}</strong></span><span>Range unknown <strong>${esc(gnsLabel(lp.positionReads?lp.unknownRange:null))}</strong></span><span>Other assets <strong>${esc(usd(other))}</strong></span></div>`+
         '<p class="sub">Gross estimate includes assumed standard-vault OC; GNS composition is already included, not added again. LP share uses the narrower verified wallet and LP GNS scope.</p>'+

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.53';
+const DASHBOARD_VERSION='4.55';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -776,9 +776,17 @@ function protocolAssetBars(rows,format){
     const ordered=rows.slice().sort((a,b)=>(num(b[1])??-Infinity)-(num(a[1])??-Infinity));
     return bars(ordered,format);
 }
+// Use the same effective-supply denominator as Token supply / market capitalization.
+// This is an on-chain inventory proxy, not independently verified circulating supply.
+function protocolGnsSupplyShare(units, denominator){
+    const n=num(units), q=num(denominator);
+    return n!==null&&n>=0&&q!==null&&q>0&&n<=q?safeRatio(n,q,100):null;
+}
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},op=operatingSubtotal(),combined=sum(oc.total,op);
     const g=ownGnsComposition(),lp=treasuryGnsLiquidity(),operating=operatingGnsEvidence(),walletLp=walletLpGnsTotal(lp,operating),lpShare=safeRatio(lp.lpComplete?lp.principal:null,walletLp,100);
+    const valuation=audit().valuation||{}, effectiveSupply=valuation.effective_supply_gns??audit().four_chain_effective_supply??supply().sum_effective_chain_supply;
+    const supplyShare=protocolGnsSupplyShare(g.combined.units,effectiveSupply), supplyBasis=valuation.apechain_included?'Escrow-adjusted 5-chain supply':'4-chain effective supply';
     const other=num(combined)!==null&&num(g.combined.usd)!==null&&combined>=g.combined.usd?combined-g.combined.usd:null;
     const dollars=[['Treasury token balances',z.wallet_erc20_usd],['DEX principal',z.dex_principal_usd],['DEX collectibles',z.dex_collectible_usd],['Pending governance fees',z.pending_gov_usd],['Estimated protocol-owned OC',oc.oc],['Operating wallet',op]];
     const gns=[...g.rows,g.op],gnsLabel=v=>num(v)===null?'—':compactAmountLabel(Number(v))+' GNS',coverage=(n,t)=>n+' / '+(t??'unknown');
@@ -792,7 +800,7 @@ function protocolAssetsPanel(){
         `<p class="sub"><a href="#treasury">Treasury balances &amp; asset history</a> · <a href="#vaults">Vault collateralization</a> · <a href="#sources">Pinned block &amp; pricing evidence</a> · ${link('https://gains.trade/vaults','Official vaults')}</p>`;
     return panel('Protocol assets & GNS exposure',description,
         `<div class="protocol-assets-unified"><div class="protocol-assets-hero"><span class="sub">Estimated total protocol assets</span><div class="valuehero">${vaultDollar(combined)}</div><p class="sub">Total including operating wallet · ${esc(dt(data.observed_at))}</p></div>`+
-        kpis(tokenKpi('Own GNS units',g.combined.units,'Gross asset scope'),kpi('Own GNS USD',usd(g.combined.usd)),kpi('Own GNS share',pct(safeRatio(g.combined.usd,combined,100))),kpi('GNS deployed in LPs · share',pct(lpShare),'Of verified wallet & LP GNS'))+
+        kpis(tokenKpi('Own GNS units',g.combined.units,'Gross asset scope'),kpi('Own GNS USD',usd(g.combined.usd)),kpi('GNS share of assets',pct(safeRatio(g.combined.usd,combined,100)),'USD composition'),kpi('Own GNS / effective supply',pct(supplyShare),`${supplyBasis} · ${gnsLabel(effectiveSupply)}`,'Estimated own GNS units divided by effective GNS supply, excluding identified burn sinks. Effective supply is a proxy for circulation, not verified circulating supply. Includes assumed standard-vault OC; missing or inconsistent inputs are not treated as zero.'),kpi('GNS deployed in LPs · share',pct(lpShare),'Of verified wallet & LP GNS'))+
         '<div class="protocol-assets-composition"><div><h3>Asset composition · USD</h3>'+protocolAssetBars(dollars,usd)+'</div><div><h3>GNS component breakdown</h3>'+protocolAssetBars(gns.map(r=>[r.label,r.units]),gnsLabel)+'</div></div>'+
         `<div class="protocol-assets-liquidity"><span>Wallet &amp; LP GNS <strong>${esc(gnsLabel(walletLp))}</strong></span><span>In-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.inRange:null))}</strong></span><span>Out-of-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.outRange:null))}</strong></span><span>Range unknown <strong>${esc(gnsLabel(lp.positionReads?lp.unknownRange:null))}</strong></span><span>Other assets <strong>${esc(usd(other))}</strong></span></div>`+
         '<p class="sub">Gross estimate includes assumed standard-vault OC; GNS composition is already included, not added again. LP share uses the narrower verified wallet and LP GNS scope.</p>'+
@@ -2703,6 +2711,42 @@ function dexHistoricalLiquidityPanel(){
     const change=(x,y,k)=>{const a=value(x,k),b=value(y,k);return a===null||b===null?null:b-a;};
     const comparison=from.day>to.day?'<p class="empty">Select an earlier start date.</p>':`<p class="sub">${keys.length} comparable priced pools · ${start.size} starting / ${end.size} ending full profiles. Relative ranges follow each pool’s observed spot; price movements can change principal without deposits or withdrawals. Concentration shares use full principal of the same priced pools.</p>${chartGroup(chart('GNS inventory within ±'+band+'%',history,'gns',compactAmountLabel),chart('Quote inventory within ±'+band+'% · USD',history,'quote'))}${table(['Pool','GNS start','GNS end','GNS change','Quote USD start','Quote USD end','Quote USD change'],pairs,([k,x])=>{const y=end.get(k);return [esc(chain(x.chain))+' · '+addressLink(x.chain,x.address,x.address.slice(0,8)+'…'+x.address.slice(-4)),vaultAmount(value(x,'gns')),vaultAmount(value(y,'gns')),vaultAmount(change(x,y,'gns')),vaultDollar(value(x,'quote_usd')),vaultDollar(value(y,'quote_usd')),vaultDollar(change(x,y,'quote_usd'))];})}`;
     return panel('Historical liquidity','30-day retained daily snapshots · full tick/bin profiles only for near-spot inventory. Constant-product reserves have no finite price band.',controls+`<h3>Liquidity concentration · ${esc(to.day)}</h3>${conc}<h3>Comparable historical inventory</h3>${comparison}<p class="sub">Inventory is not executable depth. Changes in USD quote inventory include price effects. Missing pools and days are excluded, never zero-filled; this does not establish liquidity additions or removals.</p>`);
+}
+
+// The event series is independent of snapshot valuation and contains only scanned windows.
+function dexEventPools(){
+    const h=a().dex_event_history;if(h?.schema!==1)return [];
+    const end=Date.parse(data.observed_at)/1000,seen=new Set(),dupes=new Set(),out=[];
+    for(const p of filtered(arr(h.pools))){
+        const address=addressKey(p.address),g=addressKey(p.gns_token),q=addressKey(p.quote_token),key=p.chain+'/'+address;
+        if(!address||!g||!q||g===q||!['v3','joe_v1'].includes(p.kind)||!Number.isSafeInteger(p.snapshot_block))continue;
+        if(seen.has(key)){dupes.add(key);continue;}seen.add(key);
+        let last=-1,invalid=false;const windows=[];
+        for(const w of arr(p.windows)){
+            if(!Number.isSafeInteger(w.from_block)||!Number.isSafeInteger(w.to_block)||w.from_block<0||w.from_block<=last||w.to_block<w.from_block||w.to_block>p.snapshot_block||!Number.isSafeInteger(w.from_timestamp)||!Number.isSafeInteger(w.to_timestamp)||w.from_timestamp<0||w.to_timestamp<w.from_timestamp||w.to_timestamp>end||!Array.isArray(w.days)){invalid=true;break;}
+            last=w.to_block;windows.push(w);
+        }
+        if(!invalid)out.push({...p,windows});
+    }
+    return out.filter(p=>!dupes.has(p.chain+'/'+addressKey(p.address)));
+}
+function dexEventAmount(items,field){
+    // Sum retained decimal strings exactly; never coerce a missing observation to zero.
+    let total=0n,scale=0;
+    for(const v of items){const s=String(v?.[field]??'');if(!/^\d+(?:\.\d+)?$/.test(s)||s.length>120)return null;const [a,b='']=s.split('.');if(b.length>scale){total*=10n**BigInt(b.length-scale);scale=b.length;}total+=BigInt(a+b)*10n**BigInt(scale-b.length);}
+    const digits=String(total).padStart(scale+1,'0');return scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits;
+}
+function dexLiquidityEventsPanel(){
+    const pools=dexEventPools(),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
+    if(!n)return panel('Liquidity additions & removals','Actual pool events, not changes in marked inventory.',`<p class="empty">No verified event scan windows published yet.</p><p class="sub">Run the independent DEX event backfill. Missing scans are not zero activity.</p>`);
+    const actions=['add','remove','collect'],labels={add:'Added principal',remove:'Removed principal',collect:'Collected tokens'},summary=[];
+    for(const p of scanned){for(const k of actions){if(k==='collect'&&p.kind!=='v3')continue;const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));summary.push({p,k,values});}}
+    const row=(p)=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
+    const date=t=>dt(new Date(t*1000).toISOString());
+    return panel('Liquidity additions & removals','Observed pool-wide Mint and Burn events. V3 removed principal is credited before collection; collections can include withdrawn principal and fees.',`<p class="sub">${scanned.length}/${pools.length} supported pools have retained scans · ${n} block windows. These are scanned-window subtotals, not complete daily or lifetime totals. No ownership attribution. Unsupported architectures are excluded.</p>`+
+        table(['Pool','Event','GNS units','Quote units','Quote token','Events'],summary,r=>[row(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
+        researchDetails('dex/event-days','Daily observations by scan window',()=>table(['Date','Pool','Event','GNS units','Quote units','Events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>actions.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),row(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
+        researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[row(p),p.windows.length?esc(date(p.windows[0].from_timestamp)):'—',p.windows.length?esc(date(p.windows.at(-1).to_timestamp)):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])+table(['Network','Excluded pool','Reason'],filtered(arr(a().dex_event_history?.excluded)),p=>[esc(chain(p.chain)),addressLink(p.chain,p.address),esc(p.reason)])));
 }
 
 function dexTargetDepthPanel(){
@@ -5034,14 +5078,14 @@ function dexMarketPage(){
     const rowsFor=kind=>rows.filter(r=>r.category===kind&&(selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(r.chain):r.chain===selectedChain));
     const chainDex=()=>{let cs=[...new Set([...arr(data.chains).map(r=>r.chain),...arr(d.discovery).map(r=>r.chain),...rows.map(r=>r.chain)])];return table(['Chain','Identified GNS','USD mark','Pools read','Discovery'],cs.filter(c=>selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(c):selectedChain===c),c=>{let rs=rowsFor('dex').filter(r=>r.chain===c),good=rs.filter(r=>num(r.balance_gns)!==null),amount=good.length?sum(...good.map(r=>r.balance_gns)):null;return [esc(chain(c)),fmt(amount,4),usd(val(amount)),esc(good.length+'/'+rs.length),esc(arr(d.discovery).find(r=>r.chain===c)?.status||'Not collected')];});};
     const aggregate=dexAggregateInventoryPanel(true),qr=arr(d.dex_quotes?.rows).filter(r=>selectedChain==='all'||r.chain===selectedChain);
-    const jump=[['dex-aggregate','Market bins'],['dex-pool','Pool explorer'],['dex-depth','Price impact'],['dex-history','Liquidity history'],['dex-ownership','Ownership'],['dex-markets','Markets & evidence']];
+    const jump=[['dex-aggregate','Market bins'],['dex-pool','Pool explorer'],['dex-depth','Price impact'],['dex-history','Liquidity history'],['dex-events','LP events'],['dex-ownership','Ownership'],['dex-markets','Markets & evidence']];
     const section=(id,body)=>`<section class="dex-workbench-section" id="${id}" tabindex="-1">${body}</section>`;
     return head('Staking & markets','GNS liquidity across decentralized exchanges.')+sectionTabs('distribution-view','dex',distributionTabs)+
     (d.status!=='collected'?callout('No staking or exchange observations in this snapshot. Run the updated collector to populate this page.'):'')+
     `<div class="dex-workbench"><div class="dex-workbench-top">${selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain)}<nav class="dex-workbench-nav" aria-label="DEX liquidity sections">${jump.map(([id,label])=>`<button type="button" data-dex-jump="${id}">${label}</button>`).join('')}</nav></div>`+
     `<div class="dex-market-summary">${spotActivitySummary(d,a().delisting_watch||{},selectedChain,'dex',rowsFor('dex'),price,four)}</div>`+
     section('dex-aggregate',aggregate.inventory)+section('dex-pool',dexPoolLiquidity())+section('dex-depth',dexTargetDepthPanel()||panel('Modeled cumulative depth to target price','', '<p class="empty">No comparable pool price reference for target-depth estimates.</p>'))+
-    section('dex-history',dexHistoricalLiquidityPanel())+section('dex-ownership',dexOwnershipPanel())+
+    section('dex-history',dexHistoricalLiquidityPanel())+section('dex-events',dexLiquidityEventsPanel())+section('dex-ownership',dexOwnershipPanel())+
     section('dex-markets',panel('Decentralized exchanges','Identified GNS balances by network. Pool custody is not executable liquidity or LP principal. Treasury-owned LP positions are already inside these balances.',chainDex()+`<p class="sub"><a href="#treasury/liquidity">Protocol-owned liquidity positions →</a></p>`+
       researchDetails('dex/venue','Venue breakdown',()=>dexVenueValueTable(dexPoolProfiles()))+
       researchDetails('dex/individual-pools','Individual pools',()=>table(['Chain / venue / pair','GNS balance','GNS-only USD mark','Full LP value (USD)','Coverage','Details'],dexSortedPools(dexPoolProfiles()),r=>[esc(chain(r.chain)+' · '+(r.venue||r.name||'DEX')+' · '+(r.pair||'')),vaultAmount(r.balance_gns),usd(val(r.balance_gns)),vaultDollar(dexPoolFullValue(r)),esc(dexPoolStatus(r)),detailsButton([[r.name||r.venue||'Pool',addressLink(r.chain,r.address,r.address)]])]))+
@@ -5670,7 +5714,7 @@ let splitMetricsCache=null,overviewMetricsCache=null;
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage']);
+const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage']);
 // Page-wide (all tabs, filters and details) dependencies. Unknown fields and
 // root fields remain eager. Sources is deliberately a full audit view.
 const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history']);
@@ -5678,7 +5722,7 @@ const ROUTE_REQUIRED_FIELDS={
     overview:[...ROUTE_SPLIT_FIELDS].filter(k=>!OVERVIEW_DEFERRED_FIELDS.has(k)),
     treasury:['timelocks','gns_distribution','delisting_watch'],
     supply:['legacy_nfts','gns_distribution','timelocks'],
-    distribution:['dex_liquidity_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
+    distribution:['dex_liquidity_history','dex_event_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
     vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage'],
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news'],
     markets:['news','market_history','free_volume_history'],
