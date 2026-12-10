@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.76';
+const DASHBOARD_VERSION='4.77';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1871,13 +1871,8 @@ function classifyProtocolFlowRows(report,rows){
 }
 // Observed boundary transfers: no internal hops, mint/burn, or double-counted logs.
 function protocolFlowSummary(report,rows,sharedValue=null){
-    const marks=new Map(),ambiguous=new Set(),groups=new Map();
-    if(!sharedValue)for(const r of arr(report?.daily)){
-        const k=[r.day,r.chain,addressKey(r.token)].join('/'),p=num(r.price_usd);
-        if(p===null||p<=0)continue;
-        if(marks.has(k)&&marks.get(k)!==p)ambiguous.add(k);else marks.set(k,p);
-    }
-    const value=sharedValue||(r=>{const k=[r.day,r.chain,r.token].join('/'),p=marks.get(k),n=num(signedWalletRawUnits(r.raw,r.decimals));return !ambiguous.has(k)&&p>0&&n!==null&&Number.isFinite(p*n)?p*n:null;});
+    const groups=new Map(),marks=sharedValue?null:protocolGnsDayMarks(report?.daily);
+    const value=sharedValue||(r=>{const p=marks.get(JSON.stringify([r.day,r.chain,r.token])),n=num(signedWalletRawUnits(r.raw,r.decimals));return Number.isFinite(p)&&p>0&&n!==null&&Number.isFinite(p*n)?p*n:null;});
     const external=rows.filter(r=>['Inflow','Outflow'].includes(r.scope)),verified=external.filter(walletKnownToken);
     for(const r of verified){
         const k=r.chain+'/'+r.token;let g=groups.get(k);
@@ -1923,7 +1918,8 @@ function flowAssetCell(g){return `<span class="flow-asset-contract">${flowAssetC
 function protocolFlowDrillButton(g,rows,value,period=null,activePeriod='all',kind='external'){
     const key=JSON.stringify(kind==='external'?[g.chain,g.token,period]:[g.chain,g.token,period,kind]);
     protocolFlowDrills.set(key,{group:g,period,rows,value,kind,symbol:displayTokenSymbol(walletKnownToken(g)),archive:dailyMovementMonth,from:dailyMovementFrom,to:dailyMovementTo,activePeriod});
-    return `<button type="button" class="flow-drill-button" data-flow-drill="${esc(key)}" aria-label="View ${rows.length} ${esc(walletKnownToken(g))} transfer logs on ${esc(chain(g.chain))}${period?' for '+esc(period):''}">Transactions (${fmt(rows.length,0)})</button>`;
+    const count=kind.startsWith('recipient:')?new Set(rows.map(r=>r.transaction)).size:rows.length;
+    return `<button type="button" class="flow-drill-button" data-flow-drill="${esc(key)}" aria-label="View ${rows.length} ${esc(walletKnownToken(g))} transfer logs on ${esc(chain(g.chain))}${period?' for '+esc(period):''}">Transactions (${fmt(count,0)})</button>`;
 }
 function protocolFlowDrillTable(drill,rows,selection=null){
     const addr=(r,a,label)=>link(explorers[r.chain]+'/address/'+a,label?label+' · '+a.slice(0,8)+'…'+a.slice(-4):a);
@@ -1945,9 +1941,42 @@ function openProtocolFlowDrill(key){
     const d=protocolFlowDrills.get(key);if(!d)return;
     activeProtocolFlowDrill={drill:d,direction:'all',mode:'important',page:1};
     if(d.rows.some(r=>r.scope==='Outflow'))activeProtocolFlowDrill.direction='Outflow';
-    $('flowDrillTitle').textContent=chain(d.group.chain)+' · '+d.symbol+(d.kind==='exchange'?' verified exchange legs':d.kind==='review'?' unresolved exchange legs':' external transactions');
-    $('flowDrillScope').innerHTML=(d.kind==='exchange'?'Verified exchange wallet legs (excluded from external totals) · ':d.kind==='review'?'Unresolved exchange legs (excluded from external totals) · ':'External wallet transfers · ')+'Asset contract: '+flowAssetContract(d.group,true)+' · '+esc((d.archive==='recent'?'Recent archive':d.archive)+(d.from?' · From '+d.from:'')+(d.to?' · To '+d.to:'')+(d.activePeriod!=='all'?' · Active period '+d.activePeriod:'')+(d.period?' · Bucket '+d.period:''));
+    $('flowDrillTitle').textContent=chain(d.group.chain)+' · '+d.symbol+(d.kind==='exchange'?' verified exchange legs':d.kind==='review'?' unresolved exchange legs':d.kind?.startsWith('recipient:')?' recipient outflows':' external transactions');
+    $('flowDrillScope').innerHTML=(d.kind==='exchange'?'Verified exchange wallet legs (excluded from external totals) · ':d.kind==='review'?'Unresolved exchange legs (excluded from external totals) · ':'External wallet transfers · ')+(d.kind?.startsWith('recipient:')?'Recipient: '+operationalRecipientAddress(d.group)+' · ':'')+'Asset contract: '+flowAssetContract(d.group,true)+' · '+esc((d.archive==='recent'?'Recent archive':d.archive)+(d.from?' · From '+d.from:'')+(d.to?' · To '+d.to:'')+(d.activePeriod!=='all'?' · Active period '+d.activePeriod:'')+(d.period?' · Bucket '+d.period:''));
     $('flowDrillDirection').value=activeProtocolFlowDrill.direction;$('flowDrillMode').value='important';renderProtocolFlowDrill();$('flowDrillDialog').showModal();
+}
+// Use only the already classified, deduplicated and date-filtered external rows.
+// A recipient identity or current registry role is not evidence of payment purpose.
+const RECIPIENT_REVIEW_LIMIT=50;
+function operationalRecipientGroups(rows,value){
+    const groups=new Map();
+    for(const r of rows){
+        if(r.scope!=='Outflow'||!walletKnownToken(r)||!addressKey(r.to))continue;
+        const receiver=addressKey(r.to),key=JSON.stringify([r.chain,receiver,r.token]);
+        let g=groups.get(key);
+        if(!g){g={chain:r.chain,receiver,token:r.token,rows:[],raw:0n,decimals:new Set(),usd:0,priced:0};groups.set(key,g);}
+        g.rows.push(r);g.raw+=BigInt(r.raw);g.decimals.add(r.decimals);
+        const v=value(r);if(Number.isFinite(v)&&v>=0){g.usd+=v;g.priced++;}
+    }
+    for(const g of groups.values()){
+        g.units=g.decimals.size===1?signedWalletRawUnits(String(g.raw),[...g.decimals][0]):null;
+        if(g.units===null||!Number.isFinite(g.usd)){g.usd=0;g.priced=0;}
+        g.alias=aliasFor(g.chain,g.receiver)||null;
+    }
+    return [...groups.values()].sort((a,b)=>Number(b.priced>0)-Number(a.priced>0)||b.usd-a.usd||b.rows.length-a.rows.length||a.chain.localeCompare(b.chain)||a.receiver.localeCompare(b.receiver)||a.token.localeCompare(b.token));
+}
+function operationalRecipientAddress(g){
+    const a=g.receiver,label=g.alias?.alias||a.slice(0,8)+'…'+a.slice(-4);
+    return `<span class="flow-asset-contract">${explorers[g.chain]?link(explorers[g.chain]+'/address/'+a,label):esc(label)} <button type="button" class="copy-wallet-address" data-address="${esc(a)}" title="Copy recipient address" aria-label="Copy recipient address">⧉</button></span>`;
+}
+function operationalRecipientPanel(s,activePeriod){
+    const groups=operationalRecipientGroups(s.verified,s.value);
+    if(!groups.length)return '<p class="sub">No retained supported external outflows for recipient review.</p>';
+    const recipients=new Set(groups.map(g=>g.chain+'/'+g.receiver)),logs=groups.reduce((n,g)=>n+g.rows.length,0),priced=groups.reduce((n,g)=>n+g.priced,0);
+    const visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);
+    return `<details class="holdings-detail" open><summary>Recipient review (${recipients.size})</summary><p class="sub">${fmt(priced,0)} / ${fmt(logs,0)} logs priced · ${visible.length} / ${groups.length} asset groups ${info('Ranked by retained day-mark USD subtotal; unpriced groups follow. Network-specific current registry labels do not establish historical ownership or payment purpose. No transfers here are verified expenses. This is a bounded review of the selected archive, not a complete recipient census.')}</p>`+
+        table(['Network','Recipient','Asset','Outflow','USD','Priced logs','Transactions','Purpose'],visible,g=>[esc(chain(g.chain)),operationalRecipientAddress(g),flowAssetCell(g),g.units===null?'—':vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',g.priced+' / '+g.rows.length,protocolFlowDrillButton(g,g.rows,g.units===null?()=>null:s.value,null,activePeriod,'recipient:'+g.receiver),'Unverified'])+
+        (groups.length>visible.length?'<p class="sub">Additional groups remain in the asset transaction drill-downs. Narrow the date or network selection.</p>':'')+'</details>';
 }
 function protocolFlowPanel(report,rows,activePeriod='all',operational=false){
     protocolFlowDrills=new Map();
@@ -1983,6 +2012,7 @@ function protocolFlowPanel(report,rows,activePeriod='all',operational=false){
         '<p class="sub">Observed wallet transfers, not revenue or profit. Excludes identified exchange candidates and internal movements. Unmatched bridges and incomplete scans may affect totals. USD uses daily marks.</p>'+
         (mainGroups.length?table(flowHeaders,mainGroups,g=>g.noEvidence?[esc(chain(g.chain)),flowAssetCell(g),'—','—','—','—','—','—','—','<span class="sub">None retained</span>']:flowCells(g)):callout('No supported external transfer observations retained for this selection. This is not evidence of zero flows.'))+
         '<p class="sub">Configured GNS contracts remain visible even without retained external transfers. Dashes mean no retained evidence, not zero activity.</p>'+
+        (operational?operationalRecipientPanel(s,activePeriod):'')+
         (operational?'<p class="sub">Unclassified transfers are not verified expenses. See Swaps for asset conversions.</p>':'<details class="holdings-detail"><summary>Verified wallet exchange flows ('+exchange.groups.length+' asset groups)</summary><p class="sub">Asset conversions, excluded from external totals. USD uses retained day marks, not execution proceeds.</p>'+exchangeTable+'</details>')+
         (review.groups.length?'<details class="holdings-detail"><summary>Unresolved exchange flows ('+review.verified.length+' logs)</summary><p class="sub">Excluded from unclassified flows; not verified swaps or costs.</p>'+reviewTable+'</details>':'')+
         (noEvidence.length?`<details class="holdings-detail"><summary>Supported assets without retained external observations (${noEvidence.length})</summary>${table(['Network','Asset','Inflow','Outflow','Net'],noEvidence,g=>[esc(chain(g.chain)),flowAssetCell(g),'—','—','—'])}<p class="sub">No observations retained in this selection; not proof of zero activity.</p></details>`:'')+

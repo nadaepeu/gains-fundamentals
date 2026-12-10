@@ -3,6 +3,8 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.77: Rank retained unclassified outflows by network, recipient and asset with exact log drill-down, price coverage and current alias context; payment purpose remains unverified.
+- [ ] Obtain historical recipient and transaction-purpose evidence before recognizing verified operating expenses.
 - [x] v4.76: Separate unresolved wallet exchange legs from unclassified outflows; keep review evidence and exact asset drill-downs. Mark verified GNS quote-token costs/proceeds using same-day archive prices, with coverage. No expense attribution without evidence.
 - [x] v4.64: Separate fixed-fee target depth for same-pin verified Uniswap V3 and Trader Joe V1; dynamic-fee pools remain unavailable.
 - [ ] Verify fee-aware target depth against pinned contract simulations and extend dynamic-fee paths without assuming static rates.
