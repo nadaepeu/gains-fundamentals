@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+const ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run('data={observed_at:"2026-12-10T12:00:00Z",aggregates:{},chains:[]}');assert.match(run('recoveryProgressPanel()'),/No matching progress report/);
+ctx.report={schema:1,observed_at:'2026-12-10T12:00:00Z',baseline_at:'2026-12-10T11:00:00Z',rows:['arbitrum','base','polygon','megaeth'].map(chain=>({chain,status:'not_comparable'}))};
+Object.assign(ctx.report.rows[0],{status:'compared',fixed_from_block:1,fixed_to_block:100,fixed_target_blocks:100,previous_indexed_blocks:51,current_fixed_indexed_blocks:61,added_blocks:10,lost_blocks:0,current_target_blocks:100,current_indexed_blocks:71,current_head_gap_blocks:0});
+let html=run('data.aggregates.recovery_progress=report;recoveryProgressPanel()');assert.match(html,/51 → 61 \/ 100/);assert.match(html,/Added indexed blocks/);assert.match(html,/No comparable checkpoint/);
+ctx.report.rows[0].added_blocks=11;assert.match(run('recoveryProgressPanel()'),/Invalid comparison/);assert.doesNotMatch(run('recoveryProgressPanel()'),/51 → 61/);ctx.report.rows[0].added_blocks=10;
+assert.match(run('sourceView="history";sources()'),/Historical recovery progress/);
+ctx.report.observed_at='2026-12-09T12:00:00Z';assert.match(run('recoveryProgressPanel()'),/No matching progress report/);
+ctx.rows=[{worker:'history',scheduling:{finished_7d:8,success_samples_7d:4,skipped_lock_7d:2,failed_7d:2,success_p90_seconds:600,reference_budget_seconds:720,signals:['review_lock_contention','review_failures','review_runtime'],status:'review'}}];
+assert.match(run('recoverySchedulingPanel(rows,false,{history:"History"})'),/Review lock contention · Review failures · Review runtime/);
+assert.match(run('recoverySchedulingPanel(rows,true,{history:"History"})'),/Insufficient evidence/);
+assert.doesNotMatch(run('recoverySchedulingPanel(rows,true,{history:"History"})'),/Review lock contention/);
+console.log('Fixed target recovery and scheduling advisory tests passed.');

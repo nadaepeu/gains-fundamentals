@@ -319,3 +319,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] P0: Independent legacy issuance attribution, implementation changes and original NFT identity reconciliation.
 
 - [x] v4.96: Display native ApeChain LP principal, collectibles and conservative fee bounds; retain observed Safe transition evidence without global treasury adjustment.
+
+- [x] v4.99: Show fixed-target shared-index additions/losses and advisory seven-day runtime/lock/failure evidence. Do not equate range additions with recovered events or change cron automatically.

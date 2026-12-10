@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.98';
+const DASHBOARD_VERSION='4.99';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -5517,7 +5517,25 @@ function historicalAlternativeFlowPanel(){
         (alt?table(['Period','Alternative volume provider','Daily observations','Coverage'],rows,r=>[esc(r.p.toUpperCase()),esc(alt.provider||'Alternative source'),r.w?fmt(r.w.covered,0)+' / '+fmt(r.w.requested,0):'—',r.w?pct(r.w.pct):'—']):'')+
         (f?.holder_revenue_policy?'<p class="sub">Holder revenue: intentionally excluded where distributions are not verified; missing provider values are not proof of zero distributions.</p>':''));
 }
-function historicalCoverageDashboard(){return historicalIndexPanel()+historicalHourlyPanel()+historicalOtherPanel()+historicalIndependentPanel();}
+function recoveryProgressPanel(){
+    const p=a().recovery_progress, count=v=>Number.isSafeInteger(v)&&v>=0, labels={compared:'Compared',not_comparable:'No comparable checkpoint',scope_changed:'Registry or scope changed',head_regressed:'Head regressed'};
+    if(p?.schema!==1||p.observed_at!==data.observed_at)return panel('Historical recovery progress','', '<p class="sub">No matching progress report in this publication.</p>');
+    const rows=arr(p.rows).filter(r=>r&&['arbitrum','base','polygon','megaeth'].includes(r.chain)), unique=new Set(rows.map(r=>r.chain));
+    if(rows.length!==4||unique.size!==4)return panel('Historical recovery progress','',callout('Incomplete progress report.'));
+    const valid=r=>r.status==='compared'&&['fixed_from_block','fixed_to_block','fixed_target_blocks','previous_indexed_blocks','current_fixed_indexed_blocks','added_blocks','lost_blocks'].every(k=>count(r[k]))&&r.fixed_to_block-r.fixed_from_block+1===r.fixed_target_blocks&&r.previous_indexed_blocks<=r.fixed_target_blocks&&r.current_fixed_indexed_blocks<=r.fixed_target_blocks&&r.lost_blocks<=r.previous_indexed_blocks&&r.added_blocks<=r.current_fixed_indexed_blocks&&r.current_fixed_indexed_blocks-r.previous_indexed_blocks===r.added_blocks-r.lost_blocks;
+    return panel('Historical recovery progress','Previous publication’s fixed 365-day block range, not a moving-window percentage.',
+        '<p class="sub">Baseline observation: '+esc(dt(p.baseline_at))+' · current: '+esc(dt(p.observed_at))+'</p>'+
+        table(['Chain','Current 365D indexed','Current head gap','Previous fixed range','Added indexed blocks','Lost indexed blocks','Comparison'],rows,r=>[esc(chain(r.chain)),count(r.current_indexed_blocks)&&count(r.current_target_blocks)&&r.current_indexed_blocks<=r.current_target_blocks&&r.current_target_blocks>0?esc(fmt(r.current_indexed_blocks,0)+' / '+fmt(r.current_target_blocks,0)):'—',count(r.current_head_gap_blocks)?fmt(r.current_head_gap_blocks,0):'—',valid(r)?esc(fmt(r.previous_indexed_blocks,0)+' → '+fmt(r.current_fixed_indexed_blocks,0)+' / '+fmt(r.fixed_target_blocks,0)):'—',valid(r)?fmt(r.added_blocks,0):'—',valid(r)?fmt(r.lost_blocks,0):'—',esc(valid(r)?labels.compared:r.status==='compared'?'Invalid comparison':labels[r.status]||'Unknown')])+
+        '<p class="sub">Indexed range changes are not verified recovered events and cannot be attributed to an individual worker. Forward blocks outside the previous target are excluded. No completion estimate is inferred.</p>');
+}
+function historicalCoverageDashboard(){return recoveryProgressPanel()+historicalIndexPanel()+historicalHourlyPanel()+historicalOtherPanel()+historicalIndependentPanel();}
+function recoverySchedulingPanel(rows,incomplete,names){
+    const labels={review_lock_contention:'Review lock contention',review_failures:'Review failures',review_runtime:'Review runtime'}, statuses={on_demand:'On demand',insufficient_evidence:'Insufficient evidence',no_flag:'No threshold crossed',review:'Review recommended'};
+    const valid=v=>Number.isSafeInteger(v)&&v>=0, minute=v=>valid(v)?fmt(v/60,1)+' min':'—';
+    const selected=rows.filter(r=>r.worker!=='publication'&&r.scheduling&&typeof r.scheduling==='object');
+    if(!selected.length)return '';
+    return '<details class="holdings-detail" data-pref="sources/recovery-scheduling"><summary>Scheduling review · seven-day journal evidence</summary>'+table(['Worker','Finished attempts','Success samples','Lock skipped','Failed','Success p90','Reference budget','Review'],selected,r=>{const s=r.scheduling,ok=!incomplete&&['finished_7d','success_samples_7d','skipped_lock_7d','failed_7d'].every(k=>valid(s[k]))&&s.success_samples_7d+s.skipped_lock_7d+s.failed_7d===s.finished_7d;const flags=arr(s.signals).filter(k=>Object.hasOwn(labels,k)).map(k=>labels[k]);return [esc(names[r.worker]),ok?fmt(s.finished_7d,0):'—',ok?fmt(s.success_samples_7d,0):'—',ok?fmt(s.skipped_lock_7d,0):'—',ok?fmt(s.failed_7d,0):'—',ok&&s.success_samples_7d>0?minute(s.success_p90_seconds):'—',minute(s.reference_budget_seconds),esc(!ok||s.finished_7d<4?'Insufficient evidence':flags.length?flags.join(' · '):statuses[s.status]||'Unknown')];})+'<p class="sub">Advisory only: at least four finished attempts, 25% lock skips or failures, or success p90 at least 80% of the reference budget with four successes. Hourly budget is 30 minutes until the first shared recovery slot, not a timeout. No cron edits are made.</p></details>';
+}
 function recoveryWorkerPanel(){
     const p=a().recovery_health;
     if(p?.schema!==1)return panel('Recovery workers','Observed local wrapper outcomes.','<p class="sub">No worker report in this snapshot. Update Monitor and publish fresh metrics.</p>');
@@ -5539,6 +5557,7 @@ function recoveryWorkerPanel(){
         '<p class="sub">Report built '+esc(dt(p.observed_at))+' · '+(incomplete?'Incomplete journal evidence':'Recent journals inspected')+' · '+esc(fmt(p.unreadable_journals,0))+' unreadable · '+esc(fmt(p.omitted_journals,0))+' omitted</p>'+
         kpis(kpi('Scheduled worker attempts',total===null?'—':fmt(total,0)+' / 96','Observed / reference · rolling 24h'),kpi('Successful attempts',fmt(count('success'),0),'All workers · 24h'),kpi('Failed attempts',fmt(count('failed'),0),'All workers · 24h'),kpi('Lock-skipped attempts',fmt(count('skipped_lock'),0),'All workers · 24h'))+
         table(['Worker','Reference interval','Attempts / reference (24h)','OK / Failed / Locked / Unfinished','Latest attempt','Cadence at report','Latest started','Last success','Success age at report','Latest elapsed'],rows,r=>[esc(names[r.worker]),r.reference_interval_hours==null?'On demand':esc(fmt(r.reference_interval_hours,0)+' h'),countsOk?esc(fmt(r.attempts_24h,0)+(valid(r.reference_attempts_24h)?' / '+fmt(r.reference_attempts_24h,0):'')):'—',countsOk?esc(['success','failed','skipped_lock','unfinished'].map(k=>fmt(r.outcomes_24h[k],0)).join(' / ')):'—',esc(outcomes[r.latest_status]||'Unknown'),esc(cadence[r.cadence]||'Unknown'),esc(dt(r.latest_started_at)),esc(dt(r.last_success_at)),esc(age(r.last_success_age_seconds)),esc(elapsed(r.latest_elapsed_seconds))])+
+        recoverySchedulingPanel(rows,incomplete,names)+
         '<p class="sub">An unfinished hourly attempt is expected during its own dashboard build; its final outcome appears on a later build. Unfinished may also mean interrupted. An absent journal is not proof of a missed cron invocation. Successful attempts do not establish recovered blocks or financial completeness. See <a href="#sources/history">Historical coverage</a> for data gaps.</p>');
 }
 function collectionRuntimePanel(){
