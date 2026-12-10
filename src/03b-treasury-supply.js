@@ -57,7 +57,7 @@ function supportedWalletExchanges(rows){
 }
 function supportedWalletSwapsPanel(candidates){
     const rows=supportedWalletExchanges(candidates),verified=rows.filter(r=>r.verified),legs=(r,items)=>arr(items).map(t=>(t.units==null?esc(t.raw):vaultAmount(t.units))+' '+flowAssetCell({chain:r.chain,token:addressKey(t.token)})+(t.units==null?' (raw units)':'')).join('<br>')||'—';
-    return panel('Wallet swaps & exchange evidence','All retained supported-token wallet exchange candidates for the selected dates and network; verified swaps are separate from liquidity actions and unverified candidates. Native transfers and unsupported routes may be missing.', '<span class="flow-preserve-links"></span>'+`<p class="sub">${verified.length} verified wallet swaps · ${rows.length-verified.length} other exchange / liquidity candidates. Verified asset conversions are excluded from external totals. Unverified candidates may still be included until reconciled.</p>`+(rows.length?table(['date','Network / wallet','Sent','Received','Classification','Venue','Transaction'],rows,r=>[esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),legs(r,r.outgoing),legs(r,r.incoming),esc(r.exchangeStatus),esc(r.venue),txLink(r.chain,r.transaction)]):'<p class="sub">No supported exchange evidence retained for this selection. Not proof of zero swaps.</p>'));
+    return panel('Wallet swaps & exchange evidence','All retained supported-token wallet exchange candidates for the selected dates and network; verified swaps are separate from liquidity actions and unverified candidates. Native transfers and unsupported routes may be missing.', '<span class="flow-preserve-links"></span>'+`<p class="sub">${verified.length} verified wallet swaps · ${rows.length-verified.length} other exchange / liquidity candidates. Verified asset conversions are excluded from external totals. Unresolved supported exchange candidates are separately reported.</p>`+(rows.length?table(['date','Network / wallet','Sent','Received','Classification','Venue','Transaction'],rows,r=>[esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),legs(r,r.outgoing),legs(r,r.incoming),esc(r.exchangeStatus),esc(r.venue),txLink(r.chain,r.transaction)]):'<p class="sub">No supported exchange evidence retained for this selection. Not proof of zero swaps.</p>'));
 }
 function protocolGnsTrades(rows){
     const seen=new Set(),out=[];
@@ -137,6 +137,36 @@ function protocolGnsExecutionRatePanel(trades){
     const details=h.rows.filter(r=>h.rows.filter(x=>x.side===r.side).length>1||h.missing[r.side]);
     return kpis(card('Buy','Average entry price'),card('Sell','Average exit price'))+(details.length?table(['Network','Counter asset','Side','GNS','Counter amount','Average price / GNS','Trades'],details,r=>[esc(chain(r.chain)),assetContractCell(r.chain,r.token,displayTokenSymbol(r.symbol)),esc(r.side),vaultAmount(signedWalletRawUnits(r.gns,18)),vaultAmount(signedWalletRawUnits(r.counter,36)),esc(protocolGnsExecutionRate(r.counter,r.gns)),fmt(r.count,0)]):'')+'<p class="sub">Volume-weighted observed execution rates in counter-token units; not USD marks or inventory cost basis.'+(h.missing.Buy+h.missing.Sell?' '+(h.missing.Buy+h.missing.Sell)+' trades lack usable counter-token evidence.':'')+'</p>';
 }
+// Use only the publisher's retained same-day quote-token marks. Conflicts stay
+// unavailable across overlapping recent and monthly archives; no live-price fallback.
+function protocolGnsDayMarks(rows,marks=new Map()){
+    for(const r of arr(rows)){
+        const token=addressKey(r.token),price=typeof r.price_usd==='number'||typeof r.price_usd==='string'&&r.price_usd.trim()?num(r.price_usd):null;
+        if(activityDay(r.day)===null||!token||!walletKnownToken({chain:r.chain,token})||price===null||price<=0)continue;
+        const key=JSON.stringify([r.day,r.chain,token]);
+        if(marks.has(key)&&marks.get(key)!==price)marks.set(key,null);else marks.set(key,price);
+    }
+    return marks;
+}
+function protocolGnsMarkedFlows(trades,marks){
+    const unique=protocolGnsUniqueTrades(trades),out={Buy:{count:0,priced:0,usd:0},Sell:{count:0,priced:0,usd:0},excluded:unique.excluded};
+    for(const r of unique.rows){
+        const side=out[r.side],token=addressKey(r.counter?.token),raw=protocolGnsTradeRaw(r.counter?.units,36);
+        side.count++;
+        if(!token||!walletKnownToken({chain:r.chain,token})||raw===null||raw<=0n)continue;
+        const mark=marks?.get(JSON.stringify([r.day,r.chain,token]));
+        if(!Number.isFinite(mark)||mark<=0)continue;
+        const v=Number(signedWalletRawUnits(raw,36))*mark;
+        if(!Number.isFinite(v)||v<=0||!Number.isFinite(side.usd+v))continue;
+        side.usd+=v;side.priced++;
+    }
+    return out;
+}
+function protocolGnsMarkedFlowPanel(trades,marks){
+    const h=protocolGnsMarkedFlows(trades,marks),help='Observed quote tokens paid or received, valued at retained same-day reference prices. Not execution-time USD amounts, revenue, realized profit or cost basis. Missing and conflicting marks are excluded; no current-price fallback.';
+    const item=(side,label)=>kpi(label,side.priced?usd(side.usd):'—',side.priced+' / '+side.count+' trades priced'+(side.priced<side.count?' · partial':' · day marks'),help);
+    return kpis(item(h.Buy,'GNS purchase cost'),item(h.Sell,'GNS sale proceeds'));
+}
 const protocolGnsAmount=raw=>(raw<0n?'−':'')+exactVaultAmount(raw<0n?-raw:raw,18);
 function protocolGnsTradeHistoryPanel(trades,showDaily=false){
     const h=protocolGnsTradeHistory(trades);if(!h.count)return h.excluded?callout('No unambiguous dated trades available for totals. '+h.excluded+' records excluded.') : '';
@@ -183,10 +213,10 @@ async function loadSwapHistory(){
     try{
         const read=async(file,month)=>{const raw=await freshText(file,Boolean(month));if(raw.length>50000000)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');return v;};
         const recent=await read('governance_daily.json'),months=[...new Set(arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort();
-        const reports=[{wallet_exchange_candidates:recent.wallet_exchange_candidates}],loaded=[],missing=[];
-        for(const m of months){if(request!==swapHistoryRequest)return;try{const monthly=await read('governance-'+m+'.json',m);reports.push({wallet_exchange_candidates:monthly.wallet_exchange_candidates});loaded.push(m);}catch{missing.push(m);}}
+        const reports=[{wallet_exchange_candidates:recent.wallet_exchange_candidates}],loaded=[],missing=[],marks=protocolGnsDayMarks(recent.daily);
+        for(const m of months){if(request!==swapHistoryRequest)return;try{const monthly=await read('governance-'+m+'.json',m);reports.push({wallet_exchange_candidates:monthly.wallet_exchange_candidates});protocolGnsDayMarks(monthly.daily,marks);loaded.push(m);}catch{missing.push(m);}}
         if(request!==swapHistoryRequest)return;
-        swapHistoryArchive={candidates:mergeSwapArchiveCandidates(reports),loaded,missing,observedAt:new Date().toISOString()};
+        swapHistoryArchive={candidates:mergeSwapArchiveCandidates(reports),marks,loaded,missing,observedAt:new Date().toISOString()};
     }catch{if(request===swapHistoryRequest)swapHistoryMessage='All-history load failed; previous history retained if available.';}
     finally{if(request===swapHistoryRequest){swapHistoryBusy=false;if(data&&currentRoute()==='treasury'&&treasuryView==='swaps')render();}}
 }
@@ -205,7 +235,7 @@ function treasurySwapsPage(){
     const selected=filtered(source).filter(r=>activityDay(r.day)!==null&&(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo));
     const p=treasurySwapSelection(selected,swapHistoryFilter,swapHistoryPage),verified=p.rows.filter(r=>r.verified),trades=protocolGnsTrades(verified);
     const legs=(r,items)=>arr(items).map(t=>(t.units==null?esc(t.raw):vaultAmount(t.units))+' '+flowAssetCell({chain:r.chain,token:addressKey(t.token)})+(t.units==null?' (raw units)':'')).join('<br>')||'—';
-    return top+panel('Protocol GNS buys & sells','Receipt-matched DAO / operating wallet exchanges. Amounts are observed execution legs, excluding separately paid fees. Other-network operating-wallet attribution remains unverified.', '<span class="flow-preserve-links"></span>'+(trades.length?protocolGnsTradeHistoryPanel(trades,true):callout('No verified GNS buys or sells in this selection. Missing evidence is not zero activity.'))+walletGnsCashFlowPanel(verified,'month','month',false))+
+    return top+panel('Protocol GNS buys & sells','Receipt-matched DAO / operating wallet exchanges. Amounts are observed execution legs, excluding separately paid fees. Other-network operating-wallet attribution remains unverified.', '<span class="flow-preserve-links"></span>'+(trades.length?protocolGnsMarkedFlowPanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily))+protocolGnsTradeHistoryPanel(trades,true):callout('No verified GNS buys or sells in this selection. Missing evidence is not zero activity.'))+walletGnsCashFlowPanel(verified,'month','month',false))+
         panel('All wallet swaps','Verified conversions and separate unverified exchange / liquidity candidates. Spam and unsupported token contracts excluded.', '<span class="flow-preserve-links"></span>'+`<div class="wallet-movement-controls">${selector('swapHistoryFilter',[['all','All exchange evidence'],['verified','Verified swaps'],['Buy','GNS buys'],['Sell','GNS sells'],['candidate','Unverified / liquidity candidates']],swapHistoryFilter)}${selector('swapHistoryPage',Array.from({length:p.pages},(_,i)=>[String(i+1),'Page '+(i+1)+' / '+p.pages]),String(p.current))}</div><p class="sub">${verified.length} verified swaps · ${p.rows.length-verified.length} other candidates · ${p.shown.length} matching · Page ${p.current}/${p.pages}</p>`+(p.items.length?table(['date','Network / wallet','GNS side','Sent','Received','Counter units / GNS','Classification','Venue','Transaction'],p.items,r=>{const side=r.verified?treasurySwapSide(r):null,g=side==='Buy'?r.incoming[0]:r.outgoing[0],counter=side==='Buy'?r.outgoing[0]:r.incoming[0];return [esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),esc(side||'—'),legs(r,r.outgoing),legs(r,r.incoming),side&&num(g?.units)>0&&num(counter?.units)>0?fmt(Number(counter.units)/Number(g.units),8)+' '+esc(walletKnownToken({chain:r.chain,token:counter.token})||''):'—',esc(r.exchangeStatus),esc(r.venue),txLink(r.chain,r.transaction)];},true):'<p class="sub">No matching exchange evidence retained.</p>'));
 }
 let treasuryView='balances';

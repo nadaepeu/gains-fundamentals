@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.76: Separate unresolved wallet exchange legs from unclassified outflows; keep review evidence and exact asset drill-downs. Mark verified GNS quote-token costs/proceeds using same-day archive prices, with coverage. No expense attribution without evidence.
 - [x] v4.64: Separate fixed-fee target depth for same-pin verified Uniswap V3 and Trader Joe V1; dynamic-fee pools remain unavailable.
 - [ ] Verify fee-aware target depth against pinned contract simulations and extend dynamic-fee paths without assuming static rates.
 - [x] v4.63: Display marked historical pool turnover with price coverage and native Liquidity Book fee splits; missing fee evidence remains unavailable.

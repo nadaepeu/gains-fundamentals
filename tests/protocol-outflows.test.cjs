@@ -71,7 +71,7 @@ assert.match(run('flowAssetContract({chain:"base",token:fixture.chains[0].token}
 assert.match(fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),/id="flowDrillMode"><option value="important" selected>/);
 console.log('Important asset transactions: material multi-log ranking, today UTC, latest retained day, direction, all view and exact contract links passed.');
 // External collateral excludes known protocol custody, direct wallet interactions with LP pools
-// and fully reconciled wallet swaps, but does not hide unrelated third-party transfers.
+// and fully reconciled wallet swaps, and separates unresolved transaction legs from unclassified transfers.
 const pool=addr(6),manager=addr(7),stake=addr(9),spam=addr('a'),counter=addr('b'),router=addr('c');
 ctx.fixture2={chains:[{chain:'arbitrum',configured_treasury:safe,diamond,token}],vaults:[{chain:'arbitrum',vault:'gUSDC',contract:vault,asset:counter}],dex_positions:[{chain:'arbitrum',pool,manager,tokens:[{token,symbol:'GNS'},{token:counter,symbol:'USDC'}]}],wallet_tokens:[],aggregates:{address_aliases:{rows:[{chain:'arbitrum',address:stake,category:'staking',attribution:'configured'}]}}};
 const arb=(from,to,idx,more={})=>({...event(from,to,idx,{chain:'arbitrum',token:counter,transaction:txId(idx+1000),...more})});
@@ -86,7 +86,10 @@ assert.equal(run('protocolFlowRows(report2).filter(r=>r.scope==="Within tracked 
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===5).scope'),'Outflow');
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===7).scope'),'Outflow'); // shared manager not assumed owned
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===8).scope'),'Contract counterparty transfer'); // not treasury cash flow
-assert.equal(run('protocolFlowRows(report2).filter(r=>r.transaction==="'+mismatchTx+'"&&["Inflow","Outflow"].includes(r.scope)).length'),3);
+assert.equal(run('protocolFlowRows(report2).filter(r=>r.transaction==="'+mismatchTx+'"&&r.scope==="Unresolved wallet exchange").length'),3);
+assert.equal(run('protocolFlowSummary(report2,protocolFlowRows(report2)).verified.some(r=>r.transaction==="'+mismatchTx+'")'),false);
+assert.match(run('protocolFlowPanel(report2,protocolFlowRows(report2),"all",true)'),/Unresolved exchange flows \(3 logs\)/);
+assert.equal(run('walletLedgerSelection(protocolFlowRows(report2),"Unresolved wallet exchange").filtered.length'),3);
 assert.equal(run('protocolFlowRows(report2).some(r=>r.log_index===14)'),false); // pool itself isn't a tracked wallet
 assert.equal(run('walletLedgerSelection(protocolFlowRows(report2)).supported.length'),12);
 assert.equal(run('walletLedgerSelection(protocolFlowRows(report2),"all","all","wallets").filtered.length'),11);
@@ -103,6 +106,14 @@ ctx.report2.wallet_exchange_candidates.push({chain:'arbitrum',wallet:safe,transa
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===100).scope'),'LP pool interaction');
 assert.equal(run('protocolFlowRows(report2).find(r=>r.log_index===7).scope'),'Outflow');
 console.log('Shared manager exclusion requires matching liquidity receipt evidence.');
+const oneTx=txId(1112),spamTx=txId(1113),noProofTx=txId(1114);
+ctx.reviewFixture={daily:[],events:[arb(safe,router,301,{transaction:oneTx}),arb(safe,other,302,{transaction:spamTx}),arb(safe,other,303,{transaction:noProofTx})],wallet_exchange_candidates:[{chain:'arbitrum',wallet:safe,transaction:oneTx,day,outgoing:[{token:counter,raw:'1000000',units:'1'}],incoming:[],swap_events:[{category:'swap'}]},{chain:'arbitrum',wallet:safe,transaction:spamTx,day,outgoing:[{token:counter,raw:'1000000',units:'1'}],incoming:[{token:spam,raw:'1'}]},{chain:'arbitrum',wallet:safe,transaction:noProofTx,day,outgoing:[{token:counter,raw:'1000000',units:'1'}],incoming:[]}]};
+assert.equal(run('protocolFlowRows(reviewFixture).find(r=>r.log_index===301).scope'),'Unresolved wallet exchange');
+assert.equal(run('protocolFlowRows(reviewFixture).find(r=>r.log_index===302).scope'),'Outflow');
+assert.equal(run('protocolFlowRows(reviewFixture).find(r=>r.log_index===303).scope'),'Outflow');
+assert.equal(run('supportedWalletExchanges(reviewFixture.wallet_exchange_candidates).filter(r=>r.verified).length'),0);
+assert.equal(run('protocolFlowSummary(reviewFixture,protocolFlowRows(reviewFixture)).verified.length'),2);
+console.log('One-sided receipt evidence, spam counter rejection, and unresolved exchange separation passed.');
 
 // Both directions involving a Diamond or vault are audit evidence, not wallet capital flows.
 ctx.report2.events.push(arb(diamond,other,101),arb(other,diamond,102),arb(other,vault,103),arb(diamond,safe,104),arb(safe,diamond,105));
@@ -152,6 +163,17 @@ ctx.rateTrades=[
 ];
 assert.equal(run('protocolGnsExecutionRates(rateTrades).rows.map(r=>protocolGnsExecutionRate(r.counter,r.gns)).join()'),'0.275,0.35');
 assert.match(run('protocolGnsTradeHistoryPanel(rateTrades,true)'),/Average entry price[\s\S]*?0\.275[\s\S]*?Average exit price[\s\S]*?0\.35/);
+ctx.markRows=[{day,chain:'arbitrum',token:counter,price_usd:2},{day,chain:'arbitrum',token:dai,price_usd:3},{day,chain:'base',token:counter,price_usd:20}];
+assert.equal(run('protocolGnsMarkedFlows(rateTrades,protocolGnsDayMarks(markRows)).Buy.usd'),220);
+assert.equal(run('protocolGnsMarkedFlows(rateTrades,protocolGnsDayMarks(markRows)).Sell.usd'),35);
+assert.equal(run('protocolGnsMarkedFlows(rateTrades,protocolGnsDayMarks([])).Buy.priced'),0);
+assert.equal(run('protocolGnsMarkedFlows(rateTrades,protocolGnsDayMarks([{...markRows[0],price_usd:true}])).Buy.priced'),0);
+assert.equal(run('protocolGnsMarkedFlows(rateTrades,protocolGnsDayMarks([...markRows,{...markRows[0],price_usd:3},markRows[0]])).Buy.priced'),0);
+assert.equal(run('protocolGnsMarkedFlows(rateTrades,protocolGnsDayMarks([{...markRows[0],day:"2026-01-01"}])).Buy.priced'),0);
+assert.equal(run('protocolGnsMarkedFlows([...rateTrades,rateTrades[0]],protocolGnsDayMarks(markRows)).Buy.usd'),180);
+assert.match(run('protocolGnsMarkedFlowPanel(rateTrades,protocolGnsDayMarks(markRows))'),/GNS purchase cost[\s\S]*?220[\s\S]*?2 \/ 2 trades priced/);
+console.log('Historical quote valuation: exact day/chain/asset, conflicting marks, duplicate exclusion and coverage passed.');
+
 assert.match(run('protocolGnsExecutionRatePanel(rateTrades.slice(0,2))'),/No verified sells observed/);
 ctx.mixedRates=[...ctx.rateTrades,{...ctx.rateTrades[0],transaction:txId(3003),counter:{token:dai,units:'30'}}];
 assert.match(run('protocolGnsExecutionRatePanel(mixedRates)'),/Multiple counter contracts/);
@@ -166,8 +188,8 @@ assert.doesNotMatch(run('dailyMovementPanel("treasury","ledger")'),/All wallet s
 console.log('Swaps route, cost separation, all-history overlap deduplication, missing months, exact contract and buy/sell filters passed.');
 // All-history is opt-in. The loader must not alter the operational archive, and reports missing months.
 (async()=>{
-    const recent={schema:1,archive_months:['2026-11','2026-12','2026-12','bad'],wallet_exchange_candidates:ctx.report2.wallet_exchange_candidates};
-    const month={schema:1,archive_month:'2026-12',wallet_exchange_candidates:recent.wallet_exchange_candidates};
+    const recent={schema:1,archive_months:['2026-11','2026-12','2026-12','bad'],wallet_exchange_candidates:ctx.report2.wallet_exchange_candidates,daily:ctx.markRows};
+    const month={schema:1,archive_month:'2026-12',wallet_exchange_candidates:recent.wallet_exchange_candidates,daily:[{...ctx.markRows[0],price_usd:3}]};
     ctx.recentMock=recent;ctx.monthMock=month;
     run(`treasuryView='activity';const oldArchive=dailyGovernance;let swapFetches=[];freshText=async(file,useCache)=>{swapFetches.push([file,useCache]);if(file==='governance_daily.json')return JSON.stringify(recentMock);if(file==='governance-2026-12.json')return JSON.stringify(monthMock);throw Error('Missing');}`);
     await run('loadSwapHistory()');
@@ -175,6 +197,7 @@ console.log('Swaps route, cost separation, all-history overlap deduplication, mi
     assert.deepEqual(JSON.parse(run('JSON.stringify(swapFetches)')),[['governance_daily.json',false],['governance-2026-11.json',true],['governance-2026-12.json',true]]);
     assert.equal(run('swapHistoryArchive.missing.join()'),'2026-11');
     assert.equal(run('swapHistoryArchive.loaded.join()'),'2026-12');
+    assert.equal(run('swapHistoryArchive.marks.get(JSON.stringify([markRows[0].day,markRows[0].chain,markRows[0].token]))'),null);
     assert.equal(run('swapHistoryBusy'),false);
     ctx.manySwaps=Array.from({length:205},(_,i)=>({...swap(txId(2000+i))}));
     assert.equal(run('treasurySwapSelection(manySwaps,"Buy","2").items.length'),100);
