@@ -46,5 +46,26 @@ assert.equal(run(`overviewFinancialPeriod({holder_revenue_7d:500,holder_revenue_
 assert.match(run(`table(['Name','Amount'],[{label:'x',is_total:true},{name:'Total assets'},{chain:'Selected chain sum'}],r=>[esc(r.name||r.label||r.chain),'1'])`),/<tr class="total"><td[^>]*>x<\/td>[\s\S]*<tr><td[^>]*>Total assets<\/td>[\s\S]*<tr class="total"><td[^>]*>Selected chain sum/);
 assert.equal(run(`aggregateRowLabel('Total assets')`),false);assert.equal(run(`aggregateRowLabel('Four-chain sum')`),true);assert.equal(run(`aggregateRowLabel('Known priced subtotal')`),true);assert.equal(run(`aggregateRowLabel('Pool subtotal data')`),false);
 assert.match(fs.readFileSync('style.css','utf8'),/table tbody tr.total:hover>td/);
+// A new UTC day advances the selected window; previous totals are references only.
+ctx.midnightDays=Array.from({length:7},(_,i)=>[`2026-12-0${i+2}`,i+1]);
+run(`data.observed_at='2026-12-10T00:00:01Z';data.window_utc=['2026-12-03T00:00:00Z','2026-12-10T00:00:00Z'];
+    a().market_history={end_exclusive_utc:'2026-12-09T00:00:00Z',protocols:{'gains-network':{fees:{days:midnightDays},revenue:{days:midnightDays.map(([d,v])=>[d,v*2])}}}};
+    a().free_volume_history={end_exclusive_utc:'2026-12-09',venues:{gains:{days:midnightDays.map(([d,v])=>[d,v*100]),windows:{'7d':{value:2800,expected_days:7,observed_days:7}}}}};
+    var midnightG={fees_coverage_7d:6,revenue_coverage_7d:6,fees_7d:null,revenue_7d:null,volume_7d:null};
+    var midnightF=overviewFinancialPeriod(midnightG,'7d');`);
+assert.equal(run('midnightF.volume'),null);assert.equal(run('midnightF.fees'),null);assert.equal(run('midnightF.revenue'),null);
+let available=get("overviewFinancialAvailability(midnightG,'7d',midnightF)");
+assert.deepEqual(available.map(r=>r.count),[6,6,6]);
+assert.deepEqual(available.map(r=>r.reference.value),[2800,28,56]);
+assert.ok(available.every(r=>r.reference.from==='2026-12-02'&&r.reference.to==='2026-12-08'));
+let midnightHtml=run("overviewPeriodFinancialPanel(midnightG,'7d',midnightF)");
+assert.match(midnightHtml,/Previous complete periods · reference only/);assert.match(midnightHtml,/2026-12-02 – 2026-12-08/);assert.match(midnightHtml,/6\/7 days/);
+assert.equal(run("overviewFinancialAvailability(midnightG,'all',midnightF).length"),0);
+run(`a().market_history.protocols['gains-network'].fees.days=[...midnightDays,['2026-12-08',100],['2026-12-09',100],['2026-12-02',1]]`);
+available=get("overviewFinancialAvailability(midnightG,'7d',midnightF)");assert.equal(available.find(r=>r.key==='fees').reference,null);
+run(`a().market_history.protocols['gains-network'].fees.days=midnightDays.map(([d,v])=>[d,0])`);
+assert.equal(get("overviewFinancialAvailability(midnightG,'7d',midnightF)").find(r=>r.key==='fees').reference.value,0);
+assert.equal(run("overviewFinancialAvailability(midnightG,'7d',{volume:0,fees:0,revenue:0}).length"),0);
+console.log('Midnight rollover: selected period stays unavailable, separate dated historical references, duplicate conflict and genuine zero checks passed.');
 console.log('Overview all five reporting periods, APY selection, fixed-basis labels, missing coverage and aggregate styling passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

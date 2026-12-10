@@ -1169,15 +1169,56 @@ function revenueReliabilityPanel(g,p=valuationPeriod){
     return '<div class="callout revenue-reliability" role="note"><strong>'+ (r.review?'Revenue · review required':'Revenue · provider reported')+'</strong><p>DeFiLlama figures are not independently verified. '+(r.day?'Latest completed UTC day: '+esc(r.day)+'. ':'')+(r.flags.length?esc(r.flags.join(' · '))+'. ':'')+'</p>'+(r.sharp?'<p>Daily valuation multiples and peer ranking are withheld for review; raw provider figures remain visible.</p>':'')+independentRevenuePanel(p)+'</div>';
 }
 function revenueMultipleUnderReview(r,p){return r.protocol==='gains-network'&&p==='1d'&&revenueReliability(r,data.observed_at).sharp;}
+// A closed calendar window can be incomplete shortly after midnight UTC.
+// Keep older, date-labelled references separate from the selected-period totals.
+function overviewFinancialAvailability(g,p,f){
+    const days=overviewPeriodDays(p),end=Date.parse(String(data.observed_at||'').slice(0,10)+'T00:00:00Z'),day=86400000;
+    if(!days||!Number.isFinite(end))return [];
+    const date=t=>new Date(t).toISOString().slice(0,10),history=a().market_history||{},own=history.protocols?.['gains-network']||{},ocb=a().free_volume_history||{};
+    const series=(rows,cutoff)=>{
+        const map=new Map(),bad=new Set(),limit=Date.parse(String(cutoff||'').slice(0,10)+'T00:00:00Z');
+        if(!Number.isFinite(limit))return map;
+        for(const row of arr(rows)){
+            if(!Array.isArray(row)||row.length!==2||typeof row[0]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(row[0]))continue;
+            const t=Date.parse(row[0]+'T00:00:00Z'),v=row[1];
+            if(!Number.isFinite(t)||date(t)!==row[0]||t>=Math.min(limit,end))continue;
+            if(typeof v!=='number'||!Number.isFinite(v)||v<0||(map.has(t)&&map.get(t)!==v))bad.add(t);
+            else map.set(t,v);
+        }
+        for(const t of bad)map.delete(t);
+        return map;
+    };
+    const window=(map,stop)=>{let count=0,total=0;for(let t=stop-days*day;t<stop;t+=day)if(map.has(t)){count++;total+=map.get(t);}return {count,total};};
+    const fields=[['volume','Trading volume','OpenChainBench',ocb.venues?.gains?.days,ocb.end_exclusive_utc],['fees','Trading fees','DeFiLlama',own.fees?.days,history.end_exclusive_utc],['revenue','Protocol revenue','DeFiLlama',own.revenue?.days,history.end_exclusive_utc]];
+    return fields.filter(([key])=>f[key]===null).map(([key,label,source,rows,cutoff])=>{
+        const map=series(rows,cutoff),current=window(map,end),reported=num(g[key+'_coverage_'+p]);
+        // For volume the alternative series is distinct from the adapter coverage.
+        const aligned=String(data.window_utc?.[1]||data.observed_at||'').slice(0,10)===date(end);
+        const count=key!=='volume'&&aligned&&Number.isInteger(reported)&&reported>=0&&reported<=days?reported:map.size?current.count:null;
+        let reference=null;
+        for(let shift=1;shift<=30;shift++){
+            const stop=end-shift*day,w=window(map,stop);
+            if(w.count===days&&Number.isFinite(w.total)){reference={from:date(stop-days*day),to:date(stop-day),value:w.total};break;}
+        }
+        const latest=map.size?date(Math.max(...map.keys())):null;
+        return {key,label,source,count,days,latest,reference};
+    });
+}
+function overviewFinancialAvailabilityPanel(rows){
+    if(!rows.length)return '';
+    const refs=rows.filter(r=>r.reference);
+    return '<div class="overview-financial-availability"><p class="sub"><strong>Selected period unavailable or incomplete.</strong> '+rows.map(r=>esc(r.label+': '+(r.count===null?'coverage unavailable':r.count+'/'+r.days+' days')+(r.latest?' · last retained '+r.latest+' UTC':''))).join(' · ')+'</p>'+(refs.length?'<p class="sub"><strong>Previous complete periods · reference only</strong> (not the selected reporting period)</p>'+table(['Metric','Completed dates (UTC)','Reported value','Source'],refs,r=>[esc(r.label),esc(r.reference.from+' – '+r.reference.to),compact(r.reference.value),esc(r.source)]):'')+'</div>';
+}
 function overviewPeriodFinancialPanel(g,p,f){
-    const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', multiple=overviewRevenueMultiple(g,p);
+    const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', multiple=overviewRevenueMultiple(g,p),availability=overviewFinancialAvailability(g,p,f);
+    const missing=(key,normal)=>{const r=availability.find(x=>x.key===key);return r?((r.count===null?'Coverage unavailable':r.count+'/'+r.days+' days')+' · '+r.source):normal;};
     return panel('Protocol financials · '+label,'Reported trading metrics; DeFiLlama fees and revenue are not independently verified.',kpis(
-        kpi('Trading volume · '+label,compact(f.volume),f.volumeSource),
-        kpi('Trading fees · '+label,compact(f.fees),basis+' · DeFiLlama'),
-        kpi('Protocol revenue · '+label,compact(f.revenue),basis+' · DeFiLlama'),
-        kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':'Annualized · provider reported','Not P/E.'))+
+        kpi('Trading volume · '+label,compact(f.volume),missing('volume',f.volumeSource)),
+        kpi('Trading fees · '+label,compact(f.fees),missing('fees',basis+' · DeFiLlama')),
+        kpi('Protocol revenue · '+label,compact(f.revenue),missing('revenue',basis+' · DeFiLlama')),
+        kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':f.revenue===null?'Unavailable · revenue window incomplete':'Annualized · provider reported','Not P/E.'))+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
-        '<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
+        overviewFinancialAvailabilityPanel(availability)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
