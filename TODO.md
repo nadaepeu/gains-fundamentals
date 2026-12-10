@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.89: Show same-pin ApeChain multisig owner addresses, signature threshold and unpriced native APE custody; reject invalid or stale evidence and retain provisional accounting. Governance indexing and other treasury assets remain open.
 - [x] v4.88: Display pinned ApeChain custody candidates separately on Overview and Treasury, retain role labels and full bounded census table; no global treasury attribution.
 - [x] v4.87: Display pinned ApeChain holder census, exact coverage and concentration where reconciled; add official governance forum, voting and proposal process links. No treasury attribution.
 - [x] v4.86: Show same-pin ApeChain custody evidence without treasury attribution, and same-record 72h trader realization input coverage. Net trader profit, beneficial ownership and historical collateral identity remain unverified.

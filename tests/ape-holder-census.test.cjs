@@ -16,3 +16,11 @@ ctx.fixture.aggregates.supply_audit={apechain:ctx.pin,ape_custody_candidates:{..
 html=run('apeCustodyPanel()');assert.match(html,/Gains multisig candidate/);assert.match(html,/gTrade contract candidate/);assert.match(html,/Separate from treasury assets and global supply/);assert.match(html,/80\.00%|80%/);
 ctx.fixture.aggregates.supply_audit.ape_custody_candidates.block=122;assert.doesNotMatch(run('apeCustodyPanel()'),/Gains multisig candidate/);
 assert.match(src,/\$\{apeCustodyPanel\(\)\}/);assert.match(src,/protocolVaultAssetsPanel\(\)\+apeCustodyPanel\(\)/);
+const safe={...ctx.pin,status:'safe_interface_observed',address:'0x34f4911911a0883856e8d15e99fda2d8e0fdbf60',owners:['0x'+'5'.repeat(40),'0x'+'6'.repeat(40)],threshold:2,native_ape:'0'};
+ctx.fixture.aggregates.supply_audit.ape_safe=safe;
+html=run('apeCustodyPanel()');assert.match(html,/ApeChain multisig evidence/);assert.match(html,/2 of 2/);assert.match(html,/Native APE/);assert.match(html,/0x5555/);assert.match(html,/does not prove|do not prove/);
+safe.threshold=3;assert.doesNotMatch(run('apeCustodyPanel()'),/0x5555|3 of 2/);
+safe.threshold=2;safe.owners[1]=safe.owners[0];assert.doesNotMatch(run('apeCustodyPanel()'),/0x5555|2 of 2/);
+safe.owners[1]='0x'+'6'.repeat(40);safe.block=122;assert.doesNotMatch(run('apeCustodyPanel()'),/0x5555|2 of 2/);
+safe.block=123;safe.status='safe_interface_unavailable';safe.native_ape='42';html=run('apeCustodyPanel()');assert.match(html,/42/);assert.doesNotMatch(html,/0x5555|2 of 2/);
+console.log('Pinned ApeChain Safe evidence passed.');

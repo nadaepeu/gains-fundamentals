@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.88';
+const DASHBOARD_VERSION='4.89';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -569,12 +569,25 @@ function apeCustodyDetails(au){
 }
 // Scoped provisional roles never feed the balance sheet or global supply.
 function apeCustodyRole(r){return ({multisig_candidate:'Gains multisig candidate',trading_contract_candidate:'gTrade contract candidate',dex_pool:'Camelot pool custody'})[r.custody_role]||'';}
+// Observed Safe interface responses do not establish beneficial ownership.
+function apeSafeDetails(au){
+    const pin=au.apechain||{},q=au.ape_safe||{};
+    if(!Object.keys(q).length)return '';
+    const valid=pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&q.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&String(q.block_hash||'').toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(q.token)===addressKey(pin.token)&&addressKey(q.address)&&['safe_interface_observed','safe_interface_unavailable','inconsistent_safe_response'].includes(q.status);
+    const owners=arr(q.owners),keys=owners.map(addressKey),t=q.threshold;
+    const safe=valid&&q.status==='safe_interface_observed'&&owners.length>0&&owners.length<=100&&keys.every(k=>k&&!/^0x0{39}[01]$/i.test(k))&&new Set(keys).size===owners.length&&Number.isSafeInteger(t)&&t>=1&&t<=owners.length;
+    const native=valid&&num(q.native_ape)!==null&&num(q.native_ape)>=0?vaultAmount(q.native_ape):'—';
+    return '<details class="holdings-detail" data-pref="supply/ape-safe"><summary>ApeChain multisig evidence</summary>'+kpis(kpi('Signature threshold',safe?`${fmt(t,0)} of ${fmt(owners.length,0)}`:'—'),kpi('Native APE',native,'Unpriced custody'))+
+        (valid?'<p class="sub">Candidate: '+assetContractCell('apechain',q.address,'Safe interface')+' · '+esc(safe?'Consistent pinned owner and threshold responses':q.status==='inconsistent_safe_response'?'Inconsistent Safe responses':'Safe interface unavailable')+'</p>':'<p class="sub">No usable current pinned multisig evidence.</p>')+
+        (safe?table(['Observed owner'],owners,v=>[assetContractCell('apechain',v,v.slice(0,8)+'…'+v.slice(-4))]):'')+
+        '<p class="sub">Owner addresses and threshold do not prove signer identities, exclusive control, enabled modules or beneficial ownership. Native APE is not included in treasury totals.</p></details>';
+}
 function apeCustodyPanel(){
     const au=audit(),pin=au.apechain||{},c=au.ape_custody_candidates||{};
-    if(!Object.keys(c).length)return '';
+    if(!Object.keys(c).length&&!Object.keys(au.ape_safe||{}).length)return '';
     const valid=pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&c.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&String(c.block_hash||'').toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(c.token)===addressKey(pin.token)&&['partial','reconciled'].includes(c.status);
     const rows=valid?arr(c.custody_candidates).filter(r=>addressKey(r.address)&&apeCustodyRole(r)).slice(0,3):[];
-    return panel('ApeChain custody candidates','Separate from treasury assets and global supply.',(rows.length?table(['Address / role','Pinned GNS','Share of supply'],rows,r=>[assetContractCell('apechain',r.address,apeCustodyRole(r)),vaultAmount(r.balance_gns),pct(safeRatio(r.balance_gns,c.supply_gns,100))]):'<p class="sub">No usable pinned custody observations.</p>')+'<p class="sub">Provisional research attribution; Safe signers, trading obligations, LP ownership and bridge backing remain unverified. <a href="#supply/bridges">Holder evidence</a></p>');
+    return panel('ApeChain custody candidates','Separate from treasury assets and global supply.',(rows.length?table(['Address / role','Pinned GNS','Share of supply'],rows,r=>[assetContractCell('apechain',r.address,apeCustodyRole(r)),vaultAmount(r.balance_gns),pct(safeRatio(r.balance_gns,c.supply_gns,100))]):'<p class="sub">No usable pinned custody observations.</p>')+apeSafeDetails(au)+'<p class="sub">Provisional research attribution; signer identities, trading obligations, LP ownership and bridge backing remain unverified. <a href="#supply/bridges">Holder evidence</a></p>');
 }
 // The census is a separate view of physical custody; never add it to treasury totals.
 function apeHolderCensus(au){
@@ -598,7 +611,7 @@ function apePanel(){
     return panel('ApeChain GNS reconciliation','Canonical route only. Unmatched inventory is excluded from primary valuation; global circulation remains unverified.',
         kpis(kpi('ApeChain observed GNS',fmt(au.apechain?.effective_supply,6),({fresh_complete:'Fresh complete inventory',fresh_incomplete:'Fresh incomplete inventory',stale_observation:'Stale observation · excluded',pin_unverified:'Pin unverified',unavailable:'Unavailable'})[au.apechain?.inventory_status]||'Inventory status not collected'),kpi('Attributed gateway escrow',fmt(b.escrow_gns,6),'GNS'),kpi('Backing residual',residual,'GNS · exact'),kpi('Canonical mapping',mapping,b.state||'Not collected'))+
         (mismatch?callout('The observed gateway mapping differs from the configured route. The alternate child token and its backing require independent verification.'):'')+
-        table(['Valuation basis','Effective GNS','Market cap'],[['Four-chain estimate',au.four_chain_effective_supply,m.four_chain_market_cap_usd],['Five-chain sum (possible double count)',m.apechain_inclusive_supply_gns,m.apechain_inclusive_market_cap_usd],['Five-chain net of identified escrow',m.apechain_escrow_adjusted_supply_gns,m.apechain_escrow_adjusted_market_cap_usd],['Primary valuation basis',m.effective_supply_gns,m.market_cap_usd]],r=>[esc(r[0]),fmt(r[1],6),usd(r[2])])+apeMappingDetails(b)+apeCustodyDetails(au)+apeHolderCensus(au)+
+        table(['Valuation basis','Effective GNS','Market cap'],[['Four-chain estimate',au.four_chain_effective_supply,m.four_chain_market_cap_usd],['Five-chain sum (possible double count)',m.apechain_inclusive_supply_gns,m.apechain_inclusive_market_cap_usd],['Five-chain net of identified escrow',m.apechain_escrow_adjusted_supply_gns,m.apechain_escrow_adjusted_market_cap_usd],['Primary valuation basis',m.effective_supply_gns,m.market_cap_usd]],r=>[esc(r[0]),fmt(r[1],6),usd(r[2])])+apeMappingDetails(b)+apeCustodyDetails(au)+apeSafeDetails(au)+apeHolderCensus(au)+
         `<p class="sub">${esc(m.apechain_status||'Awaiting new collector evidence')} · ${link(b.source||'https://arbiscan.io/tx/0x8292274a1b4c433a27736c05e3f541cfa5d804eebdb401211d5dfe9ba38bd8c7','Historical GNS deposit')} · ApeChain pin: ${num(au.apechain?.timestamp)===null?'—':dt(new Date(Number(au.apechain.timestamp)*1000).toISOString())}</p>`);
 }
 function bridgeDeliveryPanel(){const q=audit().delivery_summary;if(!q)return '';return panel('Verified bridge deliveries','Bounded recent matched receipts only, not a daily or lifetime bridge total. No global issuance adjustment is made.',kpis(kpi('Matched deliveries',fmt(q.matched_deliveries,0)),kpi('Observed bridged GNS',fmt(q.observed_matched_gns,6)),kpi('Conflicting candidates excluded',fmt(q.conflicting_candidates,0)),kpi('Rejected evidence rows',fmt(q.rejected_rows,0)))+table(['Source','Destination','Deliveries','Matched GNS'],arr(q.routes),r=>[esc(chain(r.source_chain)),esc(chain(r.destination_chain)),fmt(r.deliveries,0),fmt(r.matched_gns,6)]));}
