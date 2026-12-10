@@ -16,3 +16,7 @@ console.log('Historical bridge index coverage and pending evidence passed.');
 assert.match(run('renderPage("supply")'),/<h1>/);
 assert.match(run('supplyPage.toString()'),/bridgeIndexPanel\(\)/);
 if(process.env.METRICS_FIXTURE){ctx.legacy=JSON.parse(fs.readFileSync(process.env.METRICS_FIXTURE,'utf8'));run('data=validate(legacy)');assert.equal(run('bridgeIndexPanel()'),'');html=run('supplyPage("bridges")');assert.match(html,/Retained bridge deliveries/);assert.doesNotMatch(html,/Historical bridge event index/);console.log('Uploaded legacy metrics bridge route passed.');}
+run(`audit().apechain_bridge={gateway:'0x'+'1'.repeat(40),active_gateway:'0x'+'1'.repeat(40),child_token:'0x'+'2'.repeat(40),mapped_child:'0x'+'3'.repeat(40),root_token:'0x'+'4'.repeat(40),mapped_root:null,observed_gateway_balance_gns:'100',mapping_matches:null,state:'rpc_read_failed'}`);
+html=run('apePanel()');assert.match(html,/Canonical mapping evidence/);assert.match(html,/Mismatch/);assert.match(html,/Observed gateway balance/);assert.match(html,/diagnostic only/);assert.match(html,/data-address="0x3333333333333333333333333333333333333333"/);assert.match(html,/Unavailable/);
+run('audit().apechain_bridge.escrow_minus_child_supply="0.000000000000000001"');assert.match(run('apePanel()'),/0\.000000000000000001/);
+console.log('Partial mapping evidence, direct address links and exact residual passed.');
