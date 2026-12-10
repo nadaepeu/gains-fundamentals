@@ -115,13 +115,26 @@ def http_benchmark(browser, assets, publication, viewport, runs):
             try:
                 for visit in ('cold','repeat'):
                     offset=len(requests)
-                    page.goto(origin+'/#overview',wait_until='domcontentloaded',timeout=30000)
+                    if visit == 'cold':
+                        page.goto(origin+'/#overview',wait_until='domcontentloaded',timeout=30000)
+                    else:
+                        # Same URL with a hash can be a same-document navigation.
+                        # Reload guarantees a fresh JS heap but retains CacheStorage.
+                        page.reload(wait_until='domcontentloaded',timeout=30000)
+                    time_origin=page.evaluate('performance.timeOrigin')
+                    if visit == 'cold':
+                        cold_origin=time_origin
+                    else:
+                        assert time_origin != cold_origin, 'Repeat visit did not reload the document'
                     page.wait_for_selector('.overview-dashboard',timeout=30000)
+                    ready=page.evaluate('performance.now()')
                     page.wait_for_function('!loading && !checking',timeout=30000)
+                    settled=page.evaluate('performance.now()')
                     page.evaluate('async()=>{await diskWrites;}')
-                    ms=page.evaluate('performance.now()')
+                    persisted=page.evaluate('performance.now()')
                     sent=requests[offset:]
-                    result.append({'visit':visit,'ready_ms':round(ms,2),'requests':len(sent),'response_body_bytes':sum(n for _,n in sent),
+                    result.append({'visit':visit,'ready_ms':round(ready,2),'settled_ms':round(settled,2),
+                        'cache_drained_ms':round(persisted,2),'requests':len(sent),'response_body_bytes':sum(n for _,n in sent),
                         'metrics_requests':sum(name.startswith('metrics') for name,_ in sent),
                         'metrics_bytes':sum(n for name,n in sent if name.startswith('metrics')),**notification_test(page)})
                     assert not errors,errors
@@ -141,13 +154,13 @@ def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox','--disable-dev-shm-usage'])
         try:
-            result={'mode':'isolated full-snapshot parse/render; no network or cache timings' if args.isolated else 'local HTTP navigation; no external calls or throttling',
+            result={'mode':'isolated full-snapshot parse/render; no network or cache timings' if args.isolated else 'local HTTP cold/reload; no external calls or throttling; ready includes selector polling, cache_drained includes optional background persistence',
                     'browser':browser.version,'runs':args.runs,'viewports':{}}
             for name,viewport in VIEWPORTS.items():
                 rows=(isolated if args.isolated else http_benchmark)(browser,args.assets_dir,args.publication_dir,viewport,args.runs)
                 key='parse_render_ms' if args.isolated else 'ready_ms'
                 medians=({'median_parse_render_ms':statistics.median(r[key] for r in rows)} if args.isolated else
-                         {visit+'_median_ready_ms':statistics.median(r[key] for r in rows if r['visit']==visit) for visit in ('cold','repeat')})
+                         {visit+'_median_'+metric:statistics.median(r[metric] for r in rows if r['visit']==visit) for visit in ('cold','repeat') for metric in ('ready_ms','settled_ms','cache_drained_ms','metrics_bytes','metrics_requests')})
                 result['viewports'][name]={'viewport':viewport,'observations':rows,**medians}
             print(json.dumps(result,indent=2))
         finally: browser.close()

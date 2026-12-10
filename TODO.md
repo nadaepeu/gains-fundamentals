@@ -9,7 +9,8 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.62: Show unscanned liquidity/swap pools, internal gaps, head lag and omitted windows; older snapshots without event fields remain unavailable.
 - [x] v4.60: Require identified DEX NFT owners to match the configured treasury address before reporting protocol-attributed principal. Other principal and beneficial ownership remain unverified.
 - [ ] Verify fresh Monitor 0.7.105+ event/swap history, historical depth and liquidity distribution against production publication; recover missing daily profiles without inferring gaps.
-- [ ] Validate browser cache and desktop/mobile performance on deployed Pages.
+- [x] v4.65: Queue bounded verified disk-cache writes off the metrics assembly path; benchmark real cold/reload visits separately from background persistence.
+- [ ] Validate browser cache and desktop/mobile performance on deployed Pages; local HTTP navigation blocked in the patch environment.
 - [ ] Reconcile independent fee allocations, historical settlement and bridge-adjusted circulation before reporting complete revenue or global supply.
 - [ ] Show signed current gross open PnL in original collateral units (GNS, WETH, USDC, etc.) alongside USD and ROI in Positions, rankings and per-collateral breakdowns. Preserve native PnL when only the collateral USD mark is missing; never sum unlike assets or label gross estimates as net PnL.
 - [x] Reorganize Vault Health into current health, native staked capital graphs, performance, rewards, LP locks, mint/burn, governance removals, coverage history and accounting. Historical coverage uses linear axes only.
