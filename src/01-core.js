@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.49';
+const DASHBOARD_VERSION='4.50';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -12,7 +12,9 @@ function redactIpText(value){
 }
 function privateSourceLink(v){if(typeof v!=='string')return false;if(redactIpText(v)!==v)return true;try{const decoded=decodeURIComponent(v);if(redactIpText(decoded)!==decoded)return true;if(typeof URL==='function'){const host=new URL(v).hostname;return redactIpText(host)!==host;}}catch{}return false;}
 const $=id=>document.getElementById(id), arr=v=>Array.isArray(v)?v:[], esc=v=>redactIpText(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), num=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
-const fmt=(v,d=2)=>num(v)===null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}), usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+fmt(Math.abs(Number(v))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+compactAmountLabel(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
+// Cache display formatters; preserve small nonzero USD values instead of displaying $0.
+const fmt=(()=>{const cache=new Map();return (v,d=2)=>{const n=num(v);if(n===null)return '—';if(!cache.has(d))cache.set(d,new Intl.NumberFormat('en-US',{maximumFractionDigits:d,minimumFractionDigits:0}));return cache.get(d).format(n===0?0:n);};})();
+const usd=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+(Math.abs(Number(v))>0&&Math.abs(Number(v))<.01?compactAmountLabel(Math.abs(Number(v))):fmt(Math.abs(Number(v)))), compact=v=>num(v)===null?'—':(Number(v)<0?'−':'')+'$'+compactAmountLabel(Math.abs(Number(v))), pct=v=>num(v)===null?'—':fmt(v)+'%', signed=v=>num(v)===null?'—':(Number(v)>0?'+':'')+fmt(v), yes=v=>v===true?'Yes':v===false?'No':'—';
 // Shared display-only formatter; preserve small nonzero values and reuse Intl formatters.
 const compactNumberFormat=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
 function compactAmountLabel(value){const n=num(value);if(n===null)return '—';const abs=Math.abs(n);return (n<0?'−':'')+(abs>=1000?compactNumberFormat.format(abs):abs>0&&abs<0.0001?abs.toExponential(2):fmt(abs,abs<1?Math.max(4,Math.ceil(-Math.log10(abs||1))+2):2));}
@@ -35,6 +37,8 @@ const tone=(v,higher=true)=>num(v)===null||Number(v)===0?'':(Number(v)>0)===high
 const colored=(text,v,higher=true)=>`<span class="metric-change${tone(v,higher)}">${esc(text)}</span>`;
 const kpi=(l,v,s='',tip='',change=null,higher=true,sources=[])=>`<div class="kpi${tone(change,higher)}"><div class="label">${esc(l)}${info(tip)}</div><div class="value${/^[−$+\d][\d,.%× GNSMKBT$−+-]*$/i.test(String(v))?' numeric-value':''}" style="--value-len:${Math.max(1,String(v??'—').length)}">${esc(v)}</div><small>${esc(s)}</small>${sources.length?`<div class="kpi-sources">${sources.map(([url,label])=>link(url,label)).join(' · ')}</div>`:''}</div>`;
 const tokenKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);if(n===null)return kpi(label,'—',sub,tip,change,higher,sources);const short=compactAmountLabel(n);return kpi(label,short,sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value))+'" class="value');};
+// KPI values are plain text. Use this adapter, not the table-cell HTML formatter.
+const dollarKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);return n===null?kpi(label,'—',sub,tip,change,higher,sources):kpi(label,compact(n),sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value)+' USD')+'" class="value');};
 const kpis=(...items)=>`<div class="kpis">${items.join('')}</div>`;
 // Keep source tables and calculations available without putting them in the default view.
 let lazyResearchActive=false, lazyResearchBodies=new Map();
