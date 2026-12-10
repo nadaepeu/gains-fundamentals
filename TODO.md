@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.84: Show historical bridge contract-event range and lookup coverage, retained pending/failed source-burn examples and unknown coverage. No inferred in-flight balances or global issuance.
 - [x] v4.83: Display GFARM2 payment candidates and unmatched payout evidence separately from direct mint totals, with native asset units and transaction links. No assumed manual eligibility.
 - [x] v4.82: Show pinned EIP-1967 implementation targets and runtime fingerprints, and grouped duplicate NFT receipt candidates with network-specific transaction links. Other proxy patterns and original-wrapper mapping remain unverified.
 - [x] v4.81: Display runtime bytecode fingerprints and reverse legacy recipient mint screening with independent index coverage. Proxy implementation and caller attribution remain unverified.
