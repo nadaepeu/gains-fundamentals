@@ -388,12 +388,12 @@ function liquidityDisplayBins(bands,spot,detail=40,window=null){
         return edges.slice(1).map((hi,i)=>{const lo=edges[i];return {lo,hi,l:b.l,gns:alloc(b.gns_in_band,lo,hi,true),quote:alloc(b.quote_in_band,lo,hi,false),side:hi<=spot?'quote':'gns'};});
     });
 }
-function dexPoolProfiles(){
+function dexPoolProfiles(scope=filtered){
     const d=a().gns_distribution||{}, p=d.dex_liquidity_ranges||{}, map=new Map(), key=r=>r.chain+'/'+String(r.address||'').toLowerCase();
-    for(const r of filtered(arr(d.rows).filter(r=>r.category==='dex')))map.set(key(r),{...r,status:'not_collected',balance_status:r.status,custody_block:r.block,custody_hash:r.block_hash});
-    for(const r of filtered(arr(p.excluded)))map.set(key(r),{...map.get(key(r)),...r,status:r.reason||'unverified_pool'});
-    for(const r of filtered(arr(p.rows)))map.set(key(r),{...map.get(key(r)),...r});
-    for(const r of filtered(arr(d.dex_custody?.rows))){const k=key(r),p=map.get(k);if(p)map.set(k,{...p,quote_custody:r});}
+    for(const r of scope(arr(d.rows).filter(r=>r.category==='dex')))map.set(key(r),{...r,status:'not_collected',balance_status:r.status,custody_block:r.block,custody_hash:r.block_hash});
+    for(const r of scope(arr(p.excluded)))map.set(key(r),{...map.get(key(r)),...r,status:r.reason||'unverified_pool'});
+    for(const r of scope(arr(p.rows)))map.set(key(r),{...map.get(key(r)),...r});
+    for(const r of scope(arr(d.dex_custody?.rows))){const k=key(r),p=map.get(k);if(p)map.set(k,{...p,quote_custody:r});}
     return [...map.values()];
 }
 function poolInventoryComparison(r,modeled){
@@ -406,7 +406,7 @@ function dexFullRange(r){return r.status==='observed_window'&&r.window_only===fa
 function dexQuoteAsset(r){const symbol=r.quote_currency||'';if(symbol&&!addressKey(symbol))return symbol;const tokens=String(r.pair||'').split('/').map(x=>x.trim());return tokens.length===2&&tokens.some(t=>t.toUpperCase()==='GNS')?tokens.find(t=>t.toUpperCase()!=='GNS')||symbol:symbol||r.quote_token||'Unknown quote asset';}
 function dexQuoteMark(r){const mark=num(r.quote_price_usd),stamp=num(r.quote_price_timestamp),ts=num(r.timestamp);return mark>0&&stamp!==null&&ts!==null&&Math.abs(stamp-ts)<=3600?mark:null;}
 function dexQuoteCustody(r,modeled){const balance=num(r.contract_balance_quote),known=num(modeled),mark=dexQuoteMark(r),asset=dexQuoteAsset(r);if(balance===null||balance<0||known===null||known<0||!r.block_hash||!Number.isInteger(r.block))return '';return kpis(kpi('Pool '+asset+' balance',compactAmountLabel(balance),mark!==null?compact(balance*mark)+' · same pinned block':'Same pinned block'),kpi(asset+' not attributed by profile',compactAmountLabel(balance-known),'May include fees or unmodeled balances'),kpi('Modeled '+asset+' / balance',balance>0?pct(100*known/balance):'—','Not executable depth'));}
-function dexInventoryAggregate(profiles,zoom="full"){
+function dexInventoryAggregate(profiles,zoom="full",chart=true){
     const pools=[],assets=new Map(),parts=[],seen=new Set(),unallocated=[];let duplicates=0;
     const nonneg=v=>{const n=num(v);return n!==null&&n>=0?n:null;};
     for(const r of profiles){
@@ -435,7 +435,7 @@ function dexInventoryAggregate(profiles,zoom="full"){
         if(!Number.isFinite(g)||!Number.isFinite(q))continue;
         const row={...r,g,q,mark,full:dexFullRange(r),reserve,priceCovered:false};pools.push(row);
         if(r.quote_token){const k=r.chain+'/'+String(r.quote_token).toLowerCase(),a=assets.get(k)||{chain:r.chain,token:r.quote_token,symbol:dexQuoteAsset(r),pools:0,full:0,quote:0,marked:0,usd:0,rangeQuote:0,reserveQuote:0,contractQuote:0,contractPools:0,contractModeledQuote:0};a.pools++;a.full+=row.full?1:0;a.quote+=q;if(reserve)a.reserveQuote+=q;else a.rangeQuote+=q;const cb=nonneg(r.contract_balance_quote);if(cb!==null){a.contractPools++;a.contractQuote+=cb;a.contractModeledQuote+=q;}if(mark!==null){a.marked++;a.usd+=q*mark;}assets.set(k,a);}
-        if(reserve||mark===null)continue;
+        if(!chart||reserve||mark===null)continue;
         const normalized=[];let valid=true;
         for(const b of amounts){for(const [side,v] of [['g',b.g],['q',b.q]]){
             if(v===0)continue;const lo=(b.discrete?b.lo:side==='g'?Math.max(b.lo,spot):b.lo)*mark,hi=(b.discrete?b.hi:side==='g'?b.hi:Math.min(b.hi,spot))*mark;
@@ -696,8 +696,8 @@ function dexCustomTargetPanel(profiles,observed,custody){
     return `<div class="dex-custom-target">${controls}<p class="sub">${title} to ${esc('$'+dexPriceText(target))} · ${esc(fmt((target/ref-1)*100,2))}% vs reference · modeled subset, not an executable quote.</p>${kpis(tokenKpi(side==='buy'?'GNS acquired':'GNS sold',d.g,d.modeled+'/'+d.total+' pools modeled'),dollarKpi(side==='buy'?'Quote capital deposited':'Quote capital received',d.usd,'Gross USD, before fees'),kpi('Known custody modeled',c.share===null?'—':pct(c.share),d.already+' pools already beyond target'))}${table(['Pool','GNS units','Quote units','Asset','Quote USD','Status'],d.rows,r=>[esc(chain(r.pool.chain)+' · '+(r.pool.venue||'DEX')+' · '+(r.pool.pair||r.pool.address)),vaultAmount(r.g),vaultAmount(r.q),esc(dexQuoteAsset(r.pool)),vaultDollar(r.usd),esc(r.status)])}${dexTargetFeeDetails(d,target,side)}</div>`;
 }
 // Ownership attribution is a same-pin principal comparison, not pool custody.
-function dexOwnershipRows(profiles){
-    const models=dexInventoryAggregate(profiles,'full').pools,pins=new Map(arr(data.chains).map(r=>[r.chain,r])),positions=arr(data.dex_positions),ids=new Map();
+function dexOwnershipRows(profiles,models=dexInventoryAggregate(profiles,'full').pools){
+    const pins=new Map(arr(data.chains).map(r=>[r.chain,r])),positions=arr(data.dex_positions),ids=new Map();
     for(const p of positions){const k=p.chain+'/'+addressKey(p.manager)+'/'+String(p.id);ids.set(k,(ids.get(k)||0)+1);}
     return models.filter(r=>r.full||r.reserve).map(r=>{
         const pin=pins.get(r.chain),gns=addressKey(r.gns_token),quote=addressKey(r.quote_token),pool=addressKey(r.address),matched=positions.filter(p=>p.chain===r.chain&&addressKey(p.pool)===pool);

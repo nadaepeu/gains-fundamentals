@@ -492,6 +492,8 @@ const OVERVIEW_UNUSED_FIELDS=new Set(['root:benchmarks','root:history','root:leg
 function overviewProjection(f){
     if(!OVERVIEW_PROJECTED_FIELDS.has(f.scope+':'+f.key)||!Object.hasOwn(f,'overview_v1'))return false;
     const v=f.overview_v1;
+    // Old projections lack principal totals; load full distribution for the new ownership metric.
+    if(f.key==='gns_distribution'&&!Object.hasOwn(v||{},'dex_principal_inventory'))return false;
     if(f.key==='address_aliases')return Array.isArray(v?.rows);
     return f.scope==='root'?Array.isArray(v)&&v.every(r=>r?.protocol==='gains-network'):!!v&&typeof v==='object'&&!Array.isArray(v);
 }

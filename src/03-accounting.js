@@ -1235,6 +1235,58 @@ function overviewReportingControl(p){
     const window=days&&Number.isFinite(end)?date(end-days*86400000)+' – '+date(end-86400000)+' (completed days)':p==='all'?'Provider lifetime or available recovered history, depending on metric':'dates unavailable';
     return `<section class="overview-period-control" aria-label="Overview reporting period"><div class="overview-period-main">${selector('valuationPeriod',periodOptions,p)}<div class="overview-period-window" role="status"><strong>${esc(overviewPeriodLabel(p))}</strong><span>${esc(window)}</span></div></div><div class="overview-period-guide"><div class="period-scope-full"><span><strong>Updates:</strong> volume, fees, revenue, valuation multiples, settlement P&amp;L, vault APY, rewards and holdings history.</span><span><strong>Unchanged:</strong> current balances, prices, vault coverage, open positions, rolling 24h trades and the recent 30-day P&amp;L chart.</span></div><div class="period-scope-mobile"><p>Updates financials, settlement P&amp;L and historical metrics. Current balances and risk stay unchanged.</p><details><summary>Reporting period details</summary><p>Volume, fees, revenue, valuation multiples, settlement P&amp;L, vault APY, rewards and holdings history follow this control. Current balances, prices, vault coverage, open positions, rolling 24h trades and recent 30-day P&amp;L do not.</p></details></div></div></section>`;
 }
+// Current snapshot only; aggregate over comparable, fully priced principal, not custody.
+function overviewDexOwnership(){
+    const dist=a().gns_distribution||{},compactInventory=dist.dex_principal_inventory,pins=new Map(arr(data.chains).map(p=>[p.chain,p]));
+    let models=[],candidates=0;
+    if(compactInventory!==undefined){
+        if(compactInventory?.schema===1&&compactInventory.observed_at===data.observed_at){
+            candidates=num(compactInventory.candidate_pools);models=arr(compactInventory.pools).filter(p=>['concentrated_ticks','constant_product','liquidity_book'].includes(p.kind)).map(p=>({...p,g:num(p.gns),q:num(p.quote),quoteUsd:num(p.quote_usd),full:true}));
+        }
+    }else{
+        // Legacy full JSON fallback. Skip histogram generation: only totals are needed.
+        const profiles=dexPoolProfiles(rows=>rows);candidates=profiles.length;
+        const counts=new Map();for(const p of arr(dist.dex_liquidity_ranges?.rows)){const k=p.chain+'/'+addressKey(p.address);counts.set(k,(counts.get(k)||0)+1);}
+        models=dexInventoryAggregate(profiles.filter(p=>counts.get(p.chain+'/'+addressKey(p.address))===1),'full',false).pools.filter(p=>p.full||p.reserve).map(p=>({...p,quoteUsd:p.q===0?0:p.mark===null?null:p.q*p.mark}));
+    }
+    const key=p=>p.chain+'/'+addressKey(p.address),counts=new Map();for(const p of models)counts.set(key(p),(counts.get(key(p))||0)+1);
+    models=models.filter(p=>{const pin=pins.get(p.chain),g=addressKey(p.gns_token),q=addressKey(p.quote_token),timestamp=Date.parse(pin?.utc)/1000;
+        return counts.get(key(p))===1&&addressKey(p.address)&&g&&q&&g!==q&&g===addressKey(pin?.token)&&Number.isSafeInteger(p.block)&&p.block===pin?.block&&!!p.block_hash&&p.block_hash===pin?.block_hash&&Number.isFinite(timestamp)&&num(p.timestamp)===timestamp&&Number.isFinite(p.g)&&p.g>=0&&Number.isFinite(p.q)&&p.q>=0;
+    });
+    const ref=priceMark(),stamp=num(audit().valuation?.price_timestamp),now=Date.parse(data.observed_at)/1000,priceOk=ref>0&&stamp!==null&&Number.isFinite(now)&&Math.abs(now-stamp)<=3600,rows=dexOwnershipRows([],models),priced=rows.filter(x=>priceOk&&Number.isFinite(x.r.quoteUsd)&&x.r.quoteUsd>=0&&(x.r.q===0?x.r.quoteUsd===0:x.r.quoteUsd>0)&&Number.isFinite(x.r.g*ref+x.r.quoteUsd)),matched=priced.filter(x=>x.gns!==null);
+    const value=x=>x.r.g*ref+x.r.quoteUsd,own=x=>Math.min(x.gns,x.r.g)*ref+(x.r.q>0?Math.min(x.quote,x.r.q)/x.r.q*x.r.quoteUsd:0),total=priced.length?priced.reduce((n,x)=>n+value(x),0):null,identified=matched.length?matched.reduce((n,x)=>n+own(x),0):null,matchedTotal=matched.length?matched.reduce((n,x)=>n+value(x),0):null;
+    return {total,identified,share:safeRatio(identified,total,100),matchedShare:safeRatio(identified,matchedTotal,100),matched:matched.length,priced:priced.length,modeled:models.length,candidates};
+}
+// Holdings are redemption claims on ordinary vault shares, not surplus or original deposits.
+function overviewVaultOwnership(){
+    const pins=new Map(arr(data.chains).map(p=>[p.chain,p])),vaults=arr(data.vaults),evidence=a().vault_share_observations,modern=evidence!==undefined,holdings=modern?(evidence?.schema===1&&evidence.observed_at===data.observed_at?arr(evidence.rows):[]):arr(data.vault_holdings),key=r=>r.chain+'/'+addressKey(r.contract),counts=new Map();
+    for(const v of vaults)counts.set(key(v),(counts.get(key(v))||0)+1);
+    let total=0,identified=0,priced=0,matched=0,positive=0;
+    for(const v of vaults){const pin=pins.get(v.chain),claim=num(v.lp_claims),supply=num(v.share_supply),price=num(v.price_usd),mark=num(v.price_timestamp),ts=Date.parse(pin?.utc)/1000;
+        if(counts.get(key(v))!==1||!addressKey(v.contract)||!addressKey(v.asset)||!Number.isSafeInteger(v.block)||v.block!==pin?.block||!v.block_hash||v.block_hash!==pin?.block_hash||v.block_utc!==pin.utc||claim===null||claim<0||supply===null||supply<0||(supply===0&&claim!==0)||!(price>0)||mark===null||!Number.isFinite(ts)||Math.abs(mark-ts)>3600||!Number.isFinite(claim*price))continue;
+        total+=claim*price;priced++;
+        const wallet=addressKey(pin.configured_treasury),rows=holdings.filter(h=>key(h)===key(v)&&wallet&&addressKey(h.wallet)===wallet);
+        if(rows.length!==1)continue;
+        const h=rows[0],shares=num(h.shares),underlying=num(h.underlying),dec=v.asset_decimals;
+        if(modern&&(h.block!==pin.block||h.block_hash!==pin.block_hash)||shares===null||shares<0||shares>supply||underlying===null||underlying<0||underlying>claim||!Number.isInteger(dec)||dec<0||dec>36)continue;
+        const expected=supply>0?shares/supply*claim:0;
+        if(Math.abs(underlying-expected)>Math.max(2*10**(-dec),Math.abs(expected)*1e-8)||!Number.isFinite(underlying*price))continue;
+        identified+=underlying*price;matched++;if(shares>0)positive++;
+    }
+    const complete=modern&&priced>0&&matched===priced&&priced===vaults.length;
+    // Legacy publication omitted zero and failed reads. A zero subtotal without complete coverage is not a known zero.
+    const known=positive>0||complete?identified:null;
+    return {total:priced?total:null,identified:known,share:safeRatio(known,priced?total:null,100),matched,priced,count:vaults.length,positive,complete};
+}
+function overviewOwnershipPanel(){
+    const d=overviewDexOwnership(),v=overviewVaultOwnership(),dCoverage=d.matched+' matched · '+d.priced+'/'+(d.candidates??'—')+' pools priced',vCoverage=v.matched+'/'+v.priced+' priced vaults read';
+    return panel('Protocol liquidity ownership','Identified treasury positions only; OC excluded from vault claims.',kpis(
+        kpi('Identified POL / DEX',pct(d.share),dCoverage,'USD-weighted identified treasury LP principal divided by all fully priced, same-pin full-range modeled DEX principal. Missing ownership is not zero; this is a minimum identified share of the modeled subset, not total DEX market TVL. Collectibles excluded. '+d.modeled+'/'+(d.candidates??'unknown')+' candidate pools modeled. Matched-pool-only share: '+pct(d.matchedShare)+'.'),
+        dollarKpi('Identified POL',d.identified,'Of '+compact(d.total)+' modeled DEX','GNS and quote-token principal at common GNS and pinned quote price marks. Address custody is not proof of beneficial ownership.'),
+        kpi('Treasury / vault claims',pct(v.share),vCoverage+(v.complete?'':' · partial'),'Identified configured-treasury vault redemption claims divided by priced aggregate LP redemption claims, not physical vault balances or OC. Missing holdings are not assumed zero. Legacy positive-only inventories have incomplete coverage. Current claims include share-price gains or losses, not original deposit cost. '+v.priced+'/'+v.count+' vaults priced.'),
+        dollarKpi('Treasury vault claims',v.identified,'Of '+compact(v.total)+' LP claims','Separate from protocol OC and estimated gross assets to avoid double counting. Beneficial ownership and withdrawal restrictions not established. '+v.positive+' positive vault positions.')
+    )+'<p class="sub"><a href="#distribution/dex">DEX ownership</a> · <a href="#treasury/liquidity">Vault share positions</a></p>');
+}
 function overview(){
     const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume(),vp=valuationPeriod,f=overviewFinancialPeriod(g,vp);
     const summary=panel('Protocol balance sheet & market','Current snapshot, independent of the selected reporting period.','<p class="overview-basis">Current snapshot · independent of reporting period</p>'+kpis(
@@ -1245,7 +1297,7 @@ function overview(){
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`);
     const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Ownership and restrictions not established.'))+overviewChainFees(vp);
     return head('Protocol overview','Financial snapshot')+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
-        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
+        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${overviewOwnershipPanel()}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.

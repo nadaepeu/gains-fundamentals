@@ -273,3 +273,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.61: Show retained DEX history observation count, dates and reported retention limit; support older payloads without assuming a limit. Browser performance verification remains pending.
 
 - [x] v4.66: Bitvavo delisting alongside Binance; compact shared chart headers/readouts, remove seven unreferenced UI functions; continue targeted UI performance and copy review.
+
+- [x] v4.67: Overview identified POL / modeled DEX principal and treasury-held vault redemption claims / aggregate LP claims; coverage and OC exclusion explicit. Original deposited capital and unobserved beneficial ownership remain unverified.
