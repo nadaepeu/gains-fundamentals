@@ -1075,6 +1075,22 @@ function overviewTradingSummary(){
     return panel('Trading activity','Gross price-move estimates are not net trader profit. Returned positions do not establish an on-chain census.','<p class="overview-basis">Current positions &amp; rolling 24h · independent of reporting period</p>'+kpis(kpi('24h trades',fmt(n.trades,0),n.covered_chains+'/4 chains'),kpi('Open positions',fmt(d.returned,0),'Returned positions · configured networks'),kpi('Gross open PnL · priced subset',Number.isFinite(gross)?compact(gross):'—','Before fees and realized adjustments'),kpi('Net trader open PnL','—','Not verified'),kpi('PnL price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' positions'))+'<p><a href="#trading">Open P&amp;L and collateral coverage →</a></p>');
 }
 // The compact publisher feed is eager; the full legacy NFT archive stays deferred.
+function legacySecurityBanner(){
+    const s=a().legacy_security;
+    if(s?.schema!==1||s.observed_at!==data.observed_at)return '';
+    const signals=arr(s.signals).filter(r=>r.state==='review'),recent=arr(s.history).filter(r=>Date.parse(r.observed_at)>Date.parse(s.observed_at)-7*86400000&&Date.parse(r.observed_at)<=Date.parse(s.observed_at));
+    if(!signals.length&&!recent.length)return '';
+    return `<section class="callout legacy-conversion-alert" aria-label="Legacy migration security review"><strong>Legacy migration security review</strong><p>${fmt(signals.length,0)} current review signals · ${fmt(recent.length,0)} observed transitions in 7d. Not confirmed exploitation. <a href="#supply/security">Review evidence →</a></p></section>`;
+}
+function legacySecurityPanel(){
+    const s=a().legacy_security;
+    if(s?.schema!==1||s.observed_at!==data.observed_at)return panel('Legacy migration security','No current security evidence in this publication.',callout('Update the Monitor and republish. Missing evidence is not proof of safety.'));
+    const signals=arr(s.signals),contracts=arr(s.contracts),history=arr(s.history),review=signals.filter(r=>r.state==='review');
+    const state=v=>v===true?'Yes':v===false?'No':'—';
+    const identity=r=>r.address?assetContractCell(r.chain,r.address,r.name||'Contract'):esc(r.tier||'—');
+    const change=v=>typeof v==='boolean'?state(v):v===null||v===undefined?'—':esc(String(v));
+    return panel('Legacy migration security','Review signals only; neither confirmed exploitation nor proof of safety.',kpis(kpi('Current review signals',fmt(review.length,0)),kpi('Pinned contracts',fmt(contracts.length,0)),kpi('Compared fields',fmt(s.compared_fields,0)),kpi('Evidence gaps',fmt(signals.filter(r=>r.state==='incomplete').length,0)))+table(['Status','Network / contract','Evidence'],signals,r=>[esc(r.state==='review'?'Review':'Incomplete'),(r.chain?esc(chain(r.chain))+' · ':'')+identity(r),esc(r.detail||'')])+`<details class="holdings-detail" data-pref="supply/security-contracts"><summary>Contract permissions &amp; state</summary>${table(['Contract','Network','Block','Code present','Paused','Mint role','Burn role','Owner'],contracts,r=>[identity(r),esc(chain(r.chain)),fmt(r.block,0),state(r.has_code),state(r.paused_probe),state(r.gns_minter_role),state(r.gns_burner_role),r.owner_probe?assetContractCell(r.chain,r.owner_probe,'Owner'):'—'])}</details><details class="holdings-detail" data-pref="supply/security-history"><summary>Observed transitions (30d)</summary>${table(['Observed','Network / contract','Evidence','Before','After','Block'],history,r=>[esc(dt(r.observed_at)),esc(chain(r.chain))+' · '+identity(r),esc(r.detail||''),change(r.previous),change(r.current),fmt(r.block,0)])}</details>`+'<p class="sub">No independent implementation hash or complete mint attribution. Historical receipt gaps do not establish unauthorized issuance.</p>');
+}
 function legacyConversionBanner(){
     const f=a().legacy_conversion_alerts;
     if(f?.schema!==1||f.status!=='observed_receipts'||Date.parse(f.observed_at)!==Date.parse(data.observed_at))return '';
@@ -1367,7 +1383,7 @@ function overview(){
         kpi('GNS price',num(priceMark())===null?'—':'$'+fmt(priceMark(),6),'Arbitrum price mark')
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`);
     const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Treasury gUSDm attributed to protocol by maintainer; other holdings and withdrawal restrictions unverified.'))+overviewChainFees(vp);
-    return head('Protocol overview','Financial snapshot')+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
+    return head('Protocol overview','Financial snapshot')+legacySecurityBanner()+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
         `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${overviewOwnershipPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
 }
 

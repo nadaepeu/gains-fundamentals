@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#supply/security'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={observed_at:'2026-12-10T12:00:00Z',aggregates:{}}`);
+assert.equal(run('legacySecurityBanner()'),'');assert.match(run('legacySecurityPanel()'),/Missing evidence is not proof of safety/);
+run(`a().legacy_security={schema:1,observed_at:data.observed_at,compared_fields:2,contracts:[{chain:'polygon',address:'0x'+'1'.repeat(40),name:'GFARM2 to GNS migration',block:123,has_code:true,gns_minter_role:false}],signals:[{state:'review',detail:'Observed permission change',chain:'polygon',address:'0x'+'1'.repeat(40),name:'GFARM2 to GNS migration'},{state:'incomplete',detail:'Receipt coverage incomplete'}],history:[]}`);
+assert.match(run('legacySecurityBanner()'),/Not confirmed exploitation/);assert.match(run('legacySecurityBanner()'),/#supply\/security/);
+let html=run('legacySecurityPanel()');assert.match(html,/Receipt coverage incomplete/);assert.match(html,/polygonscan\.com\/address\/0x111/);assert.match(html,/Contract permissions/);assert.match(html,/Observed transitions/);
+assert.match(run('supplyPage("security")'),/Migration security/);
+run('a().legacy_security.signals=[{state:"incomplete",detail:"Missing"}]');assert.equal(run('legacySecurityBanner()'),'');
+run('a().legacy_security.observed_at="2026-12-09T12:00:00Z"');assert.match(run('legacySecurityPanel()'),/No current security evidence/);
+console.log('Legacy migration security: unavailable, warning, link, coverage and stale evidence passed.');
