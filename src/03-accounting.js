@@ -1074,13 +1074,18 @@ const contestArchive=[
     {name:'Atlas Capital',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-15',end:'2026-11-30'},
     {name:'Naughty or Nice',network:'Arbitrum',prize:'300K+ USDC',reportedPool:'$320,000',type:'Hybrid',start:'2025-12-03',end:'2025-12-24',ended:true,source:contestDecemberReport,rules:'USDC; $130K PnL (50 ranks), $190K time-weighted volume (300 ranks)'},
     {name:'Trick or Trade',network:'Arbitrum',prize:'400K+ USDC',type:'Hybrid',start:'2025-10-22',end:'2025-11-19',ended:true,source:'https://chainwire.org/2025/10/17/gtrade-launches-trick-or-trade-halloween-trading-contest-on-arbitrum-with-400000-in-rewards/',rules:'$200K PnL / $200K volume announced'},
-    {name:'500x Tradeathon',network:'—',prize:'$20,000',type:'Two rounds',source:'https://medium.com/gains-network/the-500x-tradeathon-20-000-in-prizes-two-rounds-7a30e88f1d0a',rules:'Announced September 2025; separate round leaderboards'},
+    {name:'500x Tradeathon',network:'Base',prize:'$20,000 in BtcUSD',type:'Two rounds',start:'2025-09-11',end:'2025-09-25',ended:true,source:'https://medium.com/gains-network/the-500x-tradeathon-20-000-in-prizes-two-rounds-7a30e88f1d0a',rules:'Round 1: Sep 11–18; round 2: Sep 18–25; $10K each. Possible overlap with BtcUSD listing; do not aggregate.'},
     {name:'GNS',network:'Arbitrum',prize:'10K GNS',type:'Classic',start:'2025-04-08',end:'2025-04-18',ended:true,source:'https://medium.com/gains-network/the-first-gns-trading-contest-is-here-10-000-gns-in-prizes-055cd1944957',rules:'GNS collateral via gGNS'},
     {name:'BtcUSD',network:'Base',prize:'10K BtcUSD',type:'DEGEN ROYALE',ended:true},
     {name:'SPX',network:'Base',prize:'16K SPX',type:'Classic',ended:true},
     {name:'ALPH',network:'Arbitrum',prize:'$10K in ALPH',type:'Classic',ended:true},
     {name:'HIPPO',network:'Arbitrum',prize:'2.75M HIPPO',type:'Classic',ended:true},
-    {name:'APU',network:'Base',prize:'11.5M APU',type:'Classic',ended:true}
+    {name:'APU',network:'Base',prize:'11.5M APU',type:'Classic',ended:true},
+    {name:'gTrade × Exodus',network:'Arbitrum',prize:'20K ARB',type:'Partner',start:'2024-08-26',end:'2024-09-09',source:'https://medium.com/gains-network/gtrade-and-exodus-trading-competition-84367c5f7a7b',rules:'Exodus dApp browser; fee rebates separate'},
+    {name:'King of the Hill',network:'Arbitrum / Polygon',prize:'$100K in ARB and DAI',type:'Trading',start:'2023-06-12',end:'2023-06-30',source:'https://medium.com/gains-network/trade-to-win-gtrades-100k-king-of-the-hill-contest-a2743c0077aa'},
+    {name:'Arbitrum launch contest',network:'Arbitrum',prize:'$100K',type:'Trading',ended:true,source:'https://medium.com/gains-network/gtrade-january-2023-recap-87846419e001',rules:'January 2023; exact dates unavailable'},
+    {name:'Polygon trading contest #2',network:'Polygon',prize:'80K MATIC + $37,750 in GNS',type:'Trading',start:'2022-03-21',end:'2022-04-21',ended:true,source:'https://medium.com/gains-network/gtrade-x-polygon-trading-contest-2-recap-dcd5d1c0c6a6'},
+    {name:'Polygon trading contest #1',network:'Polygon',prize:'50K MATIC + $25K in GNS (announced)',type:'Trading',start:'2022-01-07',end:'2022-02-07',source:'https://medium.com/gains-network/polygon-grants-gains-network-250k-in-matic-for-2-trading-contests-33b4524e90a1'}
 ];
 function contestScheduleStatus(r,day){
     if(r.ended)return 'Ended (reported)';
@@ -1091,7 +1096,7 @@ function contestScheduleStatus(r,day){
     return 'Within listed dates';
 }
 function contestPanel(){
-    const day=new Date().toISOString().slice(0,10),current=contestArchive.filter(r=>!r.ended&&r.end&&r.end>=day),past=contestArchive.filter(r=>!current.includes(r));
+    const day=new Date().toISOString().slice(0,10),current=contestArchive.filter(r=>!r.ended&&r.start&&r.end&&r.end>=day),past=contestArchive.filter(r=>!current.includes(r)).sort((a,b)=>(b.start||'').localeCompare(a.start||''));
     const contestTable=rows=>table(['Contest','Network (listed)','Type','Start date','End date','Advertised prize pool','Reported final pool','Schedule status','Rules / eligibility','Source'],rows,r=>[esc(r.name),esc(r.network),esc(r.type),esc(r.start||'—'),esc(r.end||'—'),esc(r.prize),esc(r.reportedPool||'—'),esc(contestScheduleStatus(r,day)),esc(r.rules||'—'),link(r.source||contestListing,'Source')]);
     const outcomes=[
         ['Funding / pool','$400K announced; protocol funds','$320K reported; $300K OC + $20K governance fund'],
@@ -1107,8 +1112,8 @@ function contestPanel(){
     return panel('Trading contests','Source-backed contest schedule and historical results. Advertised rewards are not actual protocol expenses.',
         '<p>'+link(contestListing,'Official contests & leaderboards ↗')+' · '+link('https://gains.trade/contests/view?id=buertrades','BuerTrades contest details ↗')+'</p>'+callout('Live contest status, new competitions, participants, payouts and attributable trading volume are not yet indexed. The schedule uses published dates, not a live feed. Source review: 2026-12-10.')+
         '<h3>Current and upcoming · listed dates</h3>'+(current.length?contestTable(current):'<p class="sub">No known contest within its listed dates. Check the official page for new contests.</p>')+
-        '<h3>Historical contest performance</h3><p class="sub">Team-reported results, not independently reconciled. The two volume and fee comparisons have different baselines; vault P&L uses the vault perspective.</p>'+table(['Metric','Trick or Trade · Oct–Nov 2025','Naughty or Nice · Dec 2025'],outcomes,r=>r.map(esc))+'<p>'+link(contestOctoberReport,'October retrospective summary')+' · '+link(contestDecemberReport,'December retrospective')+'</p>'+
-        '<h3>Historical contest archive</h3><p class="sub">Known competitions and announcements, not a complete historical index. Missing dates and results remain unavailable.</p>'+contestTable(past)+'<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
+        '<h3>Campaign proposals &amp; announcements</h3><p class="sub">Not verified as executed competitions.</p>'+table(['Campaign','Evidence'],[['v10 launch competition · August 2025',link('https://medium.com/gains-network/gtrade-v10-is-live-built-to-scale-22dbd635de20','Announcement')],['TechnoTrading AI · proposed July 2026 start',link('https://gov.gains.trade/t/algotrading-competition-on-gtrade-by-technotrading-ai/209','Forum proposal')],['Arbitrum Q1 2026 grant campaign',link(contestOctoberReport,'Proposed follow-up')]],r=>[esc(r[0]),r[1]])+contestGovernanceCandidates()+'<h3>Historical contest performance</h3><p class="sub">Team-reported results, not independently reconciled. The two volume and fee comparisons have different baselines; vault P&L uses the vault perspective.</p>'+table(['Metric','Trick or Trade · Oct–Nov 2025','Naughty or Nice · Dec 2025'],outcomes,r=>r.map(esc))+'<p>'+link(contestOctoberReport,'October retrospective summary')+' · '+link(contestDecemberReport,'December retrospective')+'</p>'+
+        '<h3>Historical contest archive</h3><p class="sub">Known competitions and announcements ('+contestArchive.length+' records), not a complete historical index. Missing dates and results remain unavailable.</p>'+contestTable(past)+'<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
 }
 function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.89';
+const DASHBOARD_VERSION='4.90';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1419,13 +1419,18 @@ const contestArchive=[
     {name:'Atlas Capital',network:'Arbitrum',prize:'$3,000',type:'Community',start:'2026-10-15',end:'2026-11-30'},
     {name:'Naughty or Nice',network:'Arbitrum',prize:'300K+ USDC',reportedPool:'$320,000',type:'Hybrid',start:'2025-12-03',end:'2025-12-24',ended:true,source:contestDecemberReport,rules:'USDC; $130K PnL (50 ranks), $190K time-weighted volume (300 ranks)'},
     {name:'Trick or Trade',network:'Arbitrum',prize:'400K+ USDC',type:'Hybrid',start:'2025-10-22',end:'2025-11-19',ended:true,source:'https://chainwire.org/2025/10/17/gtrade-launches-trick-or-trade-halloween-trading-contest-on-arbitrum-with-400000-in-rewards/',rules:'$200K PnL / $200K volume announced'},
-    {name:'500x Tradeathon',network:'—',prize:'$20,000',type:'Two rounds',source:'https://medium.com/gains-network/the-500x-tradeathon-20-000-in-prizes-two-rounds-7a30e88f1d0a',rules:'Announced September 2025; separate round leaderboards'},
+    {name:'500x Tradeathon',network:'Base',prize:'$20,000 in BtcUSD',type:'Two rounds',start:'2025-09-11',end:'2025-09-25',ended:true,source:'https://medium.com/gains-network/the-500x-tradeathon-20-000-in-prizes-two-rounds-7a30e88f1d0a',rules:'Round 1: Sep 11–18; round 2: Sep 18–25; $10K each. Possible overlap with BtcUSD listing; do not aggregate.'},
     {name:'GNS',network:'Arbitrum',prize:'10K GNS',type:'Classic',start:'2025-04-08',end:'2025-04-18',ended:true,source:'https://medium.com/gains-network/the-first-gns-trading-contest-is-here-10-000-gns-in-prizes-055cd1944957',rules:'GNS collateral via gGNS'},
     {name:'BtcUSD',network:'Base',prize:'10K BtcUSD',type:'DEGEN ROYALE',ended:true},
     {name:'SPX',network:'Base',prize:'16K SPX',type:'Classic',ended:true},
     {name:'ALPH',network:'Arbitrum',prize:'$10K in ALPH',type:'Classic',ended:true},
     {name:'HIPPO',network:'Arbitrum',prize:'2.75M HIPPO',type:'Classic',ended:true},
-    {name:'APU',network:'Base',prize:'11.5M APU',type:'Classic',ended:true}
+    {name:'APU',network:'Base',prize:'11.5M APU',type:'Classic',ended:true},
+    {name:'gTrade × Exodus',network:'Arbitrum',prize:'20K ARB',type:'Partner',start:'2024-08-26',end:'2024-09-09',source:'https://medium.com/gains-network/gtrade-and-exodus-trading-competition-84367c5f7a7b',rules:'Exodus dApp browser; fee rebates separate'},
+    {name:'King of the Hill',network:'Arbitrum / Polygon',prize:'$100K in ARB and DAI',type:'Trading',start:'2023-06-12',end:'2023-06-30',source:'https://medium.com/gains-network/trade-to-win-gtrades-100k-king-of-the-hill-contest-a2743c0077aa'},
+    {name:'Arbitrum launch contest',network:'Arbitrum',prize:'$100K',type:'Trading',ended:true,source:'https://medium.com/gains-network/gtrade-january-2023-recap-87846419e001',rules:'January 2023; exact dates unavailable'},
+    {name:'Polygon trading contest #2',network:'Polygon',prize:'80K MATIC + $37,750 in GNS',type:'Trading',start:'2022-03-21',end:'2022-04-21',ended:true,source:'https://medium.com/gains-network/gtrade-x-polygon-trading-contest-2-recap-dcd5d1c0c6a6'},
+    {name:'Polygon trading contest #1',network:'Polygon',prize:'50K MATIC + $25K in GNS (announced)',type:'Trading',start:'2022-01-07',end:'2022-02-07',source:'https://medium.com/gains-network/polygon-grants-gains-network-250k-in-matic-for-2-trading-contests-33b4524e90a1'}
 ];
 function contestScheduleStatus(r,day){
     if(r.ended)return 'Ended (reported)';
@@ -1436,7 +1441,7 @@ function contestScheduleStatus(r,day){
     return 'Within listed dates';
 }
 function contestPanel(){
-    const day=new Date().toISOString().slice(0,10),current=contestArchive.filter(r=>!r.ended&&r.end&&r.end>=day),past=contestArchive.filter(r=>!current.includes(r));
+    const day=new Date().toISOString().slice(0,10),current=contestArchive.filter(r=>!r.ended&&r.start&&r.end&&r.end>=day),past=contestArchive.filter(r=>!current.includes(r)).sort((a,b)=>(b.start||'').localeCompare(a.start||''));
     const contestTable=rows=>table(['Contest','Network (listed)','Type','Start date','End date','Advertised prize pool','Reported final pool','Schedule status','Rules / eligibility','Source'],rows,r=>[esc(r.name),esc(r.network),esc(r.type),esc(r.start||'—'),esc(r.end||'—'),esc(r.prize),esc(r.reportedPool||'—'),esc(contestScheduleStatus(r,day)),esc(r.rules||'—'),link(r.source||contestListing,'Source')]);
     const outcomes=[
         ['Funding / pool','$400K announced; protocol funds','$320K reported; $300K OC + $20K governance fund'],
@@ -1452,8 +1457,8 @@ function contestPanel(){
     return panel('Trading contests','Source-backed contest schedule and historical results. Advertised rewards are not actual protocol expenses.',
         '<p>'+link(contestListing,'Official contests & leaderboards ↗')+' · '+link('https://gains.trade/contests/view?id=buertrades','BuerTrades contest details ↗')+'</p>'+callout('Live contest status, new competitions, participants, payouts and attributable trading volume are not yet indexed. The schedule uses published dates, not a live feed. Source review: 2026-12-10.')+
         '<h3>Current and upcoming · listed dates</h3>'+(current.length?contestTable(current):'<p class="sub">No known contest within its listed dates. Check the official page for new contests.</p>')+
-        '<h3>Historical contest performance</h3><p class="sub">Team-reported results, not independently reconciled. The two volume and fee comparisons have different baselines; vault P&L uses the vault perspective.</p>'+table(['Metric','Trick or Trade · Oct–Nov 2025','Naughty or Nice · Dec 2025'],outcomes,r=>r.map(esc))+'<p>'+link(contestOctoberReport,'October retrospective summary')+' · '+link(contestDecemberReport,'December retrospective')+'</p>'+
-        '<h3>Historical contest archive</h3><p class="sub">Known competitions and announcements, not a complete historical index. Missing dates and results remain unavailable.</p>'+contestTable(past)+'<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
+        '<h3>Campaign proposals &amp; announcements</h3><p class="sub">Not verified as executed competitions.</p>'+table(['Campaign','Evidence'],[['v10 launch competition · August 2025',link('https://medium.com/gains-network/gtrade-v10-is-live-built-to-scale-22dbd635de20','Announcement')],['TechnoTrading AI · proposed July 2026 start',link('https://gov.gains.trade/t/algotrading-competition-on-gtrade-by-technotrading-ai/209','Forum proposal')],['Arbitrum Q1 2026 grant campaign',link(contestOctoberReport,'Proposed follow-up')]],r=>[esc(r[0]),r[1]])+contestGovernanceCandidates()+'<h3>Historical contest performance</h3><p class="sub">Team-reported results, not independently reconciled. The two volume and fee comparisons have different baselines; vault P&L uses the vault perspective.</p>'+table(['Metric','Trick or Trade · Oct–Nov 2025','Naughty or Nice · Dec 2025'],outcomes,r=>r.map(esc))+'<p>'+link(contestOctoberReport,'October retrospective summary')+' · '+link(contestDecemberReport,'December retrospective')+'</p>'+
+        '<h3>Historical contest archive</h3><p class="sub">Known competitions and announcements ('+contestArchive.length+' records), not a complete historical index. Missing dates and results remain unavailable.</p>'+contestTable(past)+'<p class="sub">No aggregation across unlike reward tokens. No prize amounts deducted from revenue without verified payment evidence.</p>');
 }
 function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
@@ -5135,11 +5140,31 @@ function governanceCoveragePanel(){
 }
 let timelockView='active';
 function timelocks(){if(timelockView==='contests')return head('Contests','Governance incentives and trading competitions.')+contestPanel();const heading=head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+sectionTabs('timelock-view',timelockView,[['active','Active operations'],['history','History'],['collateral','Collateral movements'],['coverage','Coverage']]);if(timelockView==='history')return heading+timelockLifecyclePanel()+governanceDailyPanel();if(timelockView==='collateral')return heading+ocQueueCoveragePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();if(timelockView==='coverage')return heading+governanceCoveragePanel()+ocQueueCoveragePanel();return heading+timelockNewsPanel();}
+function publicGovernanceLink(kind,id){
+    if(kind==='snapshot'&&typeof id==='string'&&/^(?:0x[0-9a-fA-F]{64}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/.test(id))return 'https://snapshot.box/#/s:gains-network.eth/proposal/'+id;
+    if(kind==='forum'&&Number.isSafeInteger(id)&&id>0)return 'https://gov.gains.trade/t/'+id;
+    return '';
+}
+function publicGovernanceStatus(r){return ({refreshed:'Latest page refreshed',unavailable:'Unavailable — retained evidence only',disabled:'Forum checks disabled — retained evidence only'})[r?.status]||'Not collected';}
+function publicGovernanceDate(x){return Number.isSafeInteger(x)&&x>0&&x<=253402300799?dt(new Date(x*1000).toISOString()):'—';}
+function publicGovernancePanel(){
+    const g=a().news?.public_governance||{},s=g.snapshot||{},f=g.forum||{};
+    const meta=r=>esc(publicGovernanceStatus(r))+' · Last success: '+esc(dt(r.last_success_at));
+    const rows=arr(s.rows),active=rows.filter(r=>r.state==='active');
+    const voteTable=rs=>table(['Proposal','Last reported state','Start','Deadline','Votes','Voting power','Source quorum','Choice scores','Observed'],rs,r=>[link(publicGovernanceLink('snapshot',r.id),r.title),esc(r.state),esc(publicGovernanceDate(r.start)),esc(publicGovernanceDate(r.end)),r.votes==null?'—':fmt(r.votes,0),r.scores_total==null?'—':fmt(r.scores_total,2),r.quorum==null?'—':fmt(r.quorum,2),esc(arr(r.choices).map((c,i)=>c+': '+(arr(r.scores)[i]==null?'—':fmt(r.scores[i],2))).join(' · ')+' ('+(r.scores_state||'unknown')+')'),esc(dt(r.observed_at))]);
+    return panel('Snapshot proposals','Reported voting power and quorum; no execution or independent pass/fail inference. Latest bounded page and retained history.',`<p class="sub">${meta(s)}</p><h3>Last reported active</h3>`+(active.length?voteTable(active):'<p class="sub">No retained active records; current availability depends on refresh status.</p>')+'<h3>Retained proposals</h3>'+voteTable(rows.filter(r=>r.state!=='active')))+panel('Governance discussions','Recent forum topics, not a complete proposal archive.',`<p class="sub">${meta(f)}</p>`+(arr(f.rows).length?table(['Topic','Last post','Posts','Observed'],arr(f.rows),r=>[link(publicGovernanceLink('forum',r.id),r.title),esc(dt(r.last_posted_at)),r.posts_count==null?'—':fmt(r.posts_count,0),esc(dt(r.observed_at))]):'<p class="sub">No retained forum topics available.</p>'));
+}
+function contestGovernanceCandidates(){
+    const g=a().news?.public_governance||{};
+    const rs=['snapshot','forum'].flatMap(k=>arr(g[k]?.rows).filter(r=>/\b(contest|competition|tradeathon)\b/i.test(r.title||'')).map(r=>({...r,kind:k})));
+    return '<details><summary>Governance campaign discovery ('+rs.length+' retained matches)</summary><p class="sub">'+esc(publicGovernanceStatus(g.snapshot))+' · '+esc(publicGovernanceStatus(g.forum))+'; title matches are leads, not confirmed contests.</p>'+table(['Title','Source','Observed'],rs,r=>[link(publicGovernanceLink(r.kind,r.id),r.title),esc(r.kind),esc(dt(r.observed_at))])+'</details>';
+}
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
-    const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['releases','Major releases'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
+    const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['releases','Major releases'],['pairs','Pairs'],['governance','Governance']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
     const coverage=`<details class="holdings-detail" data-pref="news/coverage"><summary>Sources &amp; coverage</summary><p class="sub">Changelog: ${n.docs_refresh_ok===true?'refreshed':'not confirmed current'} · Last successful fetch: ${dt(n.official_releases_retrieved_at)} · Pair registry: ${n.pairs_refresh_ok===true?'refreshed':'not confirmed current'} · Listed statuses: ${n.pair_status?.refresh_ok===true?'refreshed':'not confirmed current'}. Pair changes are first observations, not necessarily effective dates.</p><p>${link(n.changelog_source||url,'Official changelog')} · ${link(n.pair_status?.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Pair registry API')}</p></details>`;
     const heading=head('Changelog','Product updates, major upgrades and observed market changes.')+`<p class="sub">Governance: ${link('https://gov.gains.trade/','Discussion forum')} · ${link('https://snapshot.box/#/s:gains-network.eth','Snapshot voting')} · ${link('https://gov.gains.trade/t/proposal-process-framework/133','Proposal process')}</p>`+tabs;
+    if(newsView==='governance')return heading+publicGovernancePanel();
     if(newsView==='releases')return heading+majorReleasePanel();
     if(newsView==='pairs')return heading+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
     const retained=arr(n.official_releases).map(r=>r.published_date).filter(t=>Number.isFinite(Date.parse(t))).sort();
@@ -6176,7 +6201,7 @@ const TAB_REQUIRED_FIELDS={
     'trading/settlements':['gns_distribution','position_risk'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
     'trading/history':['gns_distribution','position_risk','market_history','free_volume_history'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
-    'timelocks/contests':[], 'distribution/lending':['gns_distribution']
+    'timelocks/contests':['news'], 'distribution/lending':['gns_distribution']
 };
 function metricsProfile(route=currentRoute()){
     const key=route+'/'+(viewState(route)?.[0]||'');
@@ -6211,7 +6236,7 @@ function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsR
 // Hash routes work on static hosting and retain old section-only anchors.
 function parseViewHash(hash){const [path,query='']=String(hash||'').replace(/^#/,'').split('?'),[rawPage,rawView]=path.split('/'),legacyContest=rawPage==='trading'&&rawView==='contests',page=legacyContest?'timelocks':rawPage,view=legacyContest?'contests':rawView,route=pages.includes(page)?page:'overview',params={};for(const part of query.split('&')){const [key,value]=part.split('=');if(!value||!['chain','pool','zoom','aggregateZoom','detail','series','sort'].includes(key))continue;try{params[key]=decodeURIComponent(value);}catch{}}return {route,view,params};}
 const currentRoute=()=>parseViewHash(location.hash).route;
-function viewState(route){return ({treasury:[treasuryView,['balances','history','liquidity','fees','activity','swaps','transactions']],supply:[supplyView,supplyViews.map(x=>x[0])],distribution:[distributionView,[...distributionTabs.map(x=>x[0]),'hourly']],vaults:[vaultView,vaultViews.map(x=>x[0])],trading:[tradingView,tradingViews.map(x=>x[0])],history:[historyView,['mint','governance','vault','wallet']],markets:[marketView,marketViews.map(x=>x[0])],news:[newsView,['news','releases','pairs']],timelocks:[timelockView,['active','history','collateral','coverage','contests']],sources:[sourceView,['collection','history','wallets','governance','markets','methods']]})[route];}
+function viewState(route){return ({treasury:[treasuryView,['balances','history','liquidity','fees','activity','swaps','transactions']],supply:[supplyView,supplyViews.map(x=>x[0])],distribution:[distributionView,[...distributionTabs.map(x=>x[0]),'hourly']],vaults:[vaultView,vaultViews.map(x=>x[0])],trading:[tradingView,tradingViews.map(x=>x[0])],history:[historyView,['mint','governance','vault','wallet']],markets:[marketView,marketViews.map(x=>x[0])],news:[newsView,['news','releases','pairs','governance']],timelocks:[timelockView,['active','history','collateral','coverage','contests']],sources:[sourceView,['collection','history','wallets','governance','markets','methods']]})[route];}
 function setViewState(route,v){switch(route){case 'treasury':treasuryView=v;break;case 'supply':supplyView=v;break;case 'distribution':distributionView=v;break;case 'vaults':vaultView=v;break;case 'trading':tradingView=v;break;case 'history':historyView=v;break;case 'markets':marketView=v;break;case 'news':newsView=v;break;case 'timelocks':timelockView=v;break;case 'sources':sourceView=v;break;}}
 function restoreViewHash(hash=location.hash){const {route,view,params:p}=parseViewHash(hash),state=viewState(route);if(state)setViewState(route,route==='vaults'&&view==='controls'?'locks':state[1].includes(view)?view:state[1][0]);selectedChain=['arbitrum','base','polygon','megaeth','ethereum','apechain'].includes(p.chain)?p.chain:'all';if(route==='distribution'&&distributionView==='dex'){const zooms=dexZoomOptions.map(x=>x[0]);poolLiquiditySort=dexPoolSortOptions.some(x=>x[0]===p.sort)?p.sort:'value-desc';poolLiquidityChoice=/^(arbitrum|base|polygon|megaeth|ethereum|apechain)\/0x[0-9a-f]{40}$/i.test(p.pool||'')?p.pool.toLowerCase():'';poolLiquidityZoom=zooms.includes(p.zoom)?p.zoom:'25';aggregateLiquidityZoom=zooms.includes(p.aggregateZoom)?p.aggregateZoom:'25';poolLiquidityDetail=['20','40','80'].includes(p.detail)?p.detail:'40';poolLiquidityMetric=['active','inventory'].includes(p.series)?p.series:'active';}}
 function shareViewHash(route=currentRoute()){const state=viewState(route),view=state?.[0],parts=[];const add=(k,v)=>{if(v)parts.push(k+'='+encodeURIComponent(v));};if(selectedChain!=='all')add('chain',selectedChain);if(route==='distribution'&&view==='dex'){add('pool',poolLiquidityChoice);if(poolLiquidityZoom!=='25')add('zoom',poolLiquidityZoom);if(aggregateLiquidityZoom!=='25')add('aggregateZoom',aggregateLiquidityZoom);if(poolLiquidityDetail!=='40')add('detail',poolLiquidityDetail);if(poolLiquidityMetric!=='active')add('series',poolLiquidityMetric);if(poolLiquiditySort!=='value-desc')add('sort',poolLiquiditySort);}return '#'+route+(view?'/'+view:'')+(parts.length?'?'+parts.join('&'):'');}

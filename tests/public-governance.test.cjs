@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#news/governance'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={aggregates:{news:{public_governance:{snapshot:{status:'refreshed',rows:[{id:'0x'+'1'.repeat(64),title:'Competition funding',state:'active',start:1700000000,end:1700000100,choices:['Yes','No'],scores:[0,2],votes:1,quorum:10,scores_total:2}]},forum:{status:'unavailable',rows:[{id:7,title:'<script>Contest discussion</script>',last_posted_at:'2026-12-09T01:00:00Z',posts_count:3}]}}}}};
+let html=run('data=fixture;newsView="governance";news()');
+assert.match(html,/Snapshot proposals/);assert.match(html,/Competition funding/);assert.match(html,/Unavailable — retained evidence only/);assert.match(html,/&lt;script&gt;Contest discussion/);assert.doesNotMatch(html,/<script>Contest discussion/);
+assert.match(html,/Yes: 0/);assert.match(html,/No: 2/);assert.equal(run('viewState("news")[1].includes("governance")'),true);
+assert.equal(run('contestArchive.length'),18);html=run('contestPanel()');for(const name of ['Exodus','King of the Hill','Arbitrum launch contest','Polygon trading contest #1','Polygon trading contest #2','Governance campaign discovery (2 retained matches)','TechnoTrading AI'])assert.ok(html.includes(name),name);
+assert.match(html,/20K ARB/);assert.match(html,/2025-09-11/);assert.equal(run('publicGovernanceLink("snapshot","javascript:bad")'),'');assert.match(run('data={aggregates:{}};publicGovernancePanel()'),/Not collected/);
+console.log('Public governance, outage evidence, contest archive and proposal lead checks passed.');

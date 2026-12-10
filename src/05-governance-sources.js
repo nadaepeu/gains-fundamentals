@@ -593,11 +593,31 @@ function governanceCoveragePanel(){
 }
 let timelockView='active';
 function timelocks(){if(timelockView==='contests')return head('Contests','Governance incentives and trading competitions.')+contestPanel();const heading=head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+sectionTabs('timelock-view',timelockView,[['active','Active operations'],['history','History'],['collateral','Collateral movements'],['coverage','Coverage']]);if(timelockView==='history')return heading+timelockLifecyclePanel()+governanceDailyPanel();if(timelockView==='collateral')return heading+ocQueueCoveragePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();if(timelockView==='coverage')return heading+governanceCoveragePanel()+ocQueueCoveragePanel();return heading+timelockNewsPanel();}
+function publicGovernanceLink(kind,id){
+    if(kind==='snapshot'&&typeof id==='string'&&/^(?:0x[0-9a-fA-F]{64}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/.test(id))return 'https://snapshot.box/#/s:gains-network.eth/proposal/'+id;
+    if(kind==='forum'&&Number.isSafeInteger(id)&&id>0)return 'https://gov.gains.trade/t/'+id;
+    return '';
+}
+function publicGovernanceStatus(r){return ({refreshed:'Latest page refreshed',unavailable:'Unavailable — retained evidence only',disabled:'Forum checks disabled — retained evidence only'})[r?.status]||'Not collected';}
+function publicGovernanceDate(x){return Number.isSafeInteger(x)&&x>0&&x<=253402300799?dt(new Date(x*1000).toISOString()):'—';}
+function publicGovernancePanel(){
+    const g=a().news?.public_governance||{},s=g.snapshot||{},f=g.forum||{};
+    const meta=r=>esc(publicGovernanceStatus(r))+' · Last success: '+esc(dt(r.last_success_at));
+    const rows=arr(s.rows),active=rows.filter(r=>r.state==='active');
+    const voteTable=rs=>table(['Proposal','Last reported state','Start','Deadline','Votes','Voting power','Source quorum','Choice scores','Observed'],rs,r=>[link(publicGovernanceLink('snapshot',r.id),r.title),esc(r.state),esc(publicGovernanceDate(r.start)),esc(publicGovernanceDate(r.end)),r.votes==null?'—':fmt(r.votes,0),r.scores_total==null?'—':fmt(r.scores_total,2),r.quorum==null?'—':fmt(r.quorum,2),esc(arr(r.choices).map((c,i)=>c+': '+(arr(r.scores)[i]==null?'—':fmt(r.scores[i],2))).join(' · ')+' ('+(r.scores_state||'unknown')+')'),esc(dt(r.observed_at))]);
+    return panel('Snapshot proposals','Reported voting power and quorum; no execution or independent pass/fail inference. Latest bounded page and retained history.',`<p class="sub">${meta(s)}</p><h3>Last reported active</h3>`+(active.length?voteTable(active):'<p class="sub">No retained active records; current availability depends on refresh status.</p>')+'<h3>Retained proposals</h3>'+voteTable(rows.filter(r=>r.state!=='active')))+panel('Governance discussions','Recent forum topics, not a complete proposal archive.',`<p class="sub">${meta(f)}</p>`+(arr(f.rows).length?table(['Topic','Last post','Posts','Observed'],arr(f.rows),r=>[link(publicGovernanceLink('forum',r.id),r.title),esc(dt(r.last_posted_at)),r.posts_count==null?'—':fmt(r.posts_count,0),esc(dt(r.observed_at))]):'<p class="sub">No retained forum topics available.</p>'));
+}
+function contestGovernanceCandidates(){
+    const g=a().news?.public_governance||{};
+    const rs=['snapshot','forum'].flatMap(k=>arr(g[k]?.rows).filter(r=>/\b(contest|competition|tradeathon)\b/i.test(r.title||'')).map(r=>({...r,kind:k})));
+    return '<details><summary>Governance campaign discovery ('+rs.length+' retained matches)</summary><p class="sub">'+esc(publicGovernanceStatus(g.snapshot))+' · '+esc(publicGovernanceStatus(g.forum))+'; title matches are leads, not confirmed contests.</p>'+table(['Title','Source','Observed'],rs,r=>[link(publicGovernanceLink(r.kind,r.id),r.title),esc(r.kind),esc(dt(r.observed_at))])+'</details>';
+}
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
-    const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['releases','Major releases'],['pairs','Pairs']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
+    const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['releases','Major releases'],['pairs','Pairs'],['governance','Governance']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
     const coverage=`<details class="holdings-detail" data-pref="news/coverage"><summary>Sources &amp; coverage</summary><p class="sub">Changelog: ${n.docs_refresh_ok===true?'refreshed':'not confirmed current'} · Last successful fetch: ${dt(n.official_releases_retrieved_at)} · Pair registry: ${n.pairs_refresh_ok===true?'refreshed':'not confirmed current'} · Listed statuses: ${n.pair_status?.refresh_ok===true?'refreshed':'not confirmed current'}. Pair changes are first observations, not necessarily effective dates.</p><p>${link(n.changelog_source||url,'Official changelog')} · ${link(n.pair_status?.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Pair registry API')}</p></details>`;
     const heading=head('Changelog','Product updates, major upgrades and observed market changes.')+`<p class="sub">Governance: ${link('https://gov.gains.trade/','Discussion forum')} · ${link('https://snapshot.box/#/s:gains-network.eth','Snapshot voting')} · ${link('https://gov.gains.trade/t/proposal-process-framework/133','Proposal process')}</p>`+tabs;
+    if(newsView==='governance')return heading+publicGovernancePanel();
     if(newsView==='releases')return heading+majorReleasePanel();
     if(newsView==='pairs')return heading+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
     const retained=arr(n.official_releases).map(r=>r.published_date).filter(t=>Number.isFinite(Date.parse(t))).sort();
