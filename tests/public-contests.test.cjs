@@ -9,3 +9,11 @@ html=run('fixture.aggregates.news.public_contests.status="unavailable";contestPu
 html=run('fixture.aggregates.news.public_contests.status="refreshed";fixture.aggregates.news.public_contests.latest_ids=[];fixture.aggregates.news.public_contests.latest_count=0;contestPublicCatalogue()');assert.match(html,/not proof that no contests exist/);
 assert.match(run('data={aggregates:{}};contestPublicCatalogue()'),/Not collected/);
 console.log('Contest discovery, stale source, escaped links, separate counts and Gold Rush archive checks passed.');
+ctx.liveFixture=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'fixtures/contest-api-normalized.json'),'utf8'));
+html=run('data={aggregates:{news:{public_contests:liveFixture}}};contestPanel()');
+for(const name of ['BuerTrades','Cryptomist','Cajetan Academy','Atlas Capital'])assert.match(html,new RegExp(name));
+assert.match(html,/12,000/);assert.match(html,/Gated/);assert.match(html,/Complete page reconciles/);assert.match(html,/532\.06/);assert.match(html,/25\.59/);assert.match(html,/Configured reward currency and funding are unverified/);
+html=run('liveFixture.details.buertrades.leaderboard.reconciled=false;contestPublicCatalogue()');assert.match(html,/Detail \/ leaderboard totals differ/);
+html=run('liveFixture.details.buertrades.leaderboard.complete=false;contestPublicCatalogue()');assert.match(html,/Partial first page/);
+html=run('liveFixture.status="unavailable";contestPublicCatalogue()');assert.match(html,/Retained observation/);assert.match(html,/Earlier retained API records/);
+console.log('Real contest response fixture, four active campaigns, reward configuration, leaderboard reconciliation and retained detail passed.');
