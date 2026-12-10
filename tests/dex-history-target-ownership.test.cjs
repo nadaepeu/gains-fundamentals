@@ -30,3 +30,8 @@ ctx.fixture.aggregates.dex_event_history.pools[0].kind='lb_v2_1';assert.equal(ru
 ctx.fixture.aggregates.dex_liquidity_history.days.forEach((d,i)=>{d.pools[0].venue='Uniswap';d.pools[0].gns=25+i;});
 assert.equal(run('dexHistoricalDistribution(dexHistoryDays()[0],dexHistoryDays()[1],"venue")[0].gnsEnd'),26);assert.equal(run('dexHistoricalDistribution(dexHistoryDays()[0],dexHistoryDays()[1],"chain")[0].shareEnd'),100);assert.match(run('dexHistoricalLiquidityPanel()'),/Liquidity distribution changes/);
 ctx.fixture.aggregates.dex_liquidity_history.days[1].pools[0].venue='Other';assert.equal(run('dexHistoricalDistribution(dexHistoryDays()[0],dexHistoryDays()[1],"venue").length'),0);
+
+assert.match(run('dexHistoricalLiquidityPanel()'),/2 retained daily observations/);
+assert.doesNotMatch(run('dexHistoricalLiquidityPanel()'),/30-day retention limit/);
+ctx.fixture.aggregates.dex_liquidity_history.retention_days=365;
+assert.match(run('dexHistoricalLiquidityPanel()'),/365-day retention limit/);
