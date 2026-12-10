@@ -1124,6 +1124,49 @@ function contestHistoryContent(raw){
         chartGroup(chart('Contest cumulative volume',rows,r=>r.stats?.totalVolumeUsd),chart('Contest cumulative reported fees',rows,r=>r.stats?.totalFeesUsd),chart('Contest participant count',rows,r=>r.stats?.totalTraders,fmt),chart('Contest cumulative reported P&L',rows,r=>r.stats?.totalPnl),chart('Contest volume change · adjacent dates',rows,r=>r.changes?.totalVolumeUsd),chart('Contest fee change · adjacent dates',rows,r=>r.changes?.totalFeesUsd))+
         table(['Date','Source time','Interval (h)','Participant change','Trades change','Volume change','Fee change','P&L change','Evidence'],rows.slice(-14).reverse(),r=>[esc(r.day),esc(dt(r.server_time)),fmt(r.hours,1),fmt(r.changes?.totalTraders,0),fmt(r.changes?.totalTrades,0),usd(r.changes?.totalVolumeUsd),usd(r.changes?.totalFeesUsd),usd(r.changes?.totalPnl),esc(r.conflict?'Conflicting source timestamp':r.revision?'Counter decrease / review':r.changes?'Observed interval':'No comparable baseline')])+'<p class="sub">Participant change is net count change, not new unique participants. Reported fees are not protocol revenue; actual rewards and incremental revenue remain unverified.</p>';
 }
+// A recipient overlap is a review lead, never evidence of a contest payout.
+// Scope: retained supported-token DAO/operating wallet outflows, during the
+// listed campaign or within 30 days after its end. No amount/rank inference.
+function contestPaymentCandidates(c,report){
+    const windows=[],index=new Map(),seen=new Set();
+    for(const r of arr(c?.rows)){
+        if(r?.live_schema!==true||!Object.hasOwn(explorers,r.network)||typeof r.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(r.id)||seen.has(r.id))continue;
+        seen.add(r.id);
+        const stamp=v=>typeof v==='string'&&/(Z|[+-]\d{2}:\d{2})$/.test(v)?Date.parse(v):NaN;
+        const start=stamp(r.start),end=stamp(r.end),d=c.details?.[r.id],observed=stamp(d?.server_time);
+        if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||!Number.isFinite(observed)||observed<start)continue;
+        const lr=arr(d?.leaderboard?.rows),addresses=new Set(lr.map(x=>addressKey(x?.address)).filter(Boolean));
+        if(!addresses.size)continue;
+        const w={id:r.id,name:r.name||r.id,chain:r.network,start,end,limit:end+30*86400000,observed,addresses,complete:d.leaderboard.complete===true&&d.leaderboard.reconciled===true&&addresses.size===lr.length&&d.leaderboard.total===addresses.size};
+        windows.push(w);
+        for(const addr of addresses){const k=w.chain+'/'+addr;if(!index.has(k))index.set(k,[]);index.get(k).push(w);}
+    }
+    if(!report||!Array.isArray(report.events)||!windows.length)return {windows,rows:[],available:false};
+    const senders=new Set();
+    for(const r of arr(data?.chains)){
+        const treasury=addressKey(r.configured_treasury),operating=addressKey(data?.aggregates?.operating_wallet?.address);
+        for(const addr of [treasury,operating])if(addr)senders.add(r.chain+'/'+addr);
+    }
+    const flows=protocolFlowRows(report,'all'),s=protocolFlowSummary(report,flows);
+    const rows=[];
+    for(const r of s.verified){
+        if(r.scope!=='Outflow'||!senders.has(r.chain+'/'+r.from))continue;
+        const matches=(index.get(r.chain+'/'+r.to)||[]).filter(w=>r.timestamp*1000>=w.start&&r.timestamp*1000<=w.limit);
+        if(!matches.length)continue;
+        rows.push({...r,markedUsd:s.value(r),matches:matches.map(w=>({id:w.id,name:w.name,phase:r.timestamp*1000<=w.end?'During contest':'After end',observed:w.observed}))});
+    }
+    return {windows,rows,senders,available:senders.size>0};
+}
+function contestPaymentReview(c,report){
+    const s=contestPaymentCandidates(c,report),scope=report?.archive_month||'Recent retained archive';
+    const coverage=arr(report?.intervals).filter(r=>['treasury','operating'].includes(r.role)&&s.senders?.has(r.chain+'/'+addressKey(r.wallet))&&Number.isFinite(Date.parse(r.before_utc))&&Date.parse(r.before_utc)<=Date.parse(r.after_utc)&&s.windows.some(w=>w.chain===r.chain&&Date.parse(r.after_utc)>=w.start&&Date.parse(r.before_utc)<=w.limit));
+    const good=coverage.filter(r=>r.outgoing_complete===true).length;
+    const intro='<p class="sub">Recipient overlaps only: same-network supported-token external wallet transfers during the listed contest or up to 30 days after its end. Participant membership is based on the retained leaderboard observation, not verified historical eligibility. No amount, rank, funding or payment purpose is inferred.</p>';
+    const stats=kpis(kpi('Contests with participant evidence',fmt(s.windows.length,0)),kpi('Complete reconciled pages',fmt(s.windows.filter(w=>w.complete).length,0)),kpi('Matching transfer logs',fmt(s.available?s.rows.length:null,0)),kpi('Verified contest expenditure','—'),kpi('Verified contest profitability','—'));
+    const details=s.available?'<p class="sub">'+esc(scope)+' · '+fmt(good,0)+' / '+fmt(coverage.length,0)+' overlapping recorded wallet scan intervals marked outgoing-complete. This is not proof of continuous coverage. '+esc(dailyGovernanceMessage||'')+'</p>':callout('Transfer archive, configured wallet identities or retained participant evidence unavailable.');
+    const list=s.rows.length?table(['Network','Recipient','Asset','Amount','Day-mark USD','Date','Contest candidates','Transaction'],s.rows.slice(0,100),r=>[esc(chain(r.chain)),operationalRecipientAddress({chain:r.chain,receiver:r.to}),flowAssetCell(r),vaultAmount(signedWalletRawUnits(r.raw,r.decimals)),usd(r.markedUsd),esc(dt(new Date(r.timestamp*1000).toISOString())),r.matches.map(m=>esc(m.name+' · '+m.phase)).join('<br>'),txLink(r.chain,r.transaction)]):s.available?'<p class="sub">No recipient overlaps in the retained supported-token transfer evidence; this is not evidence of zero contest payments.</p>':'';
+    return intro+stats+details+list+(s.rows.length>100?'<p class="sub">Showing 100 of '+s.rows.length+' unique matching logs.</p>':'')+'<p class="sub">A transfer matching several campaigns is listed once; no candidate transfer is deducted from revenue or assigned to a contest.</p>';
+}
 function contestPublicCatalogue(){
     const c=a().news?.public_contests||{},rows=arr(c.rows),fresh=c.status==='refreshed'&&Array.isArray(c.latest_ids),ids=new Set(fresh?c.latest_ids:[]);
     const status=({refreshed:'Latest response refreshed',unavailable:'Unavailable — retained evidence only',disabled:'Catalogue discovery disabled'})[c.status]||'Not collected';
@@ -1140,7 +1183,7 @@ function contestPublicCatalogue(){
         '<p class="sub">'+esc(status)+' · Last success: '+esc(dt(c.last_success_at))+' · '+link('https://backend-global.gains.trade/api/contests','Catalogue API')+'</p>'+kpis(kpi('Latest response records',fmt(fresh?c.latest_count:null,0)),kpi('Retained API records',fmt(c.status?rows.length:null,0)),kpi('Active contests',fmt(fresh&&rows.some(r=>r.live_schema)?active.length:null,0)),kpi('Active configured rewards',fmt(rewardKnown?active.reduce((n,r)=>n+Number(r.reward_config.total),0):null)))+
         (fresh?'<h3>Latest response</h3>'+(rows.some(r=>ids.has(r.id))?listing(rows.filter(r=>ids.has(r.id))):'<p class="sub">No records in the latest supported response; not proof that no contests exist.</p>'):'')+
         (rows.some(r=>!ids.has(r.id))?'<details><summary>Earlier retained API records</summary>'+listing(rows.filter(r=>!ids.has(r.id)))+'</details>':'')+
-        (detailPanels?'<h3>Contest statistics &amp; leaderboards</h3>'+detailPanels:'')+(historyPanels?'<h3>Contest performance history</h3>'+historyPanels:'')+'<p class="sub">Configured reward currency and funding are unverified. API and announcement archives may overlap; counts are not added. Source totals are not independently verified payouts or protocol-funded expense.</p>');
+        (detailPanels?'<h3>Contest statistics &amp; leaderboards</h3>'+detailPanels:'')+(historyPanels?'<h3>Contest performance history</h3>'+historyPanels:'')+researchDetails('contests/payment-review','Contest payment review',()=>contestPaymentReview(c,dailyGovernance))+'<p class="sub">Configured reward currency and funding are unverified. API and announcement archives may overlap; counts are not added. Source totals are not independently verified payouts or protocol-funded expense.</p>');
 }
 function contestPanel(){
     const apiIds=new Set(arr(a().news?.public_contests?.rows).filter(r=>r.live_schema===true).map(r=>r.id)),archive=contestArchive.filter(r=>!r.apiId||!apiIds.has(r.apiId));
