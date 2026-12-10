@@ -23,3 +23,5 @@ run('data=fixture;selectedChain="all"');assert.match(run('dexSwapHistoryPanel()'
 
 ctx.fixture.aggregates.dex_liquidity_history.days.forEach((d,i)=>{d.pools[0].depth={'10':{buy:{gns:1+i,quote_usd:8+i},sell:null}};});
 assert.match(run('dexHistoricalLiquidityPanel()'),/Historical price impact/);assert.equal(run('dexHistoricalDepth(dexHistoryDays(),dexHistoryDays()[0],dexHistoryDays()[1],"10")[0].history[1].usd'),9);assert.equal(run('dexHistoricalDepth(dexHistoryDays(),dexHistoryDays()[0],dexHistoryDays()[1],"10")[1].history[0].usd'),null);
+
+ctx.fixture.aggregates.dex_event_history.pools[0].kind='lb_v2_1';assert.equal(run('dexEventPools().length'),1);assert.match(run('dexLiquidityEventsPanel()'),/Liquidity Book deposit/);ctx.fixture.aggregates.dex_swap_history.pools[0].kind='lb_v2_1';assert.match(run('dexSwapHistoryPanel()'),/multiple bin-level logs/);
