@@ -361,12 +361,58 @@ async function verifyDashboardRelease(target){const html=await freshText('index.
 async function installDashboardUpdate(){if(!pendingCode||!advertisedVersion||codeUpdateBusy)return;const target=advertisedVersion;codeUpdateBusy=true;codeUpdateWarning='';showUpdate();try{await verifyDashboardRelease(target);if(local||target!==advertisedVersion)return;const url=new URL('index.html',location.href);url.searchParams.set('update',target+'-'+Date.now());url.hash=location.hash;location.replace(url.href);}catch{codeUpdateWarning='Dashboard deployment not ready. Retry later; Refresh still loads published data.';}finally{codeUpdateBusy=false;showUpdate();}}
 let publicationFiles={},publicResponseCache=new Map();
 function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2]))\.json$/.test(file);}
+// Content-addressed public data only. The current network manifest or split
+// descriptor supplies the expected identity; disk contents are never trusted.
+const PUBLIC_DISK_CACHE='gf-verified-public-v1',PUBLIC_DISK_LIMIT=24000000,PUBLIC_DISK_ENTRIES=128,PUBLIC_DISK_ITEM_LIMIT=12000000;
+let diskWrites=Promise.resolve(),diskDisabled=false;
+const validDiskIdentity=(hash,bytes)=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash)&&Number.isSafeInteger(bytes)&&bytes>0&&bytes<=PUBLIC_DISK_ITEM_LIMIT;
+const diskKey=(hash,bytes)=>new URL('.gf-cache/'+hash+'/'+bytes,location.href).href;
+const sha256Text=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+async function boundedDisk(action){
+    if(diskDisabled||!globalThis.caches||!globalThis.crypto?.subtle||!location.href||!/^https?:/.test(location.href))return null;
+    let timer;try{return await Promise.race([action(),new Promise(resolve=>{timer=setTimeout(()=>{diskDisabled=true;resolve(null);},1500);})]);}catch{return null;}finally{clearTimeout(timer);}
+}
+async function readDiskPublic(hash,bytes){
+    if(!validDiskIdentity(hash,bytes))return null;
+    return boundedDisk(async()=>{
+        const cache=await caches.open(PUBLIC_DISK_CACHE),key=diskKey(hash,bytes),hit=await cache.match(key);
+        if(!hit)return null;
+        const raw=await hit.text(),encoded=new TextEncoder().encode(raw);
+        if(encoded.length!==bytes||await sha256Text(encoded)!==hash){await cache.delete(key);return null;}
+        return raw;
+    });
+}
+// Calls are made only after hashing and matching the expected public identity.
+// FIFO eviction bounds total retained bytes and entries; browser quota failures
+// and unavailable storage are nonfatal. Serialize writers within this page.
+async function storeDiskPublic(hash,bytes,raw){
+    if(diskDisabled||!validDiskIdentity(hash,bytes)||!globalThis.caches||!globalThis.crypto?.subtle||!location.href||!/^https?:/.test(location.href))return;
+    const write=diskWrites.then(async()=>{
+        if(diskDisabled)return;
+        try{
+            const cache=await caches.open(PUBLIC_DISK_CACHE),key=diskKey(hash,bytes);
+            let entries=[];for(const req of await cache.keys()){
+                const match=new URL(req.url).pathname.match(/\/\.gf-cache\/([a-f0-9]{64})\/(\d+)$/),size=match?Number(match[2]):null;
+                if(!match||!validDiskIdentity(match[1],size)||req.url===key){await cache.delete(req);continue;}entries.push({req,size});
+            }
+            let total=entries.reduce((n,r)=>n+r.size,0);
+            while(entries.length>=PUBLIC_DISK_ENTRIES||total+bytes>PUBLIC_DISK_LIMIT){const first=entries.shift();if(!first)break;if(!await cache.delete(first.req))return;total-=first.size;}
+            await cache.put(key,new Response(raw,{headers:{'Content-Type':'application/json'}}));
+        }catch{/* Storage is optional; do not fail a valid publication. */}
+    });
+    diskWrites=write;
+    await boundedDisk(()=>write);
+}
+function rememberPublicText(file,raw,hash){publicResponseCache.delete(file);publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});while(publicResponseCache.size>6)publicResponseCache.delete(publicResponseCache.keys().next().value);}
 async function freshText(file,useManifest=false){
-    const cached=publicResponseCache.get(file),expected=publicationFiles[file]?.sha256;
+    const cached=publicResponseCache.get(file),meta=publicationFiles[file],expected=meta?.sha256;
     if(useManifest&&expected&&cached?.sha256===expected)return cached.text;
-    const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('HTTP '+r.status);
+    if(useManifest&&isPublicDataset(file)&&validDiskIdentity(expected,meta?.bytes)){
+        const disk=await readDiskPublic(expected,meta.bytes);if(disk!==null){rememberPublicText(file,disk,expected);return disk;}
+    }
+    const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(file==='publication.json'?4000:20000)});if(!r.ok)throw Error('HTTP '+r.status);
     const raw=await r.text();
-    if(isPublicDataset(file)&&!/^metrics-part-/.test(file)&&globalThis.crypto?.subtle){try{const bytes=new TextEncoder().encode(raw),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');publicResponseCache.delete(file);publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});while(publicResponseCache.size>6)publicResponseCache.delete(publicResponseCache.keys().next().value);}catch{}}
+    if(isPublicDataset(file)&&!/^metrics-part-/.test(file)&&globalThis.crypto?.subtle){try{const bytes=new TextEncoder().encode(raw),hash=await sha256Text(bytes);rememberPublicText(file,raw,hash);if(hash===expected&&bytes.length===meta?.bytes)await storeDiskPublic(hash,bytes.length,raw);}catch{}}
     return raw;
 }
 async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));}catch{publicationFiles={};}}
@@ -494,7 +540,7 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     const deferredFiles=new Set(deferred.flatMap(f=>f.parts.map(p=>p.file)));
     const selectedJobs=jobs.filter(p=>!deferredFiles.has(p.file));
     const pieces=new Map();let cursor=0;
-    async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}const text=await freshText(part.file,false), bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');if(hash!==part.sha256)throw Error('Metrics part checksum mismatch');const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
+    async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}let text=useManifest?await readDiskPublic(part.sha256,part.bytes):null;const diskHit=text!==null;if(!diskHit){text=await freshText(part.file,false);const bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');if(await sha256Text(bytes)!==part.sha256)throw Error('Metrics part checksum mismatch');}const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');if(!diskHit)await storeDiskPublic(part.sha256,part.bytes,text);rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
     await Promise.all(Array.from({length:Math.min(4,selectedJobs.length)},()=>worker()));
     const rootFields=rawObjectFields(raw),aggFields=rawObjectFields(rootFields.get('aggregates'));
     for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(overviewOnly==='overview'&&overviewProjection(f))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=f.parts.map(p=>pieces.get(p.file)).join('');JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
@@ -526,17 +572,17 @@ async function checkUpdates(){
 async function load(manual=false,forceFull=false,requestedRoute=null){
     if(loading)return;const startRoute=currentRoute(),startProfile=metricsProfile(requestedRoute||startRoute);loading=true;refreshFeedback='';showUpdate();const generation=++sourceGeneration;++governanceRequest;++dailyMovementRequest;
     try{
-        const route=requestedRoute||currentRoute();
-        try{const preview=forceFull?false:startProfile;
+        const route=requestedRoute||currentRoute(),coldStart=!data&&!manual&&!forceFull&&!requestedRoute;
+        try{if(coldStart)await readPublicationManifest();if(generation!==sourceGeneration)return;const preview=forceFull?false:startProfile;
             // Navigating reuses checksum-verified pieces from the accepted publication.
             // Use the accepted core, not a newer publication, for deferred navigation.
             // If mutable part filenames have changed, checksum failure requires a refresh.
-            let raw=await readCompleteMetrics(forceFull||!!requestedRoute,preview,(forceFull||requestedRoute)?(acceptedMetricsCore??overviewCoreText):null);if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;const wasReady=routeMetricsReady(currentRoute());if(changed||!wasReady)acceptMetrics(raw,local,preview);else{lastRefresh=new Date().toISOString();pendingData=false;refreshError='';}local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');if(changed||!wasReady)render();else if(manual)updateStatus();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}
+            let raw=await readCompleteMetrics(coldStart||forceFull||!!requestedRoute,preview,(forceFull||requestedRoute)?(acceptedMetricsCore??overviewCoreText):null);if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;const wasReady=routeMetricsReady(currentRoute());if(changed||!wasReady)acceptMetrics(raw,local,preview);else{lastRefresh=new Date().toISOString();pendingData=false;refreshError='';}local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');if(changed||!wasReady)render();else if(manual)updateStatus();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}
         catch(e){if(generation!==sourceGeneration)return;refreshError='Data refresh failed; retained data.';notice('Could not load metrics.json. '+e.message+' '+(data?(overviewMetricsOnly&&(forceFull||requestedRoute)?'Retaining the previous snapshot. Press Refresh to load the latest publication.':'Showing last loaded data.'):'Use Open JSON or run a local HTTP server.'));}
         // Finish the normal audit/archive load before starting an update check.
         // A background inspect-only request must not supersede initial loads when auto-refresh is off.
         if(generation!==sourceGeneration||local)return;
-        if(routeNeedsArchive(route)||forceFull){const results=await Promise.allSettled([loadPublishedGovernance(),loadDailyGovernance()]);if(generation===sourceGeneration&&!local&&['timelocks','vaults'].includes(currentRoute())&&results.some(r=>r.status==='fulfilled'&&r.value===true))render();}
+        if(routeNeedsArchive(route)||forceFull){const results=await Promise.allSettled([loadPublishedGovernance(false,false,false,coldStart),loadDailyGovernance(false,false,coldStart)]);if(generation===sourceGeneration&&!local&&['timelocks','vaults'].includes(currentRoute())&&results.some(r=>r.status==='fulfilled'&&r.value===true))render();}
     }finally{loading=false;showUpdate();}
     if(generation===sourceGeneration&&!local){
         if(metricsProfile()!==startProfile&&!forceFull&&(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&!dailyGovernance))requestRouteMetrics();else void checkUpdates();

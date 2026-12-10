@@ -9,17 +9,17 @@ function validateGovernanceReport(report){
 const auditAddr=(c,v)=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?addressLink(c,v,v):'—';
 // Day-bucketed transfer evidence is independent of the latest interval report.
 let dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
-async function loadDailyGovernance(background=false,inspectOnly=false){
+async function loadDailyGovernance(background=false,inspectOnly=false,useCache=background){
     if(background&&local)return false;
     const before=dailyGovernance, beforeMessage=dailyGovernanceMessage, oldLatest=dailyLatestInterval, oldMonth=dailyMovementMonth;
     const request=++dailyMovementRequest;
     const selected=dailyMovementMonth;
     try{
         const parse=raw=>{if(raw.length>50000000)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
-        const recent=parse(await freshText('governance_daily.json',background));
+        const recent=parse(await freshText('governance_daily.json',useCache));
         const months=arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m));
         const chosen=months.includes(selected)?selected:'recent';
-        const v=chosen==='recent'?recent:parse(await freshText('governance-'+chosen+'.json',background));
+        const v=chosen==='recent'?recent:parse(await freshText('governance-'+chosen+'.json',useCache));
         if(chosen!=='recent'&&v.archive_month!==chosen)throw Error('Wrong archive month');
         if(request!==dailyMovementRequest||background&&local)return false;
         const latest=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;
@@ -383,12 +383,12 @@ function governanceMovementPanel(){
         `<details class="holdings-detail" data-pref="treasury/audit-coverage"><summary>Audit coverage (${checked}/${expected.length} claim scans)</summary>`+coverage+(issues.length?table(['Chain','Scan issue'],issues,r=>[esc(chain(r.chain)),esc(r.error)]):'<p class="sub">No reported scan errors in available chains.</p>')+'</details>'+controls);
 }
 function redrawGovernance(){if(data&&['#treasury','#sources'].includes('#'+currentRoute()))render();}
-async function loadPublishedGovernance(explicit=false,background=false,inspectOnly=false){
+async function loadPublishedGovernance(explicit=false,background=false,inspectOnly=false,useCache=background){
     if(background&&local)return false;
     const before=governanceReport, beforeMessage=governanceMessage, beforeOrigin=governanceOrigin;
     if(governanceOrigin==='local'&&!explicit)return;
     const request=++governanceRequest;
-    try{const raw=await freshText('governance_audit.json',background);if(raw.length>20000000)throw Error('Audit file exceeds 20 MB.');const report=validateGovernanceReport(JSON.parse(raw));if(request!==governanceRequest||background&&local)return false;if(background&&governanceReport&&Date.parse(report.after_utc)<Date.parse(governanceReport.after_utc))throw Error('Older audit received');if(inspectOnly||background&&!autoRefresh)return JSON.stringify(before)!==JSON.stringify(report);governanceReport=report;governanceOrigin='published';governanceMessage='';}
+    try{const raw=await freshText('governance_audit.json',useCache);if(raw.length>20000000)throw Error('Audit file exceeds 20 MB.');const report=validateGovernanceReport(JSON.parse(raw));if(request!==governanceRequest||background&&local)return false;if(background&&governanceReport&&Date.parse(report.after_utc)<Date.parse(governanceReport.after_utc))throw Error('Older audit received');if(inspectOnly||background&&!autoRefresh)return JSON.stringify(before)!==JSON.stringify(report);governanceReport=report;governanceOrigin='published';governanceMessage='';}
     catch(e){if(request!==governanceRequest||background&&local||inspectOnly)return false;governanceMessage=(governanceReport?'Keeping the previously loaded audit. ':'')+(explicit?'Could not load published audit. Verify governance_audit.json exists alongside metrics.json.':'Published governance audit unavailable. The dashboard will retry automatically when auto-refresh is enabled.');}
     const changed=JSON.stringify(before)!==JSON.stringify(governanceReport)||beforeMessage!==governanceMessage||beforeOrigin!==governanceOrigin;
     if(!background&&changed)redrawGovernance();
