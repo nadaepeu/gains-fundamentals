@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.31';
+const DASHBOARD_VERSION='4.32';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -851,25 +851,58 @@ function pnlCollateralCoverage(chains=filtered(data.chains)){
             result.push({chain:c.chain,label,returned:x.returned_rows,priced:x.priced_rows,missing,gross:g&&g.positions===x.priced_rows&&x.priced_rows>0?riskNumber(g.gross_net_usd):null});}
     }return result;
 }
-function pnlSidePanel(chains=filtered(data.chains)){
-    const source=arr(a().gns_distribution?.trader_staking), blocks=[];
+function pnlSideRows(chains=filtered(data.chains)){
+    const source=arr(a().gns_distribution?.trader_staking), result=[];
     for(const c of chains){
         const matches=source.filter(r=>r.chain===c.chain), r=matches.length===1?matches[0]:null,e=r?.open_pnl_estimate;
-        if(!e||!Array.isArray(e.side_pnl)||!Number.isSafeInteger(e.included_rows)||e.included_rows<=0||!Number.isSafeInteger(e.observed_rows)||e.observed_rows!==r.open_position_count||e.included_rows>e.observed_rows)continue;
+        if(!e||r.open_positions_status==='unavailable'||!Array.isArray(e.side_pnl)||!Number.isSafeInteger(e.included_rows)||e.included_rows<=0||!Number.isSafeInteger(e.observed_rows)||e.observed_rows!==r.open_position_count||e.included_rows>e.observed_rows)continue;
         const seen=new Set(), rows=e.side_pnl;
         if(!rows.every(x=>{if(!x||!['long','short'].includes(x.side)||seen.has(x.side)||!Number.isSafeInteger(x.positions)||x.positions<=0)return false;seen.add(x.side);const g=riskNumber(x.gross_gains_usd),l=riskNumber(x.gross_losses_usd),n=riskNumber(x.gross_net_usd);return g!==null&&l!==null&&n!==null&&g>=0&&l<=0&&Math.abs(g+l-n)<=Math.max(1e-6,Math.abs(g)*1e-12,Math.abs(l)*1e-12);})||rows.reduce((n,x)=>n+x.positions,0)!==e.included_rows)continue;
         const groups=arr(e.rows);if(!groups.length||groups.some(x=>!Number.isSafeInteger(x.positions)||x.positions<=0||riskNumber(x.gross_net_usd)===null)||groups.reduce((n,x)=>n+x.positions,0)!==e.included_rows)continue;
-        const net=rows.reduce((n,x)=>n+x.gross_net_usd,0), other=groups.reduce((n,x)=>n+riskNumber(x.gross_net_usd),0);
+        const net=rows.reduce((n,x)=>n+riskNumber(x.gross_net_usd),0), other=groups.reduce((n,x)=>n+riskNumber(x.gross_net_usd),0);
         if(Math.abs(net-other)>Math.max(1e-6,rows.reduce((n,x)=>n+Math.abs(x.gross_gains_usd)+Math.abs(x.gross_losses_usd),0)*1e-12))continue;
-        blocks.push('<h3>'+esc(chain(c.chain))+' · '+fmt(e.included_rows,0)+' / '+fmt(e.observed_rows,0)+' priced</h3>'+rows.map(x=>kpis(kpi(x.side==='long'?'Long positions':'Short positions',fmt(x.positions,0)),kpi('Gross gains',compact(x.gross_gains_usd)),kpi('Gross losses',compact(x.gross_losses_usd)),kpi('Gross net',compact(x.gross_net_usd)))).join(''));
+        const sides=Object.fromEntries(rows.map(x=>[x.side,{positions:x.positions,gains:riskNumber(x.gross_gains_usd),losses:riskNumber(x.gross_losses_usd),net:riskNumber(x.gross_net_usd)}]));
+        const empty={positions:0,gains:0,losses:0,net:0};
+        result.push({chain:c.chain,priced:e.included_rows,returned:e.observed_rows,long:sides.long||empty,short:sides.short||empty,net});
     }
-    return panel('Open PnL by direction','Current priced positions only; before fees and realized adjustments.',blocks.length?'<p class="sub">Reconciled direction data on '+blocks.length+'/'+chains.length+' selected networks.</p>'+blocks.join(''):'<p class="sub">Reconciled direction data unavailable. Refresh after updating Monitor.</p>');
+    return result;
+}
+function pnlNetBar(value,max){
+    if(!Number.isFinite(value))return '—';
+    const width=max>0?Math.min(50,Math.abs(value)/max*50):0;
+    return `<span class="pnl-net-cell" data-sort-number="${esc(value)}" title="${esc(usd(value))}"><span class="pnl-net-track" aria-hidden="true"><span class="pnl-net-zero"></span><span class="pnl-net-fill ${value<0?'negative':'positive'}" style="left:${value<0?50-width:50}%;width:${width}%"></span></span>${positionSignedCell(value,compact)}</span>`;
+}
+function pnlSidePanel(chains=filtered(data.chains)){
+    const rows=pnlSideRows(chains);
+    if(!rows.length)return panel('Open PnL by direction','Current priced positions only; before fees and realized adjustments.','<p class="sub">Reconciled direction data unavailable. Refresh after updating Monitor.</p>');
+    const total={chain:'Total',is_total:true,priced:0,returned:0,long:{positions:0,gains:0,losses:0,net:0},short:{positions:0,gains:0,losses:0,net:0},net:0};
+    for(const r of rows){total.priced+=r.priced;total.returned+=r.returned;total.net+=r.net;for(const side of ['long','short'])for(const k of ['positions','gains','losses','net'])total[side][k]+=r[side][k];}
+    const max=Math.max(0,...rows.flatMap(r=>[Math.abs(r.long.net),Math.abs(r.short.net)]));
+    const display=rows.length>1?[...rows,{...total,chain:rows.length===chains.length?'Total':'Observed subtotal'}]:rows;
+    const coverage=r=>fmt(r.priced,0)+' / '+fmt(r.returned,0);
+    const detail=rows.flatMap(r=>['long','short'].filter(side=>r[side].positions>0).map(side=>({chain:r.chain,side,...r[side]})));
+    return panel('Open PnL by direction','Current priced positions only; before fees and realized adjustments.',
+        '<p class="sub">Trader perspective · '+fmt(total.priced,0)+' / '+fmt(total.returned,0)+' positions on '+rows.length+'/'+chains.length+' selected networks with reconciled direction data. Positive = trader gains; negative = trader losses.</p>'+
+        '<div class="pnl-direction-table">'+table(['Network','Long positions','Long PnL','Short positions','Short PnL','Combined PnL','Priced / returned'],display,r=>[esc(chain(r.chain)),fmt(r.long.positions,0),r.is_total?positionSignedCell(r.long.net,compact):pnlNetBar(r.long.net,max),fmt(r.short.positions,0),r.is_total?positionSignedCell(r.short.net,compact):pnlNetBar(r.short.net,max),positionSignedCell(r.net,compact),coverage(r)])+'</div>'+
+        researchDetails('trading/pnl-side-details','Gross gains and losses by direction',table(['Network','Direction','Priced positions','Gross gains','Gross losses','Gross net'],detail,r=>[esc(chain(r.chain)),esc(r.side==='long'?'Long':'Short'),fmt(r.positions,0),positionSignedCell(r.gains,compact),positionSignedCell(r.losses,compact),positionSignedCell(r.net,compact)])));
 }
 function pnlCollateralPanel(chains=filtered(data.chains)){
     const rows=pnlCollateralCoverage(chains);if(!rows.length)return panel('Open PnL by collateral','Returned backend positions, not an on-chain census.','<p class="sub">Collateral coverage unavailable. Refresh after updating Monitor.</p>');
-    const covered=new Set(rows.map(r=>r.chain)).size;
+    const covered=new Set(rows.map(r=>r.chain)).size,max=Math.max(0,...rows.map(r=>Math.abs(r.gross??0)));
+    const ordered=rows.slice().sort((a,b)=>a.chain.localeCompare(b.chain)||b.returned-a.returned);
     return panel('Open PnL by collateral','Gross price-move estimates for priced positions only; not net profit. Returned positions are not an on-chain census.',
-        '<p class="sub">Coverage records on '+covered+'/'+chains.length+' selected networks. Unpriced positions are not zero PnL.</p>'+rows.map(r=>'<h3>'+esc(chain(r.chain)+' · '+r.label)+'</h3>'+kpis(kpi('Priced / returned',fmt(r.priced,0)+' / '+fmt(r.returned,0)),kpi('Gross PnL · priced subset',compact(r.gross)),kpi('Unpriced positions',fmt(r.returned-r.priced,0)))+bars([['Priced',r.priced],['Unpriced',r.returned-r.priced]],v=>fmt(v,0))+(r.missing?.length?'<p class="sub">'+r.missing.map(x=>esc(x.label)+': '+fmt(x.count,0)).join(' · ')+'</p>':'')).join(''));
+        '<p class="sub">Coverage records on '+covered+'/'+chains.length+' selected networks. Unpriced positions are not zero PnL.</p>'+
+        '<div class="pnl-collateral-table">'+table(['Network / collateral','Positions','Priced','Coverage','Gross PnL','Unpriced','Missing reason'],ordered,r=>[esc(chain(r.chain)+' / '+r.label),fmt(r.returned,0),fmt(r.priced,0),r.returned?pct(r.priced/r.returned*100):'—',pnlNetBar(r.gross,max),r.returned>r.priced?colored(fmt(r.returned-r.priced,0),-1):'0',r.missing?.length?r.missing.map(x=>esc(x.label)+': '+fmt(x.count,0)).join(' · '):r.returned>r.priced?'Not verified':'—'])+'</div>');
+}
+function pnlPricingGapsPanel(d){
+    const rows=d.rows.flatMap(r=>r.missingComplete?r.missing.map(x=>({...x,chain:r.chain})):[]).sort((a,b)=>b.exposure-a.exposure);
+    const missing=d.returned!==null&&d.priced!==null?d.returned-d.priced:null;
+    const unpriced=d.exposure!==null&&d.pricedExposure!==null?Math.max(0,d.exposure-d.pricedExposure):null;
+    const coverage=missing===0?'All returned positions priced.':missing===null?'Position-count coverage incomplete.':fmt(missing,0)+' unpriced positions · '+compact(unpriced)+' nominal exposure without PnL valuation (not a loss estimate).';
+    return panel('Pricing gaps','Unpriced returned positions. Exposure is nominal position size, not a PnL estimate.',
+        '<p class="sub">'+esc(coverage)+'</p>'+(rows.length?table(['Network','Market','Unpriced positions','Nominal exposure'],rows,r=>[esc(chain(r.chain)),esc(r.pair),fmt(r.positions,0),positionSignedCell(r.exposure,compact)]):'')+
+        (!d.missingComplete&&missing!==0?'<p class="sub">Complete market breakdown unavailable; shown rows cover only reconciled networks.</p>':'')+
+        '<p><a href="#trading/positions'+(selectedChain!=='all'?'?chain='+encodeURIComponent(selectedChain):'')+'">Inspect positions →</a> · <a href="#trading/coverage'+(selectedChain!=='all'?'?chain='+encodeURIComponent(selectedChain):'')+'">Data coverage →</a></p>');
 }
 function openPnlPanel(chains=arr(data.chains)){
     const records=chains.map(c=>({chain:c.chain,...arr(a().gns_distribution?.trader_staking).find(r=>r.chain===c.chain)})), estimates=records.filter(r=>r.open_pnl_estimate), groups=estimates.flatMap(r=>arr(r.open_pnl_estimate.rows).map(x=>({...x,chain:r.chain}))), covered=estimates.reduce((n,r)=>n+(num(r.open_pnl_estimate.included_rows)||0),0), returned=records.reduce((n,r)=>n+(num(r.open_pnl_estimate?.observed_rows)??num(r.open_position_count)??0),0);
@@ -1130,10 +1163,10 @@ function dailyOpenPnlPanel(){
 }
 let tradingView='overview';
 const tradingViews=[['overview','Overview'],['open-pnl','Open P&L'],['settlements','Settlements'],['positions','Positions'],['financials','Volume & fees'],['history','History'],['contests','Contests'],['coverage','Data coverage']];
-function tradingExposureSummary(showLink=false){
-    const d=pnlCoverageSummary(), gross=d.priced>0&&d.rows.every(r=>r.priced!==null&&(r.priced===0||Number.isFinite(r.gross)))?d.rows.reduce((n,r)=>n+(r.priced===0?0:r.gross),0):null;
+function tradingExposureSummary(showLink=false,d=pnlCoverageSummary()){
+    const gross=d.priced>0&&d.rows.every(r=>r.priced!==null&&(r.priced===0||Number.isFinite(r.gross)))?d.rows.reduce((n,r)=>n+(r.priced===0?0:r.gross),0):null;
     return panel('Current trader exposure','Current returned positions · gross estimates before fees and realized adjustments; not a complete on-chain census.',
-        kpis(kpi('Open positions',fmt(d.returned,0),'Returned positions'),kpi('Nominal exposure',compact(d.exposure),'Validated returned-position sizes'),kpi('Gross open P&L · priced subset',gross===null?'—':(gross>0?'+':'')+compact(gross),'Not net trader profit'),kpi('Net open P&L','—','Not verified'),kpi('Position price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' positions'),kpi('Nominal exposure coverage',pct(d.exposurePct),compact(d.pricedExposure)+' / '+compact(d.exposure)))+
+        kpis(kpi('Open positions',fmt(d.returned,0),'Returned positions'),kpi('Nominal exposure',compact(d.exposure),'Validated returned-position sizes'),kpi('Gross open P&L · priced subset',gross===null?'—':(gross>0?'+':'')+compact(gross),'Before fees and realized adjustments','',gross),...(showLink?[kpi('Net open P&L','—','Not verified')]:[]),kpi('Position price coverage',pct(d.countPct),fmt(d.priced,0)+' / '+fmt(d.returned,0)+' positions'),kpi('Nominal exposure coverage',pct(d.exposurePct),compact(d.pricedExposure)+' / '+compact(d.exposure)))+
         (showLink?'<p><a href="#trading/open-pnl'+(selectedChain!=='all'?'?chain='+encodeURIComponent(selectedChain):'')+'">Open P&amp;L breakdown →</a></p>':''));
 }
 // Curated historical announcements; advertised prize pools are not verified spend.
@@ -1160,7 +1193,7 @@ function trading(view=tradingView){
     if(view==='contests')return heading+contestPanel();
     if(view==='settlements')return heading+traderPnlPanel()+traderPnlBreakdown();
     if(view==='positions')return heading+scoped()+positionRiskPanel();
-    if(view==='open-pnl')return heading+scoped()+tradingExposureSummary()+pnlSidePanel()+pnlCollateralPanel()+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)));
+    if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',openPnlPanel(filtered(data.chains)));}
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+dailyOpenPnlPanel();
     const stats=activityStatistics(data), p=protocolActivitySections(stats);
     if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+dailyPairVolumePanel()+nativeGranularVolume()+reconciledActivityPanel();
