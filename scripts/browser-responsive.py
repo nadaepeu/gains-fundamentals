@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDTHS = (320, 390, 768, 1440)
-ROUTES = ('overview', 'treasury', 'treasury/swaps', 'treasury/transactions', 'supply', 'distribution', 'vaults', 'vaults/locks', 'trading', 'trading/open-pnl', 'trading/settlements', 'trading/positions', 'history', 'markets', 'news', 'timelocks', 'timelocks/contests', 'sources')
+ROUTES = ('overview', 'treasury', 'treasury/swaps', 'treasury/transactions', 'treasury/activity', 'supply', 'distribution', 'vaults', 'vaults/locks', 'trading', 'trading/open-pnl', 'trading/settlements', 'trading/positions', 'history', 'markets', 'news', 'timelocks', 'timelocks/contests', 'sources')
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
@@ -21,6 +21,7 @@ def main():
     ap.add_argument('--screenshots', type=Path)
     args = ap.parse_args()
     snapshot = json.loads(args.metrics.read_text())
+    archive = json.loads((ROOT/'governance_daily.json').read_text())
     spec = snapshot['aggregates'].pop('_publication_parts', None)
     if spec:
         for field in spec['fields']:
@@ -44,13 +45,63 @@ def main():
                 page.set_content(html, wait_until='domcontentloaded')
                 page.add_style_tag(content=css)
                 page.add_script_tag(content=code)
-                page.evaluate('raw=>{data=validate(JSON.parse(raw));local=true;render();}',json.dumps(snapshot))
+                page.evaluate('([raw,archive])=>{data=validate(JSON.parse(raw));local=true;dailyGovernance=archive;render();}',[json.dumps(snapshot),archive])
                 for route in ROUTES:
                     page.evaluate('async route=>{location.hash=route;await new Promise(r=>setTimeout(r,30));restoreViewHash();render();}',route)
                     measure = page.evaluate('''() => ({width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,heading:document.querySelector('#content h1')?.textContent, activeTab:[...document.querySelectorAll('.dashboard-tabs,.market-tabs')].filter(el=>el.scrollWidth>el.clientWidth).every(el=>{const b=el.querySelector('button[aria-pressed=true]');if(!b)return true;const x=b.getBoundingClientRect(),y=el.getBoundingClientRect();return x.left>=y.left-1&&x.right<=y.right+1;})})''')
                     result.append({'width':width,'route':route,**measure})
+                    if route in ('treasury/swaps','treasury/transactions'):
+                        table=page.locator('.mobile-transaction-table').first
+                        assert table.count(), route
+                        row_count=table.locator('tbody tr').count()
+                        assert row_count>0,route
+                        links=sorted(table.locator('tbody a').evaluate_all('(links)=>links.map(a=>a.getAttribute("href"))'))
+                        toggle=table.locator('.transaction-layout-choice input')
+                        if width<=900:
+                            assert toggle.is_visible() and not table.locator('thead').is_visible(),route
+                            assert table.locator('tbody tr').first.evaluate('(r)=>getComputedStyle(r).display')=='grid'
+                            toggle.check()
+                            assert table.locator('thead').is_visible()
+                            table.locator('thead button.sort-column').first.click()
+                            assert table.locator('thead th').first.get_attribute('aria-sort') in ('ascending','descending')
+                            toggle.uncheck()
+                            assert not table.locator('thead').is_visible()
+                            assert table.locator('tbody tr').count()==row_count
+                            assert sorted(table.locator('tbody a').evaluate_all('(links)=>links.map(a=>a.getAttribute("href"))'))==links
+                            if args.screenshots and width==390 and route=='treasury/swaps':
+                                args.screenshots.mkdir(parents=True,exist_ok=True)
+                                table.locator('tbody tr').first.screenshot(path=str(args.screenshots/'mobile-swap.png'))
+                        else:
+                            assert not toggle.is_visible() and table.locator('thead').is_visible()
+                        result[-1]['transaction_layout_verified']=True
+                    if route=='treasury/activity' and page.locator('.flow-drill-button').count():
+                        page.locator('.flow-drill-button').first.click()
+                        dialog=page.locator('#flowDrillDialog')
+                        assert dialog.is_visible()
+                        table=dialog.locator('.mobile-transaction-table')
+                        assert table.count() and table.locator('tbody tr').count()
+                        if width<=900:
+                            assert not table.locator('thead').is_visible()
+                            toggle=table.locator('.transaction-layout-choice input')
+                            toggle.check()
+                            assert table.locator('thead').is_visible()
+                            toggle.uncheck()
+                            assert not table.locator('thead').is_visible()
+                            assert dialog.evaluate('(d)=>d.scrollWidth<=d.clientWidth+1')
+                        else:
+                            assert table.locator('thead').is_visible()
+                        dialog.evaluate('(d)=>d.close()')
+                        result[-1]['transfer_dialog_verified']=True
                 page.evaluate('async()=>{location.hash="overview";await new Promise(r=>setTimeout(r,30));restoreViewHash();render();window.scrollTo(0,0);}')
                 if width<=900:
+                    assert page.locator('.period-scope-mobile').is_visible() and not page.locator('.period-scope-full').is_visible()
+                    page.locator('.period-scope-mobile summary').click()
+                    assert page.locator('.period-scope-mobile details').get_attribute('open') is not None
+                    page.locator('.period-scope-mobile summary').click()
+                    if args.screenshots and width==390:
+                        args.screenshots.mkdir(parents=True,exist_ok=True)
+                        page.locator('.vault-risk-grid').screenshot(path=str(args.screenshots/'mobile-risk.png'))
+                        page.evaluate('window.scrollTo(0,0)')
                     y=page.locator('#content').bounding_box()['y']
                     page.locator('#navToggle').click()
                     assert page.locator('#nav').is_visible()
