@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.61';
+const DASHBOARD_VERSION='4.62';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2763,6 +2763,30 @@ function dexEventPools(field='dex_event_history'){
     }
     return out.filter(p=>!dupes.has(p.chain+'/'+addressKey(p.address)));
 }
+// Coverage is calculated from validated published block ranges, not inferred dates.
+function dexEventCoverage(p){
+    const w=p.windows,retained=Number.isSafeInteger(p.retained_windows)&&p.retained_windows>=w.length?p.retained_windows:null;
+    if(!w.length)return {status:'Not scanned',blocks:null,gaps:null,lag:null,omitted:retained};
+    const blocks=w.reduce((n,r)=>n+r.to_block-r.from_block+1,0),first=w[0].from_block,last=w.at(-1).to_block;
+    const gaps=last-first+1-blocks,lag=p.snapshot_block-last,omitted=retained===null?null:retained-w.length;
+    return {status:gaps?'Internal block gaps':omitted>0?'Publication limited':'Continuous published span',blocks,gaps,lag,omitted};
+}
+function dexEventCoverageTable(pools,row){
+    if(!pools.length)return '';
+    const date=t=>dt(new Date(t*1000).toISOString());
+    return table(['Pool','Coverage','First observed','Last observed','Scanned blocks','Internal gap blocks','Blocks to snapshot','Older windows omitted'],pools,p=>{
+        const c=dexEventCoverage(p);return [row(p),esc(c.status),p.windows.length?esc(date(p.windows[0].from_timestamp)):'—',p.windows.length?esc(date(p.windows.at(-1).to_timestamp)):'—',fmt(c.blocks,0),fmt(c.gaps,0),fmt(c.lag,0),fmt(c.omitted,0)];
+    });
+}
+function dexEventExclusions(field){
+    const rows=filtered(arr(a()[field]?.excluded));
+    return rows.length?table(['Network','Excluded pool','Reason'],rows,p=>[esc(chain(p.chain)),addressLink(p.chain,p.address),esc(p.reason)]):'';
+}
+function dexEventCoverageNote(field,pools){
+    const h=a()[field];if(h?.schema!==1)return '<p class="sub">Event coverage metadata unavailable in this snapshot.</p>';
+    const scanned=pools.filter(p=>p.windows.length),limited=scanned.filter(p=>dexEventCoverage(p).omitted>0).length,gapped=scanned.filter(p=>dexEventCoverage(p).gaps>0).length;
+    return `<p class="sub">${scanned.length}/${pools.length} supported pools have published scans · ${gapped} with internal gaps · ${limited} with older windows omitted. Blocks to snapshot include confirmation delay and any backlog. Continuous published spans do not prove complete daily or lifetime coverage.${Number.isSafeInteger(h?.retention_days)?' Publication lookback: '+h.retention_days+' days.':''}</p>`;
+}
 function dexEventAmount(items,field){
     // Sum retained decimal strings exactly; never coerce a missing observation to zero.
     let total=0n,scale=0;
@@ -2771,30 +2795,29 @@ function dexEventAmount(items,field){
 }
 function dexLiquidityEventsPanel(){
     const pools=dexEventPools(),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
-    if(!n)return panel('Liquidity additions & removals','Actual pool events, not changes in marked inventory.',`<p class="empty">No verified event scan windows published yet.</p><p class="sub">Run the independent DEX event backfill. Missing scans are not zero activity.</p>`);
+    if(!n)return panel('Liquidity additions & removals','Actual pool events, not changes in marked inventory.',`<p class="empty">No verified event scan windows published yet.</p><p class="sub">Run the independent DEX event backfill. Missing scans are not zero activity.</p>`+dexEventCoverageNote('dex_event_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_event_history'));
     const actions=['add','remove','collect'],labels={add:'Added principal',remove:'Removed principal',collect:'Collected tokens'},summary=[];
     for(const p of scanned){for(const k of actions){if(k==='collect'&&p.kind!=='v3')continue;const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));summary.push({p,k,values});}}
     const row=(p)=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
-    const date=t=>dt(new Date(t*1000).toISOString());
-    return panel('Liquidity additions & removals','Observed pool-wide Mint/Burn and Liquidity Book deposit/withdrawal events. V3 removed principal is credited before collection; collections can include withdrawn principal and fees.',`<p class="sub">${scanned.length}/${pools.length} supported pools have retained scans · ${n} block windows. These are scanned-window subtotals, not complete daily or lifetime totals. No ownership attribution. Unsupported architectures are excluded.</p>`+
+    return panel('Liquidity additions & removals','Observed pool-wide Mint/Burn and Liquidity Book deposit/withdrawal events. V3 removed principal is credited before collection; collections can include withdrawn principal and fees.',`<p class="sub">${scanned.length}/${pools.length} supported pools have retained scans · ${n} block windows. These are scanned-window subtotals, not complete daily or lifetime totals. No ownership attribution. Unsupported architectures are excluded.</p>`+dexEventCoverageNote('dex_event_history',pools)+
         table(['Pool','Event','GNS units','Quote units','Quote token','Events'],summary,r=>[row(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
         researchDetails('dex/event-days','Daily observations by scan window',()=>table(['Date','Pool','Event','GNS units','Quote units','Events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>actions.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),row(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
-        researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[row(p),p.windows.length?esc(date(p.windows[0].from_timestamp)):'—',p.windows.length?esc(date(p.windows.at(-1).to_timestamp)):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])+table(['Network','Excluded pool','Reason'],filtered(arr(a().dex_event_history?.excluded)),p=>[esc(chain(p.chain)),addressLink(p.chain,p.address),esc(p.reason)])));
+        researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>dexEventCoverageTable(pools,row)+dexEventExclusions('dex_event_history')));
 }
 
 function dexSwapHistoryPanel(){
     const pools=dexEventPools('dex_swap_history'),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
-    if(!n)return panel('Historical pool turnover','Native Swap event amounts, not USD volume or fees.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>');
+    if(!n)return panel('Historical pool turnover','Native Swap event amounts, not USD volume or fees.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>'+dexEventCoverageNote('dex_swap_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_swap_history'));
     const labels={buy:'GNS buys',sell:'GNS sells',ambiguous:'Ambiguous legs'},kinds=Object.keys(labels),rows=[];
     for(const p of scanned)for(const k of kinds){const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));rows.push({p,k,values});}
     const poolLabel=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
     const totals=k=>rows.filter(r=>r.k===k).flatMap(r=>r.values);
     return panel('Historical pool turnover','Observed Swap logs in supported pools. Liquidity Book can emit multiple bin-level logs per trade. GNS buys and sells are relative to the pool. Gross ambiguous legs are not included in directed turnover.',
-        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} block windows. Not unique trader transactions or complete daily totals. USD volume and realized fees are not verified.</p>`+
+        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} block windows. Not unique trader transactions or complete daily totals. USD volume and realized fees are not verified.</p>`+dexEventCoverageNote('dex_swap_history',pools)+
         kpis(tokenKpi('Observed GNS bought',dexEventAmount(totals('buy'),'gns'),'Scanned pool windows'),tokenKpi('Observed GNS sold',dexEventAmount(totals('sell'),'gns'),'Scanned pool windows'),kpi('Realized fees','—','Not independently indexed'))+
         table(['Pool','Direction','GNS units','Quote units','Quote token','Swap logs'],rows,r=>[poolLabel(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
         researchDetails('dex/swap-days','Daily observations by scan window',()=>table(['Date','Pool','Direction','GNS units','Quote units','Swap logs','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>kinds.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),poolLabel(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
-        researchDetails('dex/swap-coverage','Swap scan coverage',()=>table(['Pool','First observed','Last observed','From block','To block','Windows retained'],pools,p=>[poolLabel(p),p.windows.length?esc(dt(new Date(p.windows[0].from_timestamp*1000).toISOString())):'—',p.windows.length?esc(dt(new Date(p.windows.at(-1).to_timestamp*1000).toISOString())):'—',fmt(p.windows[0]?.from_block,0),fmt(p.windows.at(-1)?.to_block,0),esc(p.windows.length+'/'+(p.retained_windows??p.windows.length))])));
+        researchDetails('dex/swap-coverage','Swap scan coverage',()=>dexEventCoverageTable(pools,poolLabel)+dexEventExclusions('dex_swap_history')));
 }
 
 function dexTargetDepthPanel(){

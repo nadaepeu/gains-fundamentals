@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.62: Show unscanned liquidity/swap pools, internal gaps, head lag and omitted windows; older snapshots without event fields remain unavailable.
 - [x] v4.60: Require identified DEX NFT owners to match the configured treasury address before reporting protocol-attributed principal. Other principal and beneficial ownership remain unverified.
 - [ ] Verify fresh Monitor 0.7.105+ event/swap history, historical depth and liquidity distribution against production publication; recover missing daily profiles without inferring gaps.
 - [ ] Validate browser cache and desktop/mobile performance on deployed Pages.

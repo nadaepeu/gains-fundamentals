@@ -35,3 +35,12 @@ assert.match(run('dexHistoricalLiquidityPanel()'),/2 retained daily observations
 assert.doesNotMatch(run('dexHistoricalLiquidityPanel()'),/30-day retention limit/);
 ctx.fixture.aggregates.dex_liquidity_history.retention_days=365;
 assert.match(run('dexHistoricalLiquidityPanel()'),/365-day retention limit/);
+
+// Coverage distinguishes missing scans, gaps, publication limits and head lag.
+assert.equal(run('dexEventCoverage({windows:[],retained_windows:0,snapshot_block:123}).blocks'),null);
+assert.equal(run('dexEventCoverage({windows:[],retained_windows:0,snapshot_block:123}).status'),'Not scanned');
+ctx.coveragePool={snapshot_block:130,retained_windows:5,windows:[{from_block:100,to_block:105},{from_block:109,to_block:110}]};
+assert.equal(run('dexEventCoverage(coveragePool).blocks'),8);assert.equal(run('dexEventCoverage(coveragePool).gaps'),3);assert.equal(run('dexEventCoverage(coveragePool).lag'),20);assert.equal(run('dexEventCoverage(coveragePool).omitted'),3);
+run('coveragePool.windows[1].from_block=106');assert.equal(run('dexEventCoverage(coveragePool).status'),'Publication limited');
+run('fixture.aggregates.dex_event_history.pools[0].windows=[]');assert.match(run('dexLiquidityEventsPanel()'),/Not scanned/);assert.match(run('dexLiquidityEventsPanel()'),/0\/1 supported pools/);
+run('delete fixture.aggregates.dex_event_history');assert.match(run('dexLiquidityEventsPanel()'),/metadata unavailable/);
