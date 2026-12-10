@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#supply/bridges'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={aggregates:{supply_audit:{delivery_history:{summary:{matched_deliveries:1,observed_matched_gns:'1.25',conflicting_candidates:0,routes:[{source_chain:'base',destination_chain:'arbitrum',deliveries:1,matched_gns:'1.25'}],matched_by_chain:[{chain:'base',matched_burn_gns:'1.25',matched_mint_gns:null}]},archive_recovery:{status:'available',available_sources:30,checked_available:3,failed_available:1,attempted_this_run:3}}}}};
+run('data=fixture');let html=run('retainedBridgePanel()');
+assert.match(html,/Archive files checked/);assert.match(html,/3 \/ 30/);assert.match(html,/Matched burn &amp; mint legs/);assert.match(html,/Burned GNS/);assert.match(html,/Minted GNS/);assert.match(html,/1\.25/);assert.match(html,/—/);
+run('audit().delivery_history.capacity_reached=true');html=run('retainedBridgePanel()');assert.match(html,/Archive capacity reached/);assert.doesNotMatch(html,/Matched burn &amp; mint legs/);
+run('delete audit().delivery_history.archive_recovery; delete audit().delivery_history.summary.matched_by_chain');html=run('retainedBridgePanel()');assert.doesNotMatch(html,/Archive files checked/);
+console.log('Bridge archive recovery, native legs, unavailable and legacy rendering passed.');
