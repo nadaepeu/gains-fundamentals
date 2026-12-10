@@ -28,6 +28,17 @@ run(`let futureSnapshot={...snapshot,observed_at:new Date(Date.now()+3600000).to
 await run('checkUpdates()');assert.equal(run('data.collector_version'),'0.5.93');assert.match(get('refreshWarning').textContent,/Metrics check failed/);assert.throws(()=>run('acceptMetrics(JSON.stringify(futureSnapshot))'),/Future-dated/);
 run(`pendingCode=false;render=()=>{};checkUpdates=async()=>{};notice=()=>{};freshText=async()=>loadedMetricsText`);
 await run('load(true)');assert.equal(get('updateStatus').textContent,'Latest published data already loaded.');assert.equal(get('refresh').disabled,false);
+// Update messages stay outside the header; dismissing a pending release keeps its action.
+const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),css=fs.readFileSync(path.join(__dirname,'../style.css'),'utf8');
+assert.doesNotMatch(html.match(/<header class="top">.*?<\/header>/s)[0],/id="(?:update|updateStatus|refreshWarning|notice)"/);
+assert.match(html,/<aside id="updateToast"[^>]*hidden>/);assert.match(css,/\.update-toast\{position:fixed/);
+run('pendingCode=true;advertisedVersion="99.99";showUpdate()');assert.equal(get('updateToast').hidden,false);assert.equal(get('update').hidden,false);
+run('dismissUpdateToast();showUpdate()');assert.match(get('updateToast').className,/is-collapsed/);assert.equal(get('update').hidden,false);assert.equal(get('updateDismiss').hidden,true);
+run('advertisedVersion="99.100";showUpdate()');assert.doesNotMatch(get('updateToast').className,/is-collapsed/);
+run('pendingCode=false;pendingData=false;refreshFeedback="Updated";showUpdate();dismissUpdateToast()');assert.equal(get('updateToast').hidden,true);
+run('refreshFeedback="";showUpdate();refreshFeedback="Updated";showUpdate()');assert.equal(get('updateToast').hidden,false);
+run('refreshFeedback="";loading=true;showUpdate()');assert.equal(get('refresh').textContent,'Refresh');assert.equal(get('refresh').disabled,true);
+run('loading=false;showUpdate()');
 // A normal load populates audit and archive without manual actions, even when automatic refresh is paused.
 run(`autoRefresh=false;governanceReport=null;dailyGovernance=null;governanceOrigin='';loadPublishedGovernance=realAuditLoad;loadDailyGovernance=realArchiveLoad;let auditFetches=[];freshText=async f=>{if(f==='governance_audit.json'||f==='governance_daily.json'){auditFetches.push([f,loading]);if(f==='governance_audit.json')return JSON.stringify({before_utc:new Date(Date.now()-7200000).toISOString(),after_utc:new Date(Date.now()-3600000).toISOString(),chains:{base:{pending_changes:[],claims:[],treasury_outflows:[],errors:[],claim_scan_complete:true}}});return JSON.stringify({schema:1,daily:[],events:[],intervals:[]});}return loadedMetricsText;};`);
 await run('load(true)');assert.equal(run('governanceOrigin'),'published');assert.equal(run('dailyGovernance.schema'),1);assert.deepEqual(JSON.parse(run('JSON.stringify(auditFetches)')).sort(),[['governance_audit.json',true],['governance_daily.json',true]]);assert.equal(run('loading'),false);
