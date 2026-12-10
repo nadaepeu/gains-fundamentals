@@ -6,6 +6,6 @@ ctx.fixture={aggregates:{news:{public_governance:{snapshot:{status:'refreshed',r
 let html=run('data=fixture;newsView="governance";news()');
 assert.match(html,/Snapshot proposals/);assert.match(html,/Competition funding/);assert.match(html,/Unavailable — retained evidence only/);assert.match(html,/&lt;script&gt;Contest discussion/);assert.doesNotMatch(html,/<script>Contest discussion/);
 assert.match(html,/Yes: 0/);assert.match(html,/No: 2/);assert.equal(run('viewState("news")[1].includes("governance")'),true);
-assert.equal(run('contestArchive.length'),18);html=run('contestPanel()');for(const name of ['Exodus','King of the Hill','Arbitrum launch contest','Polygon trading contest #1','Polygon trading contest #2','Governance campaign discovery (2 retained matches)','TechnoTrading AI'])assert.ok(html.includes(name),name);
+assert.equal(run('contestArchive.length'),19);html=run('contestPanel()');for(const name of ['Exodus','King of the Hill','Arbitrum launch contest','Polygon trading contest #1','Polygon trading contest #2','Governance campaign discovery (2 retained matches)','TechnoTrading AI'])assert.ok(html.includes(name),name);
 assert.match(html,/20K ARB/);assert.match(html,/2025-09-11/);assert.equal(run('publicGovernanceLink("snapshot","javascript:bad")'),'');assert.match(run('data={aggregates:{}};publicGovernancePanel()'),/Not collected/);
 console.log('Public governance, outage evidence, contest archive and proposal lead checks passed.');

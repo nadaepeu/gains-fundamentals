@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.91: Experimental contest catalogue observations, explicit retained/latest separation and Gold Rush partner campaign; no combined archive count or assumed prize payments.
 - [x] v4.90: Governance proposal/discussion source status and retained observations; expand contest archive with older campaigns, round dates and separate unverified proposal leads. Live contest feed remains open.
 - [x] v4.89: Show same-pin ApeChain multisig owner addresses, signature threshold and unpriced native APE custody; reject invalid or stale evidence and retain provisional accounting. Governance indexing and other treasury assets remain open.
 - [x] v4.88: Display pinned ApeChain custody candidates separately on Overview and Treasury, retain role labels and full bounded census table; no global treasury attribution.

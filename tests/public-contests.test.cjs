@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#timelocks/contests'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={aggregates:{news:{public_contests:{status:'refreshed',latest_count:1,latest_ids:['new-campaign'],rows:[{id:'new-campaign',name:'<script>New campaign</script>',start:'2026-12-10',source_status:'active',observed_at:'2026-12-10T12:00:00Z'},{id:'old',name:'Old campaign',source_status:'active',observed_at:'2026-12-09T12:00:00Z'},{id:'javascript:bad',name:'Invalid ID'}]}}}};
+let html=run('data=fixture;contestPanel()');
+assert.match(html,/Latest response refreshed/);assert.match(html,/Earlier retained API records/);assert.match(html,/&lt;script&gt;New campaign/);assert.doesNotMatch(html,/<script>New campaign/);assert.match(html,/backend-global.gains.trade\/api\/contests\/new-campaign/);assert.doesNotMatch(html,/api\/contests\/javascript/);assert.match(html,/Gold Rush/);assert.match(html,/2025-06-20/);assert.match(html,/2025-09-12/);assert.match(html,/\$200K in BtcUSD/);assert.match(html,/counts are not added/);
+html=run('fixture.aggregates.news.public_contests.status="unavailable";contestPublicCatalogue()');assert.match(html,/Unavailable — retained evidence only/);assert.doesNotMatch(html,/<h3>Latest response<\/h3>/);assert.match(html,/New campaign/);
+html=run('fixture.aggregates.news.public_contests.status="refreshed";fixture.aggregates.news.public_contests.latest_ids=[];fixture.aggregates.news.public_contests.latest_count=0;contestPublicCatalogue()');assert.match(html,/not proof that no contests exist/);
+assert.match(run('data={aggregates:{}};contestPublicCatalogue()'),/Not collected/);
+console.log('Contest discovery, stale source, escaped links, separate counts and Gold Rush archive checks passed.');

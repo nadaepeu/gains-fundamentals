@@ -49,7 +49,7 @@ const run=s=>vm.runInContext(s,ctx);
  assert.equal(cacheRun('walletKnownToken({chain:"arbitrum",token:"0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9"})'),'USDT0');
  assert.equal(cacheRun('walletKnownToken({chain:"base",token:"0x"+"f".repeat(40)})'),null);
  assert.match(cacheRun('timelockView="contests";timelocks()'),/Advertised prize pool/);
- assert.match(cacheRun('timelockView="contests";timelocks()'),/Live contest status.*not yet indexed/);
+ assert.match(cacheRun('timelockView="contests";timelocks()'),/Participants, payouts and attributable trading volume remain unverified/);
  assert.match(cacheRun('contestPanel()'),/Cryptomist/);
  assert.match(cacheRun('contestPanel()'),/Historical contest performance/);
  assert.match(cacheRun('contestPanel()'),/251,201/);
