@@ -128,7 +128,7 @@ assert.ok(treasuryBalanceLayout.indexOf('<h2>Treasury accounts')<treasuryBalance
 assert.match(treasuryBalanceLayout,/Exact token quantities and coverage/);
 assert.match(treasuryBalanceLayout,/Exact chain balances and fee shares/);
 
-for(const [mode,title] of [['balances','Consolidated balances'],['activity','External collateral'],['transactions','Wallet transactions'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
+for(const [mode,title] of [['balances','Consolidated balances'],['activity','Operational costs'],['swaps','Swaps'],['transactions','Wallet transactions'],['liquidity','DEX positions'],['history','Protocol assets over time'],['fees','Governance fees by collateral']])assert.ok(run(`treasuryView='${mode}';treasury()`).includes(title),mode);
 for(const [mode,title] of [['collection','Collection status'],['history','Historical flow coverage'],['wallets','Known wallets &amp; contracts'],['governance','Controller interface &amp; roles'],['markets','Native volume reconciliation'],['methods','Methodology and qualifications']])assert.ok(run(`sourceView='${mode}';sources()`).includes(title),mode);
 assert.equal(run('collateralScale'),'linear');
 assert.equal(run('vaultCoverageMode'),'evolving');
