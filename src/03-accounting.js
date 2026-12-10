@@ -1119,7 +1119,7 @@ function referencePeriodComparison(r,g,day,p){
     const amount=k=>Number.isSafeInteger(count(k))&&count(k)>0&&count(k)<=days?observedFeeAmount(q[k]):null;
     const provider=k=>n!==null&&g.market_data_coverage?.[k]?.last_day===day&&g[k+'_coverage_'+p]===n&&typeof g[k+'_'+p]==='number'&&Number.isFinite(g[k+'_'+p])&&g[k+'_'+p]>=0?g[k+'_'+p]:null;
     const rows=[['Trading fees','fees'],['Protocol revenue','revenue']];
-    return '<h3>Independent vs DeFiLlama · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(q.from_utc)+' to '+esc(day)+' (inclusive). '+(n===null?'Retained dated observations only; provider lifetime is not comparable. ':'')+'Observed days are not verified complete days.</p>'+referenceFinancialBlocks(rows.map(([label,k])=>[label,provider(k),amount(k),amount(k)===null?'Observed days unknown':count(k)+' / '+days+' observed days · not verified complete']))+'<p class="sub">Reference accounting only; ApeChain excluded. No verified protocol revenue, discrepancy or valuation multiple.</p>';
+    return '<h3>Independent vs DeFiLlama · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(q.from_utc)+' to '+esc(day)+' (inclusive). '+(n===null?'Retained dated observations only; provider lifetime is not comparable. ':'')+'Observed days are not verified complete days.</p>'+referenceFinancialBlocks(rows.map(([label,k])=>[label,provider(k),amount(k),amount(k)===null?'Observed days unknown':count(k)+' / '+days+' observed days · not verified complete']))+feePeriodCoverage(q,days)+'<p class="sub">Reference accounting only; ApeChain excluded. No verified protocol revenue, discrepancy or valuation multiple.</p>';
 }
 function independentRevenueHistory(r,day){
     const h=r?.reference_history;
@@ -1149,14 +1149,26 @@ function matchedFeeComparison(r,day,p){
     const review=rows.some(x=>x.review);
     return '<h3>Same-date reconciliation · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(w.from_utc)+' to '+esc(day)+' · '+days+' calendar days searched. '+(requested===null||requested>90?'Limited to the last 90 completed days of public independent history; not the full selected period. ':'')+'Only dates with amounts from both sources enter these subtotals. Matched dates do not imply complete event coverage.</p>'+(review?'<p class="negative"><strong>Scope review required:</strong> independent partial proxy exceeds provider amount on at least one matched day. Not a verified discrepancy.</p>':'')+table(['Metric','Provider days','Independent days','Matched days','Provider · matched USD','Independent · matched USD','Review dates'],rows,x=>[esc(x.name),...(x.counts||[null,null,null]).map(n=>n===null?'—':esc(n+' / '+days)),esc(observedFeeDisplay(x.provider)),esc(observedFeeDisplay(x.proxy)),x.review?esc(x.dates.join(', ')):'—'])+'<p class="sub">Historical ABI, economic allocation and full chain coverage are unverified. These subtotals are not used in rankings or valuation multiples.</p>';
 }
+const FEE_COMPONENT_LABELS={governance:'Governance',vault:'Vault rewards',gns_otc:'GNS OTC',referral:'Referral',trigger:'Trigger',borrowing:'Borrowing'};
+function feeComponentCounts(x,k){
+    const c=x.component_coverage?.[k];
+    return Number.isSafeInteger(c?.observed_events)&&Number.isSafeInteger(c?.valued_events)&&c.valued_events>=0&&c.observed_events>=c.valued_events?c:null;
+}
 function feeValuationDiagnostics(rows){
     if(!rows.some(x=>x.valuation_gaps))return '';
     const count=v=>Number.isSafeInteger(v)&&v>=0?fmt(v,0):'—';
-    return '<h4>Governance fee recovery diagnostics</h4>'+table(['Network','Dated events valued / observed','Missing mapping','Missing price','Undated events · upper bound'],rows,x=>{
-        const c=x.component_coverage?.governance,g=x.valuation_gaps?.components?.governance;
-        const valid=Number.isSafeInteger(c?.observed_events)&&Number.isSafeInteger(c?.valued_events)&&c.valued_events>=0&&Number.isSafeInteger(g?.missing_mapping)&&Number.isSafeInteger(g?.missing_price)&&g.missing_mapping>=0&&g.missing_price>=0&&g.missing_mapping+g.missing_price===c.observed_events-c.valued_events;
-        return [esc(chain(x.name)),esc(observedGovernanceCoverage(x)),valid?count(g.missing_mapping):'—',valid?count(g.missing_price):'—',count(x.valuation_gaps?.undated_events_upper_bound)];
-    })+'<p class="sub">Undated events are an upper bound across indexed fee signatures, not an additional governance event count. Unknown reasons remain unavailable.</p>';
+    const detail=rows.flatMap(x=>Object.keys(FEE_COMPONENT_LABELS).map(k=>({x,k,c:feeComponentCounts(x,k),g:x.valuation_gaps?.components?.[k]})));
+    const gapValid=({c,g})=>c&&Number.isSafeInteger(g?.missing_mapping)&&Number.isSafeInteger(g?.missing_price)&&g.missing_mapping>=0&&g.missing_price>=0&&g.missing_mapping+g.missing_price===c.observed_events-c.valued_events;
+    const governance=detail.filter(r=>r.k==='governance'), known=governance.filter(r=>r.c), gaps=governance.filter(gapValid);
+    const sum=(xs,f)=>xs.length?xs.reduce((n,x)=>n+f(x),0):null;
+    return '<h4>Fee recovery</h4>'+kpis(kpi('Governance events valued',count(sum(known,r=>r.c.valued_events))+' / '+count(sum(known,r=>r.c.observed_events)),known.length+'/4 chains with counts','Dated events only; undated events are excluded.'),kpi('Missing mapping',count(sum(gaps,r=>r.g.missing_mapping)),gaps.length+'/4 chains with diagnostics'),kpi('Missing price',count(sum(gaps,r=>r.g.missing_price)),gaps.length+'/4 chains with diagnostics'))+researchDetails('revenue/valuation-gaps','Recovery by chain and fee type',table(['Network','Fee type','Valued / dated','Missing mapping','Missing price'],detail,r=>[esc(chain(r.x.name)),esc(FEE_COMPONENT_LABELS[r.k]),r.c?esc(count(r.c.valued_events)+' / '+count(r.c.observed_events)):'—',gapValid(r)?count(r.g.missing_mapping):'—',gapValid(r)?count(r.g.missing_price):'—'])+table(['Network','Undated events · upper bound'],rows,x=>[esc(chain(x.name)),count(x.valuation_gaps?.undated_events_upper_bound)])+'<p class="sub">Undated counts cover all indexed fee signatures; do not add them to governance counts. Missing reasons are unknown.</p>');
+}
+function feePeriodCoverage(q,days){
+    const cov=q?.component_coverage,expected=days*4;
+    if(!Number.isSafeInteger(expected)||expected<=0||cov?.expected_chain_days!==expected)return '';
+    const rows=Object.entries(FEE_COMPONENT_LABELS).map(([k,label])=>({label,c:cov.components?.[k]}));
+    const valid=c=>Number.isSafeInteger(c?.chain_days_with_amount)&&Number.isSafeInteger(c?.chain_days_complete_signatures)&&c.chain_days_complete_signatures>=0&&c.chain_days_with_amount>=c.chain_days_complete_signatures&&c.chain_days_with_amount<=expected;
+    return researchDetails('revenue/period-coverage','Coverage by fee type',table(['Fee type','Chain-days with amount','Fully valued signature days'],rows,({label,c})=>[esc(label),valid(c)?esc(c.chain_days_with_amount+' / '+expected):'—',valid(c)?esc(c.chain_days_complete_signatures+' / '+expected):'—'])+'<p class="sub">Four core chains × calendar days. Complete supported signatures do not establish complete historical ABI or economic allocation.</p>');
 }
 function independentRevenuePanel(p=valuationPeriod){
     const r=a().independent_revenue, day=revenueReliability(gains(),data.observed_at).day;
