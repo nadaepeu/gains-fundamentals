@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.82: Show pinned EIP-1967 implementation targets and runtime fingerprints, and grouped duplicate NFT receipt candidates with network-specific transaction links. Other proxy patterns and original-wrapper mapping remain unverified.
 - [x] v4.81: Display runtime bytecode fingerprints and reverse legacy recipient mint screening with independent index coverage. Proxy implementation and caller attribution remain unverified.
 - [x] v4.80: Show independent legacy receipt/mint-index reconciliation with exact discrepancy amounts, coverage and transaction links. No exploit attribution from incomplete history.
 - [x] v4.77: Rank retained unclassified outflows by network, recipient and asset with exact log drill-down, price coverage and current alias context; payment purpose remains unverified.
