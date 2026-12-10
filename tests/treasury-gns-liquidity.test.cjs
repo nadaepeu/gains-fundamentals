@@ -56,3 +56,20 @@ assert.equal((run('protocolAssetsPanel()').match(/<section class="panel">/g)||[]
 assert.equal((run('protocolAssetsPanel()').match(/<details /g)||[]).length,1);
 assert.ok(run('protocolAssetBars([["small",1],["missing",null],["large",20]],usd)').indexOf('large')<run('protocolAssetBars([["small",1],["missing",null],["large",20]],usd)').indexOf('small'));
 assert.doesNotMatch(run('treasuryGnsLiquidityPanel()'),/excluded from treasury total|Excludes operating wallet/);
+// Compact inventory retains separate USD marks and native quantities, and never treats unpriced nonzero amounts as zero.
+ctx.pricedFixture={...ctx.fixture,dex_positions:[{...ctx.fixture.dex_positions[0],tokens:[{...ctx.fixture.dex_positions[0].tokens[0],principal_usd:8,collectible_usd:2},{...ctx.fixture.dex_positions[0].tokens[1],symbol:'USDC',principal_usd:null,collectible:'0'}]}]};
+assert.equal(run('treasuryLpInventory(pricedFixture).groups[0].principalUsd'),8);
+assert.equal(run('treasuryLpInventory(pricedFixture).groups[0].collectibleUsd'),2);
+assert.equal(run('treasuryLpInventory(pricedFixture).groups[1].principalUsdReads'),0);
+assert.equal(run('treasuryLpInventory(pricedFixture).groups[1].claimUsdReads'),1);
+assert.equal(run('treasuryLpInventory(pricedFixture).groups[1].collectibleUsd'),0);
+const compactInventory=run('data=pricedFixture;treasuryLpInventoryPanel()');
+assert.match(compactInventory,/1\/2 asset observations valued · Priced subset/);
+assert.match(compactInventory,/2\/2 asset observations valued/);
+assert.match(compactInventory,/Principal USD/);
+assert.match(compactInventory,/Collectible USD/);
+assert.match(compactInventory,/data-address="0x1111111111111111111111111111111111111111"/);
+assert.doesNotMatch(compactInventory,/class="barrow"|class="lp-inventory-asset"|&lt;span class=&quot;vault-amount/);
+assert.equal((compactInventory.match(/<table>/g)||[]).length,1);
+assert.match(run('data=pricedFixture;treasuryLpInventoryPanel("polygon")'),/No verified GNS LP positions/);
+console.log('Compact LP inventory: separate native and USD values, zero versus missing marks, one table, asset links and subset coverage passed.');
