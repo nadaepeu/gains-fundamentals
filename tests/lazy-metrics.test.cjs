@@ -16,7 +16,7 @@ const run=s=>vm.runInContext(s,ctx);
    // Navigation while auto refresh is paused must hydrate the accepted core,
    // not replace it with a newer publication. The real render guard blocks
    // detail pages until hydration succeeds.
-   run('autoRefresh=false;location.hash="#treasury";render()');assert.match(get('notice').textContent,/Loading required metrics/);
+   run('autoRefresh=false;location.hash="#treasury/transactions";restoreViewHash();render()');assert.match(get('notice').textContent,/Loading required metrics/);
    run(`let renderCalls=0;render=()=>{assertFull();renderCalls++};const assertFull=()=>{if(overviewMetricsOnly)throw Error('Partial detail render')};showUpdate=()=>{};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;checkUpdates=async()=>{};const realFresh=freshText;freshText=async(...args)=>{if(args[0]==='metrics.json')throw Error('Unexpected core refresh');return realFresh(...args)}`);
    assert.equal(await run('ensureFullMetrics()'),true);assert.equal(run('renderCalls'),1);assert.equal(run('autoRefresh'),false);assert.equal(run('overviewCoreText'),null);fullRaw=run('loadedMetricsText');
  }else fullRaw=await run('readCompleteMetrics(true)');

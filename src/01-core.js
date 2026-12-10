@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.40';
+const DASHBOARD_VERSION='4.41';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -37,7 +37,14 @@ const kpi=(l,v,s='',tip='',change=null,higher=true,sources=[])=>`<div class="kpi
 const tokenKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);if(n===null)return kpi(label,'—',sub,tip,change,higher,sources);const short=compactAmountLabel(n);return kpi(label,short,sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value))+'" class="value');};
 const kpis=(...items)=>`<div class="kpis">${items.join('')}</div>`;
 // Keep source tables and calculations available without putting them in the default view.
-const researchDetails=(key,label,body)=>`<details class="holdings-detail research-details compact-section" data-pref="${esc(key)}"><summary>${esc(label)}</summary><div class="research-details-body">${body}</div></details>`;
+let lazyResearchActive=false, lazyResearchBodies=new Map();
+function researchBody(key,body){
+    if(typeof body!=='function')return body;
+    if(!lazyResearchActive||uiPrefs.get(key)===true)return body();
+    lazyResearchBodies.set(key,{body,snapshot:data});
+    return `<div data-lazy-research="${esc(key)}"></div>`;
+}
+const researchDetails=(key,label,body)=>`<details class="holdings-detail research-details compact-section" data-pref="${esc(key)}"><summary>${esc(label)}</summary><div class="research-details-body">${researchBody(key,body)}</div></details>`;
 const panel=(t,sub,body)=>`<section class="panel"><div class="panelhead"><div><h2>${esc(t)}</h2>${info(sub)}</div></div>${body}</section>`;
 const note=t=>info(t), callout=t=>`<div class="callout">${esc(t)}</div>`;
 const table=(cols,rows,fn)=>`<div class="tablewrap"><table><thead><tr>${cols.map((c,i)=>`<th scope="col" class="${i?'num':''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr${(r?.is_total===true||aggregateRowLabel(r?.chain||r?.name||r?.label||r?.[0]))?' class="total"':''}>${fn(r).map((c,i)=>`<td class="${i?'num':''}">${c}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${cols.length}" class="empty">No data available</td></tr>`}</tbody></table></div>`;

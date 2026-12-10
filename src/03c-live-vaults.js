@@ -558,7 +558,7 @@ function vaults(view=vaultView){
     if(view==='rewards')return heading+rewardPanel();
     if(view==='locks')return heading+vaultWithdrawalTimingPanel(liveVaultRows(filtered(data.vaults),'withdrawals'))+`<p class="sub"><a href="#vaults/governance">Governance-scheduled capital removals →</a></p>`;
     if(view==='governance')return heading+pendingVaultRemovalPanel()+vaultTimelockPanel()+`<p class="sub"><a href="#timelocks">Scheduled governance operations →</a></p>`;
-    if(view==='mint')return heading+liveVaultPanel('controls')+researchDetails('vault/delisting','GNS recapitalization stress',vaultDelistingRisk())+`<p class="sub"><a href="#history/mint">Vault-attributed mint and burn event history →</a></p>`;
+    if(view==='mint')return heading+liveVaultPanel('controls')+researchDetails('vault/delisting','GNS recapitalization stress',()=>vaultDelistingRisk())+`<p class="sub"><a href="#history/mint">Vault-attributed mint and burn event history →</a></p>`;
     if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+liveVaultPanel('history');
     return heading+liveVaultPanel('overview')+`<p class="sub"><a href="#vaults/locks">LP withdrawal locks and epoch timing →</a> · <a href="#vaults/governance">Governance removals →</a> · <a href="#vaults/accounting">Detailed accounting →</a></p>`;
 }

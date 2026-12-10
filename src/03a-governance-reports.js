@@ -28,7 +28,7 @@ async function loadDailyGovernance(background=false,inspectOnly=false){
         dailyGovernance=v;dailyLatestInterval=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;dailyArchiveMonths=months;dailyMovementMonth=chosen;dailyGovernanceMessage='';
     }catch(e){if(request!==dailyMovementRequest||background&&local||inspectOnly)return false;dailyGovernanceMessage=dailyGovernance?'Previous archive retained; requested load failed.':'No published daily movement archive yet. Run the updated Monitor audit.';dailyMovementMonth=dailyGovernance?.archive_month||'recent';}
     const changed=JSON.stringify(before)!==JSON.stringify(dailyGovernance)||beforeMessage!==dailyGovernanceMessage||oldLatest!==dailyLatestInterval||oldMonth!==dailyMovementMonth;
-    if(!background&&data&&['#treasury','#distribution','#sources','#trading','#history'].includes('#'+currentRoute()))render();
+    if(changed&&!background&&data&&['#treasury','#distribution','#sources','#trading','#history'].includes('#'+currentRoute()))render();
     return changed;
 }
 
@@ -385,13 +385,14 @@ function governanceMovementPanel(){
 function redrawGovernance(){if(data&&['#treasury','#sources'].includes('#'+currentRoute()))render();}
 async function loadPublishedGovernance(explicit=false,background=false,inspectOnly=false){
     if(background&&local)return false;
-    const before=governanceReport, beforeMessage=governanceMessage;
+    const before=governanceReport, beforeMessage=governanceMessage, beforeOrigin=governanceOrigin;
     if(governanceOrigin==='local'&&!explicit)return;
     const request=++governanceRequest;
     try{const raw=await freshText('governance_audit.json',background);if(raw.length>20000000)throw Error('Audit file exceeds 20 MB.');const report=validateGovernanceReport(JSON.parse(raw));if(request!==governanceRequest||background&&local)return false;if(background&&governanceReport&&Date.parse(report.after_utc)<Date.parse(governanceReport.after_utc))throw Error('Older audit received');if(inspectOnly||background&&!autoRefresh)return JSON.stringify(before)!==JSON.stringify(report);governanceReport=report;governanceOrigin='published';governanceMessage='';}
     catch(e){if(request!==governanceRequest||background&&local||inspectOnly)return false;governanceMessage=(governanceReport?'Keeping the previously loaded audit. ':'')+(explicit?'Could not load published audit. Verify governance_audit.json exists alongside metrics.json.':'Published governance audit unavailable. The dashboard will retry automatically when auto-refresh is enabled.');}
-    if(!background)redrawGovernance();
-    return JSON.stringify(before)!==JSON.stringify(governanceReport)||beforeMessage!==governanceMessage;
+    const changed=JSON.stringify(before)!==JSON.stringify(governanceReport)||beforeMessage!==governanceMessage||beforeOrigin!==governanceOrigin;
+    if(!background&&changed)redrawGovernance();
+    return changed;
 }
 function bindGovernanceControls(){
     const open=$('governanceOpen'),file=$('governanceFile'),reload=$('governanceReload');if(!open||!file||!reload)return;

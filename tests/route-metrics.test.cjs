@@ -31,6 +31,23 @@ const run=s=>vm.runInContext(s,ctx);
      run('data=routeData');assert.equal(run('renderPage(route)'),a,route+'/'+view);
    }
  }
+ // Narrow tab profiles must match the complete renderer, including help/health evidence.
+ for(const profile of run('Object.keys(TAB_REQUIRED_FIELDS)')){
+   const [route,view]=profile.split('/');ctx.route=route;ctx.view=view;
+   const tabRaw=await run(`readCompleteMetrics(true,${JSON.stringify(profile)})`);ctx.tabData=JSON.parse(tabRaw);delete ctx.tabData.aggregates._publication_parts;
+   run('tabData=validate(tabData);selectedChain="all";setViewState(route,view);data=fullData;overviewMetricsOnly=false');const expected=run('renderPage(route)');
+   run('data=tabData');assert.equal(run('renderPage(route)'),expected,profile);
+   run('selectedChain="arbitrum";data=fullData');const chainExpected=run('renderPage(route)');run('data=tabData');assert.equal(run('renderPage(route)'),chainExpected,profile+'/arbitrum');
+ }
+ // The browser-only lazy renderer must not run a closed evidence callback.
+ run('data=fullData;selectedChain="all";uiPrefs.clear();let researchCalls=0;let testResearch=()=>{researchCalls++;return "<p>Evidence</p>"};lazyResearchActive=true');
+ assert.match(run('researchDetails("test/key","Evidence",testResearch)'),/data-lazy-research="test\/key"/);
+ assert.equal(run('researchCalls'),0);
+ assert.equal(run('lazyResearchBodies.get("test/key").body()'),'<p>Evidence</p>');assert.equal(run('researchCalls'),1);
+ run('uiPrefs.set("test/key",true)');assert.match(run('researchDetails("test/key","Evidence",testResearch)'),/<p>Evidence<\/p>/);assert.equal(run('researchCalls'),2);
+ run('uiPrefs.clear();lazyResearchBodies.clear();lazyResearchActive=false');const eager=run('overview()');
+ const lazy=run('lazyResearchActive=true;overview()');assert.ok(lazy.length<eager.length);assert.match(lazy,/data-lazy-research="overview\/financial-detail"/);assert.equal(run('lazyResearchBodies.get("overview/financial-detail").snapshot===data'),true);
+ run('lazyResearchActive=false;lazyResearchBodies.clear()');
  // Current publisher provides compact Overview projections. Validate every
  // reporting period, both holdings units, and on-demand hydration from a page
  // that deferred (rather than projected) a required field.
