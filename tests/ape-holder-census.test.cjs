@@ -24,3 +24,15 @@ safe.threshold=2;safe.owners[1]=safe.owners[0];assert.doesNotMatch(run('apeCusto
 safe.owners[1]='0x'+'6'.repeat(40);safe.block=122;assert.doesNotMatch(run('apeCustodyPanel()'),/0x5555|2 of 2/);
 safe.block=123;safe.status='safe_interface_unavailable';safe.native_ape='42';html=run('apeCustodyPanel()');assert.match(html,/42/);assert.doesNotMatch(html,/0x5555|2 of 2/);
 console.log('Pinned ApeChain Safe evidence passed.');
+ctx.pin.timestamp=1796904000;
+safe.status='safe_interface_observed';safe.threshold=2;
+const h='0x'+'5'.repeat(40),j='0x'+'6'.repeat(40),k='0x'+'7'.repeat(40),w='0x'+'8'.repeat(40);
+ctx.fixture.chains=[{chain:'arbitrum',block:1,block_hash:'0x'+'a'.repeat(64),utc:new Date(ctx.pin.timestamp*1000).toISOString(),configured_treasury:w,safe_checks:[{wallet:w,has_code:true,matches_configured_treasury:true,owners:[j,h],threshold:2}]}];
+assert.match(run('apeCustodyPanel()'),/Identical/);
+ctx.fixture.chains[0].safe_checks[0].owners=[h,k];assert.match(run('apeCustodyPanel()'),/Partial overlap/);
+ctx.fixture.chains[0].utc='2020-01-01';assert.doesNotMatch(run('apeCustodyPanel()'),/Partial overlap/);
+const lp={...ctx.pin,status:'complete',manager:w,pool:k,wallet:safe.address,nft_count:'1',checked:1,positions:[{id:'42',liquidity:'123',owner:safe.address}]};
+ctx.fixture.aggregates.supply_audit.ape_lp=lp;
+assert.match(run('apeCustodyPanel()'),/Direct NFT enumeration complete/);assert.match(run('apeCustodyPanel()'),/Position ID/);
+lp.block=122;assert.doesNotMatch(run('apeCustodyPanel()'),/Position ID/);
+console.log('ApeChain LP and cross-chain signer evidence passed.');

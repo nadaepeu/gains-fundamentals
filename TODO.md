@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.95: ApeChain direct Camelot NFT custody evidence and cross-chain treasury Safe signer overlap; no principal or treasury valuation attribution.
 - [x] v4.94: Bounded contest recipient-overlap review against retained DAO/operating supported-token outflows; deduplicated cross-campaign leads, scan scope and explicit unknown expenditure/ROI. Payout authorization, funding and complete history remain open.
 - [x] v4.93: Source-time contest performance charts and adjacent observation changes; flag missing dates and counter revisions; avoid duplicate static community campaigns when live catalogue evidence exists. Actual payouts remain open.
 - [x] v4.92: Real contest catalogue dates, eligibility and configured rewards; bounded detail/leaderboard observations, reconciliation and stale states. Payouts and reward denomination remain unverified.
