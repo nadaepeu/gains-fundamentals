@@ -289,3 +289,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v4.73: Compact protocol vault deposit/withdraw event widget; treasury sender/receiver split, scan coverage and expandable transactions. Complete cost basis and settlement reconciliation remain pending.
 
 - [x] v4.74: Expose recovered boundary-pair coverage alongside daily settlement proxy; retain legacy unknown values. Verified net trader P&L remains open.
+
+- [x] v4.75: Show reconciled gUSDm opening and closing claims, net contributions and interval return proxy within vault flows. Lifetime cost basis and verified wallet cash flows remain open.

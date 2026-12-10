@@ -9,3 +9,8 @@ let html=run('protocolVaultFlows()');assert.match(html,/Treasury sender/);assert
 run('fixture.aggregates.protocol_vault_flows.totals.deposit_from_owner="201"');assert.match(run('protocolVaultFlows()'),/No verified scan results/);
 run('fixture.aggregates.protocol_vault_flows.totals.deposit_from_owner="50";fixture.aggregates.protocol_vault_flows.owner="0x"+"22".repeat(20)');assert.match(run('protocolVaultFlows()'),/No verified scan results/);
 console.log('Protocol vault flows: legacy, zero, attribution, transaction link and scope validation passed.');
+run('fixture.aggregates.protocol_vault_flows.owner=fixture.chains[0].configured_treasury');
+ctx.fixture.aggregates.protocol_vault_flows.investment={status:'reconciled_interval',from_block:50,to_block:90,windows:2,opening_claim:'100',closing_claim:'155',deposits:'50',withdrawals:'0',net_contributions:'50',claim_change_less_flows:'5'};
+assert.match(run('protocolVaultFlows()'),/Reconciled vault investment/);
+run('fixture.aggregates.protocol_vault_flows.investment.claim_change_less_flows="55"');assert.match(run('protocolVaultFlows()'),/inconsistent evidence/);
+run('delete fixture.aggregates.protocol_vault_flows.investment');assert.match(run('protocolVaultFlows()'),/unavailable until share movements reconcile/);
