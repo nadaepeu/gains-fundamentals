@@ -3,6 +3,8 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v4.97: Visible Overview protocol wallet directory with explorer links and copy controls; pinned WAPE custody and time-aligned common GNS USD marks for ApeChain custody and LP amounts. No global treasury adjustment; WAPE USD and broader token discovery remain open.
+- [x] v4.96: Native ApeChain LP principal and collectible fee bounds; retained Safe authorization transitions.
 - [x] v4.95: ApeChain direct Camelot NFT custody evidence and cross-chain treasury Safe signer overlap; no principal or treasury valuation attribution.
 - [x] v4.94: Bounded contest recipient-overlap review against retained DAO/operating supported-token outflows; deduplicated cross-campaign leads, scan scope and explicit unknown expenditure/ROI. Payout authorization, funding and complete history remain open.
 - [x] v4.93: Source-time contest performance charts and adjacent observation changes; flag missing dates and counter revisions; avoid duplicate static community campaigns when live catalogue evidence exists. Actual payouts remain open.

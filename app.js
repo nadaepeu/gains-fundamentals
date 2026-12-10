@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='4.96';
+const DASHBOARD_VERSION='4.97';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -584,6 +584,15 @@ function apeSignerComparison(pin,keys,threshold){
     }
     return '<details class="holdings-detail"><summary>Cross-chain treasury signer comparison</summary>'+(rows.length?table(['Network / treasury','Shared signers','Treasury threshold','Address set'],rows,r=>[esc(r.chain)+' · '+assetContractCell(r.chain,addressKey(r.wallet),'Safe'),`${r.shared} / ${r.total}`,`${r.t} of ${r.total}`,esc(r.same?'Identical':r.shared?'Partial overlap':'No shared addresses')]):'<p class="sub">No comparable treasury Safe observation within two hours of the ApeChain pin.</p>')+'<p class="sub">Compared with '+keys.length+' ApeChain owner addresses and '+threshold+' required signatures. Observations are not simultaneous; address overlap does not establish common beneficial control.</p></details>';
 }
+// Use only the snapshot's time-aligned common GNS mark; WAPE has no verified USD mark here.
+function apeGnsReference(au){
+    const pin=au.apechain||{},v=au.valuation||{},mark=num(v.price_usd),stamp=num(v.price_timestamp);
+    return mark>0&&stamp!==null&&Number.isSafeInteger(pin.timestamp)&&Math.abs(stamp-pin.timestamp)<=7200?mark:null;
+}
+function apeGnsMarked(au,address,amount){
+    const mark=apeGnsReference(au),n=num(amount);
+    return addressKey(address)===addressKey(au.apechain?.token)&&addressKey(address)&&mark!==null&&n!==null&&n>=0?usd(n*mark):'—';
+}
 function apeLPDetails(au){
     const pin=au.apechain||{},q=au.ape_lp||{};
     const current=pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&q.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&String(q.block_hash||'').toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(q.token)===addressKey(pin.token);
@@ -593,8 +602,8 @@ function apeLPDetails(au){
         '<p class="sub">'+esc(usable?(q.status==='complete'?'Direct NFT enumeration complete':'Partial direct NFT enumeration'):current?'Position evidence unavailable · '+String(q.status||'unknown'):'No current evidence. Enable APE_LP_MONITOR=1 on the Monitor.')+'</p>'+
         (usable?'<p class="sub">'+assetContractCell('apechain',q.manager,'Position manager')+' · '+assetContractCell('apechain',q.pool,'GNS/WAPE pool')+'</p>':'')+
         (rows.length?table(['Position ID','Liquidity (raw)','Owner'],rows,r=>[esc(r.id),esc(r.liquidity),assetContractCell('apechain',r.owner,'Watched Safe')]):'')+
-        (()=>{const tokens=rows.flatMap(r=>arr(r.tokens).filter(t=>addressKey(t.address)&&[addressKey(q.token),'0x48b62137edfa95a428d35c09e44256a739f6b557'].includes(addressKey(t.address))).slice(0,2).map(t=>({...t,id:r.id})));const amount=v=>num(v)!==null&&num(v)>=0?vaultAmount(v):'—';return tokens.length?table(['Position','Asset','Principal','Collectible','Fee bounds'],tokens,t=>[esc(t.id),assetContractCell('apechain',t.address,addressKey(t.address)===addressKey(q.token)?'GNS':'WAPE'),amount(t.principal),amount(t.collectible),num(t.fee_bounds?.fee_lower)!==null&&num(t.fee_bounds?.fee_upper)!==null&&num(t.fee_bounds.fee_lower)>=0&&num(t.fee_bounds.fee_upper)>=num(t.fee_bounds.fee_lower)?amount(t.fee_bounds.fee_lower)+' – '+amount(t.fee_bounds.fee_upper):'—']):'';})()+
-        '<p class="sub">Direct custody only. Independent read-only simulations at the pinned block; collectibles may include removed principal. Native amounts only; no treasury valuation adjustment. Staked or delegated NFTs remain unresolved.</p></details>';
+        (()=>{const tokens=rows.flatMap(r=>arr(r.tokens).filter(t=>addressKey(t.address)&&[addressKey(q.token),'0x48b62137edfa95a428d35c09e44256a739f6b557'].includes(addressKey(t.address))).slice(0,2).map(t=>({...t,id:r.id})));const amount=v=>num(v)!==null&&num(v)>=0?vaultAmount(v):'—';return tokens.length?table(['Position','Asset','Principal','Principal USD','Collectible','Collectible USD','Fee bounds'],tokens,t=>[esc(t.id),assetContractCell('apechain',t.address,addressKey(t.address)===addressKey(q.token)?'GNS':'WAPE'),amount(t.principal),apeGnsMarked(au,t.address,t.principal),amount(t.collectible),apeGnsMarked(au,t.address,t.collectible),num(t.fee_bounds?.fee_lower)!==null&&num(t.fee_bounds?.fee_upper)!==null&&num(t.fee_bounds.fee_lower)>=0&&num(t.fee_bounds.fee_upper)>=num(t.fee_bounds.fee_lower)?amount(t.fee_bounds.fee_lower)+' – '+amount(t.fee_bounds.fee_upper):'—']):'';})()+
+        '<p class="sub">Direct custody only. Independent read-only simulations at the pinned block; collectibles may include removed principal. GNS uses the time-aligned common reference mark when available; WAPE is unpriced. No treasury valuation adjustment. Staked or delegated NFTs remain unresolved.</p></details>';
 }
 function apeSafeHistory(au){
     const h=au.ape_safe_history||{};if(!Object.keys(h).length)return '';
@@ -611,17 +620,18 @@ function apeSafeDetails(au){
     const owners=arr(q.owners),keys=owners.map(addressKey),t=q.threshold;
     const safe=valid&&q.status==='safe_interface_observed'&&owners.length>0&&owners.length<=100&&keys.every(k=>k&&!/^0x0{39}[01]$/i.test(k))&&new Set(keys).size===owners.length&&Number.isSafeInteger(t)&&t>=1&&t<=owners.length;
     const native=valid&&num(q.native_ape)!==null&&num(q.native_ape)>=0?vaultAmount(q.native_ape):'—';
-    return '<details class="holdings-detail" data-pref="supply/ape-safe"><summary>ApeChain multisig evidence</summary>'+kpis(kpi('Signature threshold',safe?`${fmt(t,0)} of ${fmt(owners.length,0)}`:'—'),kpi('Native APE',native,'Unpriced custody'))+
+    const wrapped=q.wrapped_ape||{},wape='0x48b62137edfa95a428d35c09e44256a739f6b557',wrappedAmount=valid&&addressKey(wrapped.token)===wape&&wrapped.decimals===18&&num(wrapped.amount)!==null&&num(wrapped.amount)>=0?vaultAmount(wrapped.amount):'—';
+    return '<details class="holdings-detail" data-pref="supply/ape-safe"><summary>ApeChain multisig evidence</summary>'+kpis(kpi('Signature threshold',safe?`${fmt(t,0)} of ${fmt(owners.length,0)}`:'—'),kpi('Native APE',native,'Unpriced custody'),kpi('Wrapped APE',wrappedAmount,'Unpriced custody'))+'<p class="sub">'+assetContractCell('apechain',wape,'WAPE contract')+'</p>'+
         (valid?'<p class="sub">Candidate: '+assetContractCell('apechain',q.address,'Safe interface')+' · '+esc(safe?'Consistent pinned owner and threshold responses':q.status==='inconsistent_safe_response'?'Inconsistent Safe responses':'Safe interface unavailable')+'</p>':'<p class="sub">No usable current pinned multisig evidence.</p>')+
         (safe?table(['Observed owner'],owners,v=>[assetContractCell('apechain',v,v.slice(0,8)+'…'+v.slice(-4))])+apeSignerComparison(pin,keys,t):'')+
-        '<p class="sub">Owner addresses and threshold do not prove signer identities, exclusive control, enabled modules or beneficial ownership. Native APE is not included in treasury totals.</p></details>'+apeSafeHistory(au);
+        '<p class="sub">Owner addresses and threshold do not prove signer identities, exclusive control, enabled modules or beneficial ownership. Native and wrapped APE are not included in treasury totals.</p></details>'+apeSafeHistory(au);
 }
 function apeCustodyPanel(){
     const au=audit(),pin=au.apechain||{},c=au.ape_custody_candidates||{};
     if(!Object.keys(c).length&&!Object.keys(au.ape_safe||{}).length&&!Object.keys(au.ape_safe_history||{}).length)return '';
     const valid=pin.inventory_status==='fresh_complete'&&Number.isSafeInteger(pin.block)&&pin.block>0&&c.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&String(c.block_hash||'').toLowerCase()===pin.block_hash.toLowerCase()&&addressKey(pin.token)&&addressKey(c.token)===addressKey(pin.token)&&['partial','reconciled'].includes(c.status);
     const rows=valid?arr(c.custody_candidates).filter(r=>addressKey(r.address)&&apeCustodyRole(r)).slice(0,3):[];
-    return panel('ApeChain custody candidates','Separate from treasury assets and global supply.',(rows.length?table(['Address / role','Pinned GNS','Share of supply'],rows,r=>[assetContractCell('apechain',r.address,apeCustodyRole(r)),vaultAmount(r.balance_gns),pct(safeRatio(r.balance_gns,c.supply_gns,100))]):'<p class="sub">No usable pinned custody observations.</p>')+apeSafeDetails(au)+apeLPDetails(au)+'<p class="sub">Provisional research attribution; signer identities, trading obligations, LP ownership and bridge backing remain unverified. <a href="#supply/bridges">Holder evidence</a></p>');
+    return panel('ApeChain custody candidates','Separate from treasury assets and global supply.',(rows.length?table(['Address / role','Pinned GNS','Reference USD','Share of supply'],rows,r=>[assetContractCell('apechain',r.address,apeCustodyRole(r)),vaultAmount(r.balance_gns),apeGnsMarked(au,c.token,r.balance_gns),pct(safeRatio(r.balance_gns,c.supply_gns,100))]):'<p class="sub">No usable pinned custody observations.</p>')+apeSafeDetails(au)+apeLPDetails(au)+'<p class="sub">GNS USD uses the time-aligned common reference mark, not an ApeChain execution quote. Provisional research attribution; signer identities, trading obligations, LP ownership and bridge backing remain unverified. <a href="#supply/bridges">Holder evidence</a></p>');
 }
 // The census is a separate view of physical custody; never add it to treasury totals.
 function apeHolderCensus(au){
@@ -1954,6 +1964,27 @@ function overviewOwnershipHistory(p=valuationPeriod){
     const coverage=x=>x?`${x.matched}/${x.priced}/${x.candidates}`:'—';
     return panel('Ownership history','Latest daily observation; charts use the latest day’s matched and priced asset set only. Changes in value are not deposits or withdrawals.', chartGroup(...trend('dex','Identified POL'),...trend('vault','Treasury vault claims'))+researchDetails('overview/ownership-history','Daily ownership &amp; coverage',()=>table(['Date','POL share','POL USD','DEX coverage','Vault share','Vault USD','Vault coverage'],rows.slice().reverse(),r=>{const d=valid(r,'dex'),v=valid(r,'vault');return [esc(r.day),pct(share(d)),compact(num(d?.identified_usd)),coverage(r.dex),pct(share(v)),compact(num(v?.identified_usd)),coverage(r.vault)];})+'<p class="sub">Coverage: matched / priced / candidates. Missing observations are not zero.</p>'));
 }
+// A compact directory of the configured financial accounts, not every protocol contract.
+function protocolWalletDirectoryRows(){
+    const rows=new Map(),add=(c,v,role,evidence)=>{
+        const address=addressKey(v);if(!address||!explorers[c])return;
+        const key=c+'/'+address,old=rows.get(key);
+        if(old){if(!old.roles.includes(role)){old.roles.push(role);old.evidence.push(evidence);}return;}
+        rows.set(key,{chain:c,address,roles:[role],evidence:[evidence]});
+    };
+    for(const c of arr(data?.chains))add(c.chain,c.configured_treasury,'DAO treasury','Configured treasury');
+    const w=a().operating_wallet||{};
+    for(const r of arr(w.chains)){
+        if(addressKey(r.address)!==addressKey(w.address)||!addressKey(r.address))continue;
+        add(r.chain,r.address,'Operating wallet',r.chain==='arbitrum'&&addressKey(r.address)===OPERATING_ADDRESS?'Confirmed role':(r.collected===true?'Balance observed; role unverified':'Network role unverified'));
+    }
+    add('apechain','0x34f4911911a0883856e8d15e99fda2d8e0fdbf60','Gains multisig candidate','Provisional attribution');
+    return [...rows.values()];
+}
+function protocolWalletDirectory(){
+    const rows=protocolWalletDirectoryRows();
+    return panel('Protocol wallets','Treasury, operating and provisional custody accounts by network.',table(['Account','Network','Wallet address','Attribution'],rows,r=>[esc(r.roles.join(' / ')),esc(chain(r.chain)),assetContractCell(r.chain,r.address,r.address.slice(0,8)+'…'+r.address.slice(-4)),esc(r.evidence.join(' / '))])+'<p class="sub">Same address on different networks is shown separately. Wallet roles are not proof of unrestricted asset ownership. <a href="#sources/wallets">Full wallet &amp; contract registry</a> · <a href="#treasury/balances">Treasury balances</a></p>');
+}
 function overview(){
     const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume(),vp=valuationPeriod,f=overviewFinancialPeriod(g,vp);
     const summary=panel('Protocol balance sheet & market','Current snapshot, independent of the selected reporting period.','<p class="overview-basis">Current snapshot · independent of reporting period</p>'+kpis(
@@ -1965,7 +1996,7 @@ function overview(){
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`);
     const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Treasury gUSDm attributed to protocol by maintainer; other holdings and withdrawal restrictions unverified.'))+overviewChainFees(vp);
     return head('Protocol overview','Financial snapshot')+legacySecurityBanner()+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
-        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${overviewOwnershipPanel()}${apeCustodyPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
+        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${protocolWalletDirectory()}${overviewOwnershipPanel()}${apeCustodyPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.
