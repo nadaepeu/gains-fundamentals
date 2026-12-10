@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),owner='0x'+'11'.repeat(20),tx='0x'+'ab'.repeat(32);
+ctx.fixture={observed_at:'2026-12-10T12:00:00Z',chains:[{chain:'megaeth',block:100,configured_treasury:owner}],aggregates:{}};
+run('data=fixture');assert.match(run('protocolVaultFlows()'),/No verified scan results/);
+ctx.fixture.aggregates.protocol_vault_flows={schema:1,status:'observed_windows',chain:'megaeth',vault:run('GUSDM_VAULT'),asset:run('USDM_CONTRACT'),owner,from_block:50,to_block:90,snapshot_block:100,windows:2,totals:{deposit:'200',withdraw:'0',deposit_from_owner:'50',withdraw_to_owner:'0'},events:[{kind:'deposit',block:80,timestamp:1796900000,assets:'150',shares:'200',direct:false,tx}],omitted_events:0};
+let html=run('protocolVaultFlows()');assert.match(html,/Treasury sender/);assert.match(html,/Other sender/);assert.match(html,/10 blocks behind snapshot/);assert.match(html,/\/tx\/0xabab/);assert.match(html,/>0<\/div>/);
+run('fixture.aggregates.protocol_vault_flows.totals.deposit_from_owner="201"');assert.match(run('protocolVaultFlows()'),/No verified scan results/);
+run('fixture.aggregates.protocol_vault_flows.totals.deposit_from_owner="50";fixture.aggregates.protocol_vault_flows.owner="0x"+"22".repeat(20)');assert.match(run('protocolVaultFlows()'),/No verified scan results/);
+console.log('Protocol vault flows: legacy, zero, attribution, transaction link and scope validation passed.');
