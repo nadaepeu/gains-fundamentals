@@ -31,6 +31,34 @@ const run=s=>vm.runInContext(s,ctx);
      run('data=routeData');assert.equal(run('renderPage(route)'),a,route+'/'+view);
    }
  }
+ // Current publisher provides compact Overview projections. Validate every
+ // reporting period, both holdings units, and on-demand hydration from a page
+ // that deferred (rather than projected) a required field.
+ const originalCore=JSON.parse(fs.readFileSync(path.join(root,'metrics.json'),'utf8'));
+ const projections=originalCore.aggregates?._publication_parts?.fields?.filter(f=>Object.hasOwn(f,'overview_v1'))||[];
+ if(projections.length){
+   ctx.projectedRaw=await run('readCompleteMetrics(true,"overview")');
+   run('acceptMetrics(projectedRaw,true,"overview")');
+   assert.equal(run('routeMetricsReady("overview")'),true);
+   assert.ok(run('acceptedProjectionFields.size')>0);
+   assert.equal(run('routeMetricsReady("sources")'),false);
+   assert.deepEqual(JSON.parse(run('JSON.stringify(data.financials.map(r=>r.protocol))')),['gains-network']);
+   ctx.projectedData=run('data');
+   for(const p of ['1d','7d','30d','365d','all'])for(const unit of ['gns','usd']){
+     ctx.p=p;ctx.unit=unit;
+     run('valuationPeriod=p;distributionHistoryUnit=unit;data=fullData');
+     const expected=run('overview()');
+     run('data=projectedData');assert.equal(run('overview()'),expected,p+'/'+unit);
+     const expectedHealth=run('data=fullData;JSON.stringify(pageHealthRows("overview",Date.parse(data.observed_at)))');
+     run('data=projectedData');assert.equal(run('JSON.stringify(pageHealthRows("overview",Date.parse(data.observed_at)))'),expectedHealth);
+   }
+   ctx.newsRaw=await run('readCompleteMetrics(true,"news")');run('acceptMetrics(newsRaw,true,"news")');
+   assert.equal(run('routeMetricsReady("overview")'),false,'a deferred field is not an accepted projection');
+   run('location.hash="#overview"');await run('load(false,false,"overview")');
+   assert.equal(run('routeMetricsReady("overview")'),true);
+   assert.equal(await run('ensureFullMetrics()'),true);
+   assert.deepEqual(JSON.parse(run('loadedMetricsText')),fullExpected);
+ }
  // Future aggregate fields remain eager; absent published alias registry keeps timelock aliases eager.
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"future_field"},"news",full)'),false);
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"timelocks"},"news",{aggregates:{}})'),false);

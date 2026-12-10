@@ -389,17 +389,26 @@ const ROUTE_REQUIRED_FIELDS={
     timelocks:['timelocks','delisting_watch','news'],
     sources:[...ROUTE_SPLIT_FIELDS]
 };
+const OVERVIEW_PROJECTED_FIELDS=new Set(['root:financials','aggregates:gns_distribution','aggregates:market_history','aggregates:free_volume_history','aggregates:address_aliases','aggregates:daily_history']);
+const OVERVIEW_UNUSED_FIELDS=new Set(['root:benchmarks','root:history','root:legacy_tokens','aggregates:news','aggregates:delisting_watch','aggregates:quality_report','aggregates:data_quality','aggregates:independent_revenue','aggregates:granular_volume','aggregates:directional_execution','aggregates:execution_fees','aggregates:vault_mint_burn','aggregates:vault_mint_burn_totals','aggregates:collection_runtime','aggregates:treasury_inventory_history','aggregates:operating_wallet_history']);
+function overviewProjection(f){
+    if(!OVERVIEW_PROJECTED_FIELDS.has(f.scope+':'+f.key)||!Object.hasOwn(f,'overview_v1'))return false;
+    const v=f.overview_v1;
+    if(f.key==='address_aliases')return Array.isArray(v?.rows);
+    return f.scope==='root'?Array.isArray(v)&&v.every(r=>r?.protocol==='gains-network'):!!v&&typeof v==='object'&&!Array.isArray(v);
+}
 function mayDeferMetrics(f,profile,core){
+    if(profile==='overview'&&(overviewProjection(f)||OVERVIEW_UNUSED_FIELDS.has(f.scope+':'+f.key)))return true;
     if(f.scope!=='aggregates')return false;
     if(profile===true)return OVERVIEW_DEFERRED_FIELDS.has(f.key);
     if(!Object.hasOwn(ROUTE_REQUIRED_FIELDS,profile)||!ROUTE_SPLIT_FIELDS.has(f.key))return false;
     // Legacy aliases are built from timelock controllers when no registry exists.
-    if(f.key==='timelocks'&&!Array.isArray(core?.aggregates?.address_aliases?.rows))return false;
+    if(f.key==='timelocks'&&!Array.isArray(core?.aggregates?.address_aliases?.rows)&&!arr(core?.aggregates?._publication_parts?.fields).some(f=>f.scope==='aggregates'&&f.key==='address_aliases'&&overviewProjection(f)&&Array.isArray(f.overview_v1.rows)))return false;
     return !ROUTE_REQUIRED_FIELDS[profile].includes(f.key);
 }
-let acceptedDeferredFields=[],acceptedMetricsCore=null;
+let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedProjectionFields=new Set();
 function metricsCoreFor(raw,profile){const cache=profile?overviewMetricsCache:splitMetricsCache;return cache?.full===raw?cache.core:raw;}
-function routeMetricsReady(route){return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data));}
+function routeMetricsReady(route){return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(route!=='overview'||!overviewProjection(f)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
 const routeNeedsArchive=route=>['treasury','distribution','sources','trading','history','timelocks','vaults'].includes(route);
 function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&!dailyGovernance)void load(false,false,currentRoute());}
 
@@ -457,7 +466,7 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}const text=await freshText(part.file,false), bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');if(hash!==part.sha256)throw Error('Metrics part checksum mismatch');const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
     await Promise.all(Array.from({length:Math.min(4,selectedJobs.length)},()=>worker()));
     const rootFields=rawObjectFields(raw),aggFields=rawObjectFields(rootFields.get('aggregates'));
-    for(const f of spec.fields){if(deferred.includes(f)){aggFields.delete(f.key);continue;}const text=f.parts.map(p=>pieces.get(p.file)).join('');JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
+    for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(overviewOnly==='overview'&&overviewProjection(f))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=f.parts.map(p=>pieces.get(p.file)).join('');JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
     if(deferred.length)aggFields.set('_publication_parts',JSON.stringify({schema:spec.schema,fields:deferred}));else aggFields.delete('_publication_parts');
     rootFields.set('aggregates',rawObjectText(aggFields));
     const full=rawObjectText(rootFields);if(overviewOnly)overviewMetricsCache={core:raw,full,profile:overviewOnly};else splitMetricsCache={core:raw,full};return full;
@@ -472,7 +481,7 @@ function acceptMetrics(raw,allowOlder=false,allowOverview=false){
     const parsed=JSON.parse(raw),spec=parsed?.aggregates?._publication_parts;
     // Only the verified page loader may supply an incomplete publication.
     if(spec&&allowOverview){if(!Array.isArray(spec.fields)||!spec.fields.length||!spec.fields.every(f=>mayDeferMetrics(f,allowOverview,parsed)))throw Error('Unexpected deferred metrics');delete parsed.aggregates._publication_parts;}
-    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;acceptedMetricsCore=metricsCoreFor(raw,allowOverview);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
+    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;acceptedMetricsCore=metricsCoreFor(raw,allowOverview);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];acceptedProjectionFields=new Set(allowOverview==='overview'?acceptedDeferredFields.filter(overviewProjection).map(f=>f.scope+':'+f.key):[]);overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
 async function checkUpdates(){
     if(checking||loading||local||document.hidden)return;checking=true;const generation=sourceGeneration;
     try{await readPublicationManifest();if(local||loading||generation!==sourceGeneration)return;const route=currentRoute();const [code,metrics]=await Promise.allSettled([freshText('version.json'),readCompleteMetrics(true,route)]);if(local||loading||generation!==sourceGeneration||route!==currentRoute())return;lastChecked=new Date().toISOString();
