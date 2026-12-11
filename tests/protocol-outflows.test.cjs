@@ -204,3 +204,18 @@ console.log('Swaps route, cost separation, all-history overlap deduplication, mi
     assert.equal(run('treasurySwapSelection(manySwaps,"Buy","3").items.length'),5);
     console.log('On-demand historical archive loading, archive isolation, missing month handling and swap pagination passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+// Buy prices: rolling calendar periods, size weighting, native range and partial USD marks.
+ctx.buyEnd=day+'T12:00:00Z';
+ctx.periodTrades=[...ctx.rateTrades,{...ctx.rateTrades[0],transaction:txId(4000),day:new Date(Date.parse(day)-5*86400000).toISOString().slice(0,10)},{...ctx.rateTrades[0],transaction:txId(4001),day:new Date(Date.parse(day)-20*86400000).toISOString().slice(0,10)},{...ctx.rateTrades[0],transaction:txId(4002),day:new Date(Date.parse(day)-40*86400000).toISOString().slice(0,10)},{...ctx.rateTrades[0],transaction:txId(4003),day:new Date(Date.parse(day)+86400000).toISOString().slice(0,10)}];
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,protocolGnsDayMarks(markRows),buyEnd).periods.map(r=>r.count).join()'),'2,3,4,5');
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,protocolGnsDayMarks(markRows),buyEnd).periods[0].average'),.55);
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,protocolGnsDayMarks(markRows),buyEnd).periods[0].min'),.4);
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,protocolGnsDayMarks(markRows),buyEnd).periods[0].max'),.6);
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,protocolGnsDayMarks(markRows),buyEnd).periods[1].priced'),2);
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,protocolGnsDayMarks(markRows),buyEnd).periods[1].average'),.55);
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,new Map(),buyEnd).periods[0].average'),null);
+assert.equal(run('protocolGnsBuyPricePeriods(periodTrades,new Map(),buyEnd).periods[0].native.length'),1);
+assert.equal(run('protocolGnsBuyPricePeriods([...rateTrades,rateTrades[0]],protocolGnsDayMarks(markRows),buyEnd).periods[0].count'),1);
+assert.equal(run('protocolGnsBuyPricePeriods(rateTrades.filter(r=>r.side==="Sell"),new Map(),buyEnd).periods[0].min'),null);
+assert.match(run('treasurySwapsPage()'),/GNS purchase price ranges/);
+console.log('Purchase price periods: weighted average, native range, future exclusion, partial pricing and duplicate protection passed.');

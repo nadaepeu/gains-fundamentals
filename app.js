@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.01';
+const DASHBOARD_VERSION='5.02';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -521,6 +521,56 @@ function walletGroups(){let rows=filtered(data.wallet_tokens),groups=new Map();f
 function priceMark(){return num(audit().valuation?.price_usd);}
 function stockRows(){let g=gains(),m=audit().valuation||{},day=String(data.observed_at).slice(0,10),rows=arr(a().daily_history?.stocks).filter(r=>r.day<day).map(r=>({...r,market_cap:r.market_cap_basis===m.basis?r.market_cap:null,p_revenue_1d:r.market_cap_basis===m.basis?r.p_revenue_1d:null,p_revenue_7d:r.market_cap_basis===m.basis?r.p_revenue_7d:null}));return [...rows,{day,observed_at:data.observed_at,market_cap:m.market_cap_usd,market_cap_basis:m.basis,p_revenue_1d:g.p_revenue_1d,p_revenue_7d:g.p_revenue_7d,effective_supply:audit().four_chain_effective_supply,valuation_effective_supply:m.effective_supply_gns,protocol_assets_usd:assetsOC().total,asset_components:{wallet_erc20_usd:s().wallet_erc20_usd,dex_principal_usd:s().dex_principal_usd,dex_collectible_usd:s().dex_collectible_usd,pending_gov_usd:s().pending_gov_usd,protocol_oc_usd:assetsOC().oc,operating_wallet_usd:operatingSubtotal(),conditional_assets_usd:sum(assetsOC().total,operatingSubtotal())},vault_share_marks:Object.fromEntries(arr(data.vaults).filter(v=>v.contract&&String(v.vault).toLowerCase()==='ggns').map(v=>[v.contract,v.assets_per_share])),gns_price_usd:priceMark(),vault_oc:Object.fromEntries(arr(data.vaults).map(v=>[v.chain+'/'+v.vault,v.collateralization_pct]))}];}
 function stockChange(key,days){let rows=stockRows(),now=rows.at(-1),d=new Date(Date.parse(now.day)-days*86400000).toISOString().slice(0,10),old=rows.find(r=>r.day===d),get=r=>key==='conditional_assets_usd'?r?.asset_components?.[key]:r?.[key];return num(get(now))!==null&&num(get(old))>0?(Number(get(now))/Number(get(old))-1)*100:null;}
+// Use recorded dates and observation times; never backdate today's values or fill gaps.
+function financialHistoryRows(raw,p,observed=data?.observed_at,requireObservation=true){
+    const end=Date.parse(observed),today=activityDay(String(observed||'').slice(0,10));
+    if(!Number.isFinite(end)||today===null)return [];
+    const days=overviewPeriodDays(p),start=today-(days??365)*86400000,rows=new Map(),conflicts=new Set();
+    for(const r of arr(raw)){
+        const day=activityDay(r?.day),stamp=requireObservation?Date.parse(r?.observed_at):day;
+        if(day===null||day<start||day>today||!Number.isFinite(stamp)||stamp>end||new Date(stamp).toISOString().slice(0,10)!==r.day||(!requireObservation&&day===today))continue;
+        const old=rows.get(r.day),oldStamp=old?(requireObservation?Date.parse(old.observed_at):day):-Infinity;
+        if(stamp>oldStamp){rows.set(r.day,r);conflicts.delete(r.day);}
+        else if(stamp===oldStamp&&JSON.stringify(old)!==JSON.stringify(r))conflicts.add(r.day);
+    }
+    return [...rows.values()].filter(r=>!conflicts.has(r.day)).sort((a,b)=>a.day.localeCompare(b.day));
+}
+const financialNonnegative=v=>(typeof v==='number'||typeof v==='string'&&v.trim()!=='')&&num(v)!==null&&num(v)>=0?num(v):null;
+const financialPositive=v=>financialNonnegative(v)>0?financialNonnegative(v):null;
+const financialCapBases=['effective_four_chain_v1','effective_ape_escrow_adjusted_v1'];
+function financialCapMark(r,basis){
+    if(!financialCapBases.includes(basis)||r?.market_cap_basis!==basis)return null;
+    const supply=financialNonnegative(r.valuation_effective_supply),price=financialPositive(r.gns_price_usd),cap=financialNonnegative(r.market_cap);
+    // Older rows without the inputs remain unavailable, even if a number was retained.
+    return supply!==null&&price!==null&&cap!==null&&Math.abs(supply*price-cap)<=Math.max(.01,Math.abs(cap)*1e-10)?cap:null;
+}
+function financialTreasuryMark(r){
+    if(!/^v1:[a-f0-9]{64}$/.test(r?.treasury_inventory_scope||''))return null;
+    const components=['wallet_erc20_usd','dex_principal_usd','dex_collectible_usd','pending_gov_usd','protocol_oc_usd'];
+    const values=components.map(k=>financialNonnegative(r.asset_components?.[k])),total=financialNonnegative(r.protocol_assets_usd);
+    return total!==null&&values.every(v=>v!==null)&&Math.abs(values.reduce((a,b)=>a+b,0)-total)<=.01?total:null;
+}
+function financialHistoryPanel(p=assetsPeriod,context='treasury'){
+    const stocks=financialHistoryRows(a().daily_history?.stocks,p),basis=audit().valuation?.basis,prices=r=>financialPositive(r.gns_price_usd),cap=r=>financialCapMark(r,basis);
+    const external=a().gns_market_history||{},provider=external.schema===1&&external.source==='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'?financialHistoryRows(external.rows,p,data.observed_at,false):[],providerPrice=r=>financialPositive(r.price_usd),providerCap=r=>financialPositive(r.market_cap_usd),priceFmt=v=>'$'+fmt(v,6);
+    // Use the current day's complete scope, not the last good historical scope.
+    const inventory=financialHistoryRows(a().treasury_inventory_history?.rows,p),current=stocks.find(r=>r.day===String(data.observed_at).slice(0,10)),currentScope=financialTreasuryMark(current)!==null?current.treasury_inventory_scope:null;
+    // Overview already loads daily stocks, but not the larger archive inventory.
+    const treasury=inventory.length&&context==='treasury'?inventory:stocks,treasuryMark=r=>currentScope&&r.treasury_inventory_scope===currentScope?financialTreasuryMark(r):null;
+    const n=(rows,get)=>rows.filter(r=>get(r)!==null).length;
+    const chartTitle=basis==='effective_ape_escrow_adjusted_v1'?'Calculated market cap · escrow-adjusted basis':'Calculated market cap · four-chain basis';
+    const sourceStatus=({refreshed:'Refreshed',retained:'Retained · daily refresh not due',unavailable:'Source unavailable · retained data if available',disabled:'Collection disabled'})[external.status]||'Not collected';
+    const charts=chartGroup(chart('GNS price · Arbitrum snapshot',stocks,prices,priceFmt),chart(chartTitle,stocks,cap),chart('Comparable gross treasury assets',treasury,treasuryMark));
+    const providerCharts=provider.length?chartGroup(chart('GNS price · CoinGecko',provider,providerPrice,priceFmt),chart('Provider market capitalization · CoinGecko',provider,providerCap)):'<p class="sub">No provider daily marks available. Enable the optional market-history collector for longer market history.</p>';
+    const details=()=>table(['Date','Snapshot price','Calculated cap','Comparable treasury','Provider price','Provider cap'],[...new Set([...stocks,...treasury,...provider].map(r=>r.day))].sort().reverse(),day=>{
+        const x=stocks.find(r=>r.day===day)||{},t=treasury.find(r=>r.day===day)||{},v=provider.find(r=>r.day===day)||{};
+        return [esc(day),prices(x)===null?'—':priceFmt(prices(x)),usd(cap(x)),usd(treasuryMark(t)),providerPrice(v)===null?'—':priceFmt(providerPrice(v)),usd(providerCap(v))];
+    });
+    return panel('Financial history','Daily source observations, not reconstructed historical balances. Calculated capitalization and provider capitalization use different supply definitions.',
+        '<p class="sub">'+n(stocks,prices)+' snapshot price days · '+n(stocks,cap)+' comparable market cap days · '+n(treasury,treasuryMark)+' comparable treasury days. Treasury excludes operating wallet and protocol-held vault claims; other inventory scopes are excluded from the comparable series. No current price applied to past balances.</p>'+charts+
+        researchDetails(context+'/provider-market-history','Longer market history · CoinGecko',()=>'<p class="sub">'+esc(sourceStatus)+' · '+n(provider,providerPrice)+' price days · '+n(provider,providerCap)+' market-cap days'+(external.last_success_at?' · Last successful fetch '+esc(dt(external.last_success_at)):'')+'. Midnight reference marks; not the protocol snapshot time. '+link('https://www.coingecko.com/en/coins/gains-2/historical_data','CoinGecko historical data')+'</p>'+providerCharts)+
+        researchDetails(context+'/financial-history-table','Daily financial observations',details)+'<p class="sub"><a href="#treasury/history">Treasury asset history</a> · <a href="#treasury/swaps">Treasury swaps &amp; execution history</a></p>');
+}
 function treasuryInventoryPanel(){
     const h=a().treasury_inventory_history;
     if(!h)return '';
@@ -2047,7 +2097,7 @@ function overview(){
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`);
     const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Treasury gUSDm attributed to protocol by maintainer; other holdings and withdrawal restrictions unverified.'))+overviewChainFees(vp);
     return head('Protocol overview','Financial snapshot')+legacySecurityBanner()+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
-        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${protocolWalletDirectory()}${overviewOwnershipPanel()}${apeCustodyPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
+        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${protocolWalletDirectory()}${researchDetails('overview/financial-history','Treasury, price & market-cap history',()=>financialHistoryPanel(vp,'overview'))}${overviewOwnershipPanel()}${apeCustodyPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.
@@ -2719,6 +2769,56 @@ function treasurySwapSelection(candidates,filter='all',page='1'){
     const rows=supportedWalletExchanges(candidates),shown=rows.filter(r=>filter==='all'||filter==='verified'&&r.verified||filter==='candidate'&&!r.verified||['Buy','Sell'].includes(filter)&&r.verified&&treasurySwapSide(r)===filter),pages=Math.max(1,Math.ceil(shown.length/100)),current=Math.max(1,Math.min(pages,Math.trunc(Number(page))||1));
     return {rows,shown,items:shown.slice((current-1)*100,current*100),pages,current};
 }
+// Observed buy prices: weight by acquired GNS, and keep native quote contracts separate.
+function protocolGnsBuyPricePeriods(trades,marks,observed=data?.observed_at){
+    const end=activityDay(String(observed||'').slice(0,10)),unique=protocolGnsUniqueTrades(trades),buys=unique.rows.filter(r=>r.side==='Buy'&&(end===null||activityDay(r.day)<=end));
+    const summarize=(label,items)=>{
+        let gns=0n,pricedGns=0n,cost=0,priced=0,min=null,max=null;const native=new Map();
+        for(const r of items){
+            gns+=r.gnsRaw;
+            const token=addressKey(r.counter?.token),symbol=walletKnownToken({chain:r.chain,token}),raw=protocolGnsTradeRaw(r.counter?.units,36);
+            if(!token||!symbol||raw===null||raw<=0n)continue;
+            const key=JSON.stringify([r.chain,token]),g=native.get(key)||{chain:r.chain,token,symbol,gns:0n,counter:0n,count:0,low:null,high:null};
+            const rate={counter:raw,gns:r.gnsRaw};
+            if(!g.low||raw*g.low.gns<g.low.counter*r.gnsRaw)g.low=rate;
+            if(!g.high||raw*g.high.gns>g.high.counter*r.gnsRaw)g.high=rate;
+            g.gns+=r.gnsRaw;g.counter+=raw;g.count++;native.set(key,g);
+            const mark=marks?.get(JSON.stringify([r.day,r.chain,token])),value=Number(signedWalletRawUnits(raw,36))*mark,price=value/(Number(r.gnsRaw)/1e18);
+            if(!Number.isFinite(mark)||mark<=0||!Number.isFinite(value)||value<=0||!Number.isFinite(price)||price<=0||!Number.isFinite(cost+value))continue;
+            cost+=value;pricedGns+=r.gnsRaw;priced++;min=min===null?price:Math.min(min,price);max=max===null?price:Math.max(max,price);
+        }
+        return {label,count:items.length,gns,pricedGns,priced,cost:priced?cost:null,average:priced?cost/(Number(pricedGns)/1e18):null,min,max,native:[...native.values()]};
+    };
+    const periods=[['Day',1],['Week',7],['Month',30],['All loaded',null]].map(([label,days])=>summarize(label,days===null?buys:end===null?[]:buys.filter(r=>activityDay(r.day)>=end-(days-1)*86400000)));
+    const grouped=key=>{const groups=new Map();for(const r of buys){const day=key(r.day);if(!groups.has(day))groups.set(day,[]);groups.get(day).push(r);}return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([day,items])=>({...summarize(day,items),day}));};
+    const daily=grouped(day=>day),weekly=grouped(day=>{const d=new Date(activityDay(day));d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10);}),monthly=grouped(day=>day.slice(0,7));
+    return {periods,daily,weekly,monthly,excluded:unique.excluded};
+}
+function protocolGnsBuyPricePanel(trades,marks){
+    const h=protocolGnsBuyPricePeriods(trades,marks),price=v=>v===null?'—':'$'+fmt(v,6),range=r=>r.min===null?'—':price(r.min)+' – '+price(r.max),coverage=r=>fmt(r.priced,0)+' / '+fmt(r.count,0)+(r.priced<r.count?' · partial':''),cells=r=>[esc(r.label),protocolGnsAmount(r.gns),r.priced?protocolGnsAmount(r.pricedGns):'—',usd(r.cost),price(r.average),range(r),coverage(r)];
+    const columns=['Period','GNS bought','GNS priced','Marked cost','Weighted average / GNS','Min – max / GNS','Buys priced'];
+    const native=h.periods.flatMap(r=>r.native.map(g=>({...g,label:r.label})));
+    return panel('GNS purchase price ranges','Day = snapshot date; week = last 7 calendar dates; month = last 30 calendar dates, including snapshot date. All = loaded, selected archive only.',table(columns,h.periods,cells)+
+        '<p class="sub">USD estimates weight by the acquired GNS of priced buys only, using retained same-day quote prices. Range = minimum and maximum individual buy price, not market high/low. No observed buy or missing price is not zero. Separate fees excluded. '+h.excluded+' ambiguous or invalid trade records excluded (both sides).</p>'+
+        researchDetails('treasury/native-buy-ranges','Actual execution ranges by quote token',()=>table(['Period','Network','Quote asset','GNS bought','Weighted average','Min – max','Buys'],native,r=>[esc(r.label),esc(chain(r.chain)),assetContractCell(r.chain,r.token,displayTokenSymbol(r.symbol)),protocolGnsAmount(r.gns),esc(protocolGnsExecutionRate(r.counter,r.gns)),esc(protocolGnsExecutionRate(r.low.counter,r.low.gns)+' – '+protocolGnsExecutionRate(r.high.counter,r.high.gns)),fmt(r.count,0)]))+
+        researchDetails('treasury/daily-buy-ranges','Daily purchase prices',()=>chartGroup(chart('Daily weighted GNS purchase price',h.daily,r=>r.priced===r.count?r.average:null,price),chart('Daily minimum purchase price',h.daily,r=>r.priced===r.count?r.min:null,price),chart('Daily maximum purchase price',h.daily,r=>r.priced===r.count?r.max:null,price))+table(columns,h.daily.slice().reverse(),cells))+researchDetails('treasury/weekly-buy-ranges','Weekly purchase prices · Monday start',()=>table(columns,h.weekly.slice().reverse(),cells))+researchDetails('treasury/monthly-buy-ranges','Monthly purchase prices · calendar months',()=>table(columns,h.monthly.slice().reverse(),cells)));
+}
+// Per-day USD estimates only where every observed trade on that side is priced.
+function protocolGnsDailyUsd(trades,marks){
+    const unique=protocolGnsUniqueTrades(trades),groups=new Map();
+    for(const r of unique.rows){if(!groups.has(r.day))groups.set(r.day,[]);groups.get(r.day).push(r);}
+    return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([day,items])=>{
+        const h=protocolGnsMarkedFlows(items,marks),complete=side=>side.count>0&&side.priced===side.count;
+        return {day,buy:complete(h.Buy)?h.Buy.usd:null,sell:complete(h.Sell)?h.Sell.usd:null,buyCount:h.Buy.count,sellCount:h.Sell.count,buyPriced:h.Buy.priced,sellPriced:h.Sell.priced,buyPartial:h.Buy.priced?h.Buy.usd:null,sellPartial:h.Sell.priced?h.Sell.usd:null};
+    });
+}
+function protocolGnsDailyUsdPanel(trades,marks){
+    const rows=protocolGnsDailyUsd(trades,marks);
+    return panel('Historical swap costs & proceeds','Verified observed swaps only. Quote assets valued at retained same-day USD marks, not execution-time prices. Unobserved days and unpriced sides remain unknown.',
+        chartGroup(chart('Observed daily GNS purchase cost',rows,'buy'),chart('Observed daily GNS sale proceeds',rows,'sell'))+
+        researchDetails('treasury/daily-swap-usd','Daily USD estimates & pricing coverage',()=>table(['Date','Purchase cost','Buys priced','Sale proceeds','Sells priced'],rows.slice().reverse(),r=>[esc(r.day),r.buy!==null?usd(r.buy):r.buyPartial!==null?usd(r.buyPartial)+' · partial':'—',fmt(r.buyPriced,0)+' / '+fmt(r.buyCount,0),r.sell!==null?usd(r.sell):r.sellPartial!==null?usd(r.sellPartial)+' · partial':'—',fmt(r.sellPriced,0)+' / '+fmt(r.sellCount,0)]))+
+        '<p class="sub">Charts require all observed trades on the respective day and side to be priced. A priced subset is not total treasury expenditure, and sales are not protocol revenue.</p>');
+}
 function treasurySwapsPage(){
     const all=swapHistoryMode==='all',report=dailyGovernance,archive=all?swapHistoryArchive:null;
     const source=all?archive?.candidates:report?.wallet_exchange_candidates;
@@ -2729,7 +2829,7 @@ function treasurySwapsPage(){
     const selected=filtered(source).filter(r=>activityDay(r.day)!==null&&(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo));
     const p=treasurySwapSelection(selected,swapHistoryFilter,swapHistoryPage),verified=p.rows.filter(r=>r.verified),trades=protocolGnsTrades(verified);
     const legs=(r,items)=>arr(items).map(t=>(t.units==null?esc(t.raw):vaultAmount(t.units))+' '+flowAssetCell({chain:r.chain,token:addressKey(t.token)})+(t.units==null?' (raw units)':'')).join('<br>')||'—';
-    return top+panel('Protocol GNS buys & sells','Receipt-matched DAO / operating wallet exchanges. Amounts are observed execution legs, excluding separately paid fees. Other-network operating-wallet attribution remains unverified.', '<span class="flow-preserve-links"></span>'+(trades.length?protocolGnsMarkedFlowPanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily))+protocolGnsTradeHistoryPanel(trades,true):callout('No verified GNS buys or sells in this selection. Missing evidence is not zero activity.'))+walletGnsCashFlowPanel(verified,'month','month',false))+
+    return top+panel('Protocol GNS buys & sells','Receipt-matched DAO / operating wallet exchanges. Amounts are observed execution legs, excluding separately paid fees. Other-network operating-wallet attribution remains unverified.', '<span class="flow-preserve-links"></span>'+(trades.length?protocolGnsMarkedFlowPanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily))+protocolGnsTradeHistoryPanel(trades,true):callout('No verified GNS buys or sells in this selection. Missing evidence is not zero activity.'))+walletGnsCashFlowPanel(verified,'month','month',false))+(trades.length?protocolGnsBuyPricePanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily))+protocolGnsDailyUsdPanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily)):'')+
         panel('All wallet swaps','Verified conversions and separate unverified exchange / liquidity candidates. Spam and unsupported token contracts excluded.', '<span class="flow-preserve-links"></span>'+`<div class="wallet-movement-controls">${selector('swapHistoryFilter',[['all','All exchange evidence'],['verified','Verified swaps'],['Buy','GNS buys'],['Sell','GNS sells'],['candidate','Unverified / liquidity candidates']],swapHistoryFilter)}${selector('swapHistoryPage',Array.from({length:p.pages},(_,i)=>[String(i+1),'Page '+(i+1)+' / '+p.pages]),String(p.current))}</div><p class="sub">${verified.length} verified swaps · ${p.rows.length-verified.length} other candidates · ${p.shown.length} matching · Page ${p.current}/${p.pages}</p>`+(p.items.length?table(['date','Network / wallet','GNS side','Sent','Received','Counter units / GNS','Classification','Venue','Transaction'],p.items,r=>{const side=r.verified?treasurySwapSide(r):null,g=side==='Buy'?r.incoming[0]:r.outgoing[0],counter=side==='Buy'?r.outgoing[0]:r.incoming[0];return [esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),esc(side||'—'),legs(r,r.outgoing),legs(r,r.incoming),side&&num(g?.units)>0&&num(counter?.units)>0?fmt(Number(counter.units)/Number(g.units),8)+' '+esc(walletKnownToken({chain:r.chain,token:counter.token})||''):'—',esc(r.exchangeStatus),esc(r.venue),txLink(r.chain,r.transaction)];},true):'<p class="sub">No matching exchange evidence retained.</p>'));
 }
 let treasuryView='balances';
@@ -2795,7 +2895,7 @@ function treasury(){const heading=head('Treasury & POL','Identified assets, accr
 if(treasuryView==='swaps')return heading+chooseChain()+treasurySwapsPage();
 if(treasuryView==='activity')return heading+chooseChain()+dailyMovementPanel('treasury','external');
 if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',()=>delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',()=>protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel());
-if(treasuryView==='history')return heading+assetHistory()+treasuryMovementsPanel()+treasuryInventoryPanel()+operatingHistoryPanel();
+if(treasuryView==='history')return heading+assetHistory()+financialHistoryPanel(assetsPeriod)+treasuryMovementsPanel()+treasuryInventoryPanel()+operatingHistoryPanel();
 if(treasuryView==='fees')return heading+chooseChain()+governanceFeesByCollateralPanel()+panel('Pending fee evidence','Balances at pinned blocks',table(['Chain / vault','Pending units','USD','Diamond balance','Coverage','Treasury','Diamond','Token'],filtered(data.governance_fees),r=>[esc(chain(r.chain)+' / '+r.vault),vaultAmount(r.pending),usd(r.usd),vaultAmount(r.diamond_balance),yes(r.balance_at_least_pending),link(r.configured_treasury,'Wallet'),link(r.diamond,'Diamond'),assetContractCell(r.chain,r.token,arr(data.vaults).find(v=>v.chain===r.chain&&addressKey(v.asset)===addressKey(r.token))?.asset_symbol||'Token')]))+governanceMovementPanel();
 if(treasuryView==='liquidity')return heading+chooseChain()+treasuryLpInventoryPanel(selectedChain)+panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions))+panel('Vault share positions','Treasury-held gUSDm is attributed to the protocol; withdrawal restrictions remain unverified.',table(['Chain / vault','Shares','Share','Underlying','USD','Wallet','Ownership'],filtered(data.vault_holdings),r=>[vaultLink(r),vaultAmount(r.shares),pct(r.share_pct),vaultAmount(r.underlying),usd(r.usd),link(r.wallet,'Wallet'),maintainerOwnedUsdmShares(r)?'Protocol '+info(usdmAttribution):'Unverified']));
 return heading+protocolAssetsPanel()+protocolVaultAssetsPanel()+apeCustodyPanel()+protocolVaultFlows()+chooseChain()+operatingWalletPanel()+treasuryChainBalancesPanel()+treasuryTokenBalancesPanel();}

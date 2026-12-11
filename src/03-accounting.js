@@ -176,6 +176,56 @@ function walletGroups(){let rows=filtered(data.wallet_tokens),groups=new Map();f
 function priceMark(){return num(audit().valuation?.price_usd);}
 function stockRows(){let g=gains(),m=audit().valuation||{},day=String(data.observed_at).slice(0,10),rows=arr(a().daily_history?.stocks).filter(r=>r.day<day).map(r=>({...r,market_cap:r.market_cap_basis===m.basis?r.market_cap:null,p_revenue_1d:r.market_cap_basis===m.basis?r.p_revenue_1d:null,p_revenue_7d:r.market_cap_basis===m.basis?r.p_revenue_7d:null}));return [...rows,{day,observed_at:data.observed_at,market_cap:m.market_cap_usd,market_cap_basis:m.basis,p_revenue_1d:g.p_revenue_1d,p_revenue_7d:g.p_revenue_7d,effective_supply:audit().four_chain_effective_supply,valuation_effective_supply:m.effective_supply_gns,protocol_assets_usd:assetsOC().total,asset_components:{wallet_erc20_usd:s().wallet_erc20_usd,dex_principal_usd:s().dex_principal_usd,dex_collectible_usd:s().dex_collectible_usd,pending_gov_usd:s().pending_gov_usd,protocol_oc_usd:assetsOC().oc,operating_wallet_usd:operatingSubtotal(),conditional_assets_usd:sum(assetsOC().total,operatingSubtotal())},vault_share_marks:Object.fromEntries(arr(data.vaults).filter(v=>v.contract&&String(v.vault).toLowerCase()==='ggns').map(v=>[v.contract,v.assets_per_share])),gns_price_usd:priceMark(),vault_oc:Object.fromEntries(arr(data.vaults).map(v=>[v.chain+'/'+v.vault,v.collateralization_pct]))}];}
 function stockChange(key,days){let rows=stockRows(),now=rows.at(-1),d=new Date(Date.parse(now.day)-days*86400000).toISOString().slice(0,10),old=rows.find(r=>r.day===d),get=r=>key==='conditional_assets_usd'?r?.asset_components?.[key]:r?.[key];return num(get(now))!==null&&num(get(old))>0?(Number(get(now))/Number(get(old))-1)*100:null;}
+// Use recorded dates and observation times; never backdate today's values or fill gaps.
+function financialHistoryRows(raw,p,observed=data?.observed_at,requireObservation=true){
+    const end=Date.parse(observed),today=activityDay(String(observed||'').slice(0,10));
+    if(!Number.isFinite(end)||today===null)return [];
+    const days=overviewPeriodDays(p),start=today-(days??365)*86400000,rows=new Map(),conflicts=new Set();
+    for(const r of arr(raw)){
+        const day=activityDay(r?.day),stamp=requireObservation?Date.parse(r?.observed_at):day;
+        if(day===null||day<start||day>today||!Number.isFinite(stamp)||stamp>end||new Date(stamp).toISOString().slice(0,10)!==r.day||(!requireObservation&&day===today))continue;
+        const old=rows.get(r.day),oldStamp=old?(requireObservation?Date.parse(old.observed_at):day):-Infinity;
+        if(stamp>oldStamp){rows.set(r.day,r);conflicts.delete(r.day);}
+        else if(stamp===oldStamp&&JSON.stringify(old)!==JSON.stringify(r))conflicts.add(r.day);
+    }
+    return [...rows.values()].filter(r=>!conflicts.has(r.day)).sort((a,b)=>a.day.localeCompare(b.day));
+}
+const financialNonnegative=v=>(typeof v==='number'||typeof v==='string'&&v.trim()!=='')&&num(v)!==null&&num(v)>=0?num(v):null;
+const financialPositive=v=>financialNonnegative(v)>0?financialNonnegative(v):null;
+const financialCapBases=['effective_four_chain_v1','effective_ape_escrow_adjusted_v1'];
+function financialCapMark(r,basis){
+    if(!financialCapBases.includes(basis)||r?.market_cap_basis!==basis)return null;
+    const supply=financialNonnegative(r.valuation_effective_supply),price=financialPositive(r.gns_price_usd),cap=financialNonnegative(r.market_cap);
+    // Older rows without the inputs remain unavailable, even if a number was retained.
+    return supply!==null&&price!==null&&cap!==null&&Math.abs(supply*price-cap)<=Math.max(.01,Math.abs(cap)*1e-10)?cap:null;
+}
+function financialTreasuryMark(r){
+    if(!/^v1:[a-f0-9]{64}$/.test(r?.treasury_inventory_scope||''))return null;
+    const components=['wallet_erc20_usd','dex_principal_usd','dex_collectible_usd','pending_gov_usd','protocol_oc_usd'];
+    const values=components.map(k=>financialNonnegative(r.asset_components?.[k])),total=financialNonnegative(r.protocol_assets_usd);
+    return total!==null&&values.every(v=>v!==null)&&Math.abs(values.reduce((a,b)=>a+b,0)-total)<=.01?total:null;
+}
+function financialHistoryPanel(p=assetsPeriod,context='treasury'){
+    const stocks=financialHistoryRows(a().daily_history?.stocks,p),basis=audit().valuation?.basis,prices=r=>financialPositive(r.gns_price_usd),cap=r=>financialCapMark(r,basis);
+    const external=a().gns_market_history||{},provider=external.schema===1&&external.source==='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'?financialHistoryRows(external.rows,p,data.observed_at,false):[],providerPrice=r=>financialPositive(r.price_usd),providerCap=r=>financialPositive(r.market_cap_usd),priceFmt=v=>'$'+fmt(v,6);
+    // Use the current day's complete scope, not the last good historical scope.
+    const inventory=financialHistoryRows(a().treasury_inventory_history?.rows,p),current=stocks.find(r=>r.day===String(data.observed_at).slice(0,10)),currentScope=financialTreasuryMark(current)!==null?current.treasury_inventory_scope:null;
+    // Overview already loads daily stocks, but not the larger archive inventory.
+    const treasury=inventory.length&&context==='treasury'?inventory:stocks,treasuryMark=r=>currentScope&&r.treasury_inventory_scope===currentScope?financialTreasuryMark(r):null;
+    const n=(rows,get)=>rows.filter(r=>get(r)!==null).length;
+    const chartTitle=basis==='effective_ape_escrow_adjusted_v1'?'Calculated market cap · escrow-adjusted basis':'Calculated market cap · four-chain basis';
+    const sourceStatus=({refreshed:'Refreshed',retained:'Retained · daily refresh not due',unavailable:'Source unavailable · retained data if available',disabled:'Collection disabled'})[external.status]||'Not collected';
+    const charts=chartGroup(chart('GNS price · Arbitrum snapshot',stocks,prices,priceFmt),chart(chartTitle,stocks,cap),chart('Comparable gross treasury assets',treasury,treasuryMark));
+    const providerCharts=provider.length?chartGroup(chart('GNS price · CoinGecko',provider,providerPrice,priceFmt),chart('Provider market capitalization · CoinGecko',provider,providerCap)):'<p class="sub">No provider daily marks available. Enable the optional market-history collector for longer market history.</p>';
+    const details=()=>table(['Date','Snapshot price','Calculated cap','Comparable treasury','Provider price','Provider cap'],[...new Set([...stocks,...treasury,...provider].map(r=>r.day))].sort().reverse(),day=>{
+        const x=stocks.find(r=>r.day===day)||{},t=treasury.find(r=>r.day===day)||{},v=provider.find(r=>r.day===day)||{};
+        return [esc(day),prices(x)===null?'—':priceFmt(prices(x)),usd(cap(x)),usd(treasuryMark(t)),providerPrice(v)===null?'—':priceFmt(providerPrice(v)),usd(providerCap(v))];
+    });
+    return panel('Financial history','Daily source observations, not reconstructed historical balances. Calculated capitalization and provider capitalization use different supply definitions.',
+        '<p class="sub">'+n(stocks,prices)+' snapshot price days · '+n(stocks,cap)+' comparable market cap days · '+n(treasury,treasuryMark)+' comparable treasury days. Treasury excludes operating wallet and protocol-held vault claims; other inventory scopes are excluded from the comparable series. No current price applied to past balances.</p>'+charts+
+        researchDetails(context+'/provider-market-history','Longer market history · CoinGecko',()=>'<p class="sub">'+esc(sourceStatus)+' · '+n(provider,providerPrice)+' price days · '+n(provider,providerCap)+' market-cap days'+(external.last_success_at?' · Last successful fetch '+esc(dt(external.last_success_at)):'')+'. Midnight reference marks; not the protocol snapshot time. '+link('https://www.coingecko.com/en/coins/gains-2/historical_data','CoinGecko historical data')+'</p>'+providerCharts)+
+        researchDetails(context+'/financial-history-table','Daily financial observations',details)+'<p class="sub"><a href="#treasury/history">Treasury asset history</a> · <a href="#treasury/swaps">Treasury swaps &amp; execution history</a></p>');
+}
 function treasuryInventoryPanel(){
     const h=a().treasury_inventory_history;
     if(!h)return '';
@@ -1702,7 +1752,7 @@ function overview(){
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults.</p>`);
     const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Treasury gUSDm attributed to protocol by maintainer; other holdings and withdrawal restrictions unverified.'))+overviewChainFees(vp);
     return head('Protocol overview','Financial snapshot')+legacySecurityBanner()+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
-        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${protocolWalletDirectory()}${overviewOwnershipPanel()}${apeCustodyPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
+        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${protocolWalletDirectory()}${researchDetails('overview/financial-history','Treasury, price & market-cap history',()=>financialHistoryPanel(vp,'overview'))}${overviewOwnershipPanel()}${apeCustodyPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.
