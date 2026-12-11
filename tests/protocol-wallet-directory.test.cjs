@@ -16,3 +16,12 @@ ctx.au.valuation.price_timestamp=pin.timestamp-7201;assert.equal(run('apeGnsMark
 assert.match(src,/\$\{summary\}\$\{protocolWalletDirectory\(\)\}/);
 if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2]));run('data=validate(snapshot)');assert.equal(run('protocolWalletDirectoryRows().length'),9);assert.match(run('protocolWalletDirectory()'),/0xc07eed/);console.log('Uploaded snapshot: 9 network-specific wallet entries.');}
 console.log('Overview wallet directory, direct explorer and copy controls, deduplication, provisional roles, WAPE and time-aligned GNS marks passed.');
+
+// The production rendering pipeline must not turn these links into alias buttons.
+const links=Array.from(html.matchAll(/<a class="protocol-wallet-network-link" href="([^"]+)"[^>]*>([^<]+)<\/a>/g));
+assert.equal(links.length,9);assert.ok(links.every(m=>!m[2].includes('↗')));
+assert.ok(links.some(m=>m[1]==='https://arbiscan.io/address/'+op&&m[2]==='Arbitrum'));
+ctx.directLink={href:'https://arbiscan.io/address/'+op,classList:{contains:c=>c==='protocol-wallet-network-link'},closest:()=>null,outerHTML:'unchanged'};
+ctx.normalLink={...ctx.directLink,classList:{contains:()=>false}};
+ctx.root={querySelectorAll:()=>[ctx.directLink,ctx.normalLink]};
+run('applyWalletAliases(root)');assert.equal(ctx.directLink.outerHTML,'unchanged');assert.match(ctx.normalLink.outerHTML,/wallet-alias/);

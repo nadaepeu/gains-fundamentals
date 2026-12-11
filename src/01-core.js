@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.11';
+const DASHBOARD_VERSION='5.12';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -73,7 +73,7 @@ function aliasDisplayName(r){const v=arr(data?.vaults).find(v=>v.chain===r.chain
 function aliasButton(r,label){return `<button type="button" class="contract-details wallet-alias" data-wallet-chain="${esc(r.chain)}" data-wallet-address="${esc(r.address)}">${esc(label||aliasDisplayName(r))}</button>`;}
 function aliasDetails(r){const roles=arr(r.roles).length?r.roles:[r];return `<div class="detail-entry"><span>${esc(chain(r.chain))} · Address</span>${(explorers[r.chain]?link(explorers[r.chain]+'/address/'+r.address,r.address):esc(r.address))}</div>`+roles.map(x=>`<div class="detail-entry"><span>${esc(x.alias)} · ${esc(x.category)}</span><span>${esc(x.attribution)} · ${/^https:\/\//i.test(x.source||'')?link(x.source,'Source'):esc(x.source)}</span></div>`).join('')+aliasRoleHistory(r)+aliasRecipientSummary(r)+aliasRecipientDaily(r)+aliasEventDetails(r);}
 const addressLink=(c,v,label)=>{const addr=addressKey(v),r=aliasFor(c,v);return explorers[c]&&addr?(r?aliasButton(r,label&&label!=='Controller'&&label!=='Receiver'&&label!=='Share owner'?label:undefined):link(explorers[c]+'/address/'+addr,label||addr.slice(0,8)+'…'+addr.slice(-4))):esc(v);};
-function applyWalletAliases(root){for(const el of root.querySelectorAll('a[href]')){try{const u=new URL(el.href),c=Object.keys(explorers).find(k=>new URL(explorers[k]).host===u.host);if(el.closest('.flow-asset-contract'))continue;if(!c||!/^\/(address|token)\/0x[0-9a-f]{40}$/i.test(u.pathname))continue;const r=aliasFor(c,u.pathname);if(r)el.outerHTML=aliasButton(r);}catch{}}}
+function applyWalletAliases(root){for(const el of root.querySelectorAll('a[href]')){try{const u=new URL(el.href),c=Object.keys(explorers).find(k=>new URL(explorers[k]).host===u.host);if(el.classList?.contains('protocol-wallet-network-link')||el.closest('.flow-asset-contract'))continue;if(!c||!/^\/(address|token)\/0x[0-9a-f]{40}$/i.test(u.pathname))continue;const r=aliasFor(c,u.pathname);if(r)el.outerHTML=aliasButton(r);}catch{}}}
 function aliasEventRows(r){return arr(data?.aggregates?.timelocks?.[r.chain]?.persistent_vault_events?.rows ?? data?.aggregates?.timelocks?.[r.chain]?.recent_vault_events?.rows).filter(e=>[e.receiver,e.sender,e.owner].some(v=>addressKey(v)===addressKey(r.address)));}
 function aliasRecipientSummary(r){
     const scan=data?.aggregates?.timelocks?.[r.chain]?.persistent_vault_events, agg=scan?.recipient_aggregates;
