@@ -217,6 +217,46 @@ function circulatingSupplyHistoryPanel(p=supplyPeriod){
         '<p class="sub">'+actual.length+' contract snapshot dates · '+estimated.length+' paired provider dates. No interpolation, no current-price substitution and no claim that the difference measures locked tokens. Provider history requires GNS_MARKET_HISTORY=1; maximum 365 completed dates.</p>'+
         researchDetails('supply/circulation-daily','Daily supply observations',()=>table(['Date','Effective GNS · 4 chains','Implied provider GNS'],[...new Set([...actual,...estimated].map(r=>r.day))].sort().reverse(),day=>[esc(day),fmt(observed(actual.find(r=>r.day===day)),0),fmt(impliedCirculatingSupply(estimated.find(r=>r.day===day)),0)])));
 }
+// Calendar cutoffs are independent from latest-per-day snapshot observations.
+const supplyCutoffChains=['arbitrum','base','megaeth','polygon'];
+function supplyCutoffRows(snapshot,name,p='all'){
+    const report=snapshot?.aggregates?.supply_boundary_history,today=activityDay(String(snapshot?.observed_at||'').slice(0,10));
+    if(report?.schema!==1||report.observed_at!==snapshot?.observed_at||today===null)return null;
+    const days=p==='90d'?90:overviewPeriodDays(p),start=today-(days??365)*86400000;
+    const raw=(v,d=36)=>typeof v==='string'&&/^\d{1,78}(?:\.\d{1,36})?$/.test(v)?protocolGnsTradeRaw(v,d):null;
+    if(name==='total'){
+        const series=supplyCutoffChains.map(c=>supplyCutoffRows(snapshot,c,p));
+        if(series.some(r=>r===null)||!Array.isArray(report.rows))return null;
+        const maps=series.map(rows=>new Map(rows.map(r=>[r.day,r]))),seen=new Set(),out=[];
+        for(const r of report.rows){
+            if(!r||seen.has(r.day))return null;seen.add(r.day);
+            const hits=maps.map(m=>m.get(r.day));if(hits.some(x=>!x))continue;
+            const g=raw(r.gross),e=raw(r.effective);
+            if(g===null||e===null||g!==hits.reduce((a,x)=>a+raw(x.gross),0n)||e!==hits.reduce((a,x)=>a+raw(x.effective),0n))continue;
+            out.push(r);
+        }
+        return out.sort((a,b)=>a.day.localeCompare(b.day));
+    }
+    if(!supplyCutoffChains.includes(name))return null;
+    const c=report.chains?.[name],identity=c?.identity,dec=identity?.decimals,current=arr(snapshot.chains).find(r=>r.chain===name),supply=current?.supply;
+    if(!Number.isInteger(dec)||dec<0||dec>36||!supply||!Array.isArray(c.rows)||!Array.isArray(c.conflicts)||!Array.isArray(identity.burn_sinks)||!Array.isArray(supply.sinks)||addressKey(supply.token)!==identity.token||supply.decimals!==dec||JSON.stringify(supply.sinks.map(r=>addressKey(r.address)).sort())!==JSON.stringify(identity.burn_sinks))return null;
+    const seen=new Set(),out=[];
+    for(const r of c.rows){
+        if(!r||seen.has(r.day))return null;seen.add(r.day);
+        const t=activityDay(r.day),g=raw(r.gross,dec),e=raw(r.effective,dec);
+        if(t===null||t<start||t>today||c.conflicts.includes(r.day)||!Number.isSafeInteger(r.block)||r.block<0||!Number.isSafeInteger(current.block)||r.block>current.block||!['shared_index','independent_supply_index'].includes(r.source)||g===null||e===null||e>g)continue;
+        out.push(r);
+    }
+    return out.sort((a,b)=>a.day.localeCompare(b.day));
+}
+function supplyCutoffPanel(p=supplyPeriod){
+    const all=supplyCutoffRows(data,'total',p),series=supplyCutoffChains.map(c=>({chain:c,rows:supplyCutoffRows(data,c,p)})),fmtG=v=>fmt(v,0)+' GNS';
+    return panel('Reconciled historical supply cutoffs','Last block before each labeled date. Complete indexed mint, burn and sink transfers agree with both endpoint supply reads. No interpolation; historical endpoint hashes are not independently revalidated.',
+        '<p class="sub">Separate from daily snapshot observations and provider-implied circulation. Only common four-chain dates enter the total.</p>'+table(['Network','Cutoffs retained in period','Latest cutoff','Contract GNS','Effective GNS'],series,r=>{const last=r.rows?.at(-1);return [esc(chain(r.chain)),r.rows===null?'—':fmt(r.rows.length,0),esc(last?.day||'—'),fmt(last?.gross,2),fmt(last?.effective,2)];})+
+        chartGroup(chart('Four-chain effective supply · reconciled cutoffs',all||[],'effective',fmtG),chart('Four-chain contract supply · reconciled cutoffs',all||[],'gross',fmtG))+
+        researchDetails('supply/cutoff-networks','Per-network cutoff charts and exact endpoint values',()=>series.map(r=>chart(esc(chain(r.chain))+' effective supply · cutoffs',r.rows||[],'effective',fmtG)+table(['Cutoff date','Block','Contract GNS','Effective GNS','Index source'],[...(r.rows||[])].reverse(),x=>[esc(x.day),fmt(x.block,0),esc(x.gross),esc(x.effective),esc(x.source==='shared_index'?'Shared':'Independent supply')])).join(''))+
+        '<p class="sub">'+(all===null?'No matching cutoff report; requires Monitor v0.7.149 or later.':all.length+' common four-chain cutoffs in selected period.')+' Cutoffs accumulate from the existing 1D, 7D, 30D and 365D windows. Missing dates are not zero.</p>');
+}
 function financialCapMark(r,basis){
     if(!financialCapBases.includes(basis)||r?.market_cap_basis!==basis)return null;
     const supply=financialNonnegative(r.valuation_effective_supply),price=financialPositive(r.gns_price_usd),cap=financialNonnegative(r.market_cap);

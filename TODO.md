@@ -330,3 +330,4 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v5.05: Display seven-day DEX retained-window productivity by network and category, separating historical, forward and seed scans. No completion ETA.
 
 - [x] v5.05: Daily circulation history: four-chain effective contract supply and separate CoinGecko implied circulating supply from paired positive price/market-cap marks; coverage statistics. Global circulation reconciliation remains open.
+- [x] v5.06: Reconciled historical GNS supply cutoffs per core network and common four-chain totals; exact endpoint values, separate cutoff charts and historical completion counts. Dense daily reconstruction and global circulation remain pending.
