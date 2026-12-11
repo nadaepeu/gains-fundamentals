@@ -825,7 +825,96 @@ function recoveryProgressPanel(){
         table(['Chain','Current 365D indexed','Current head gap','Previous fixed range','Added indexed blocks','Lost indexed blocks','Comparison'],rows,r=>[esc(chain(r.chain)),count(r.current_indexed_blocks)&&count(r.current_target_blocks)&&r.current_indexed_blocks<=r.current_target_blocks&&r.current_target_blocks>0?esc(fmt(r.current_indexed_blocks,0)+' / '+fmt(r.current_target_blocks,0)):'—',count(r.current_head_gap_blocks)?fmt(r.current_head_gap_blocks,0):'—',valid(r)?esc(fmt(r.previous_indexed_blocks,0)+' → '+fmt(r.current_fixed_indexed_blocks,0)+' / '+fmt(r.fixed_target_blocks,0)):'—',valid(r)?fmt(r.added_blocks,0):'—',valid(r)?fmt(r.lost_blocks,0):'—',esc(valid(r)?labels.compared:r.status==='compared'?'Invalid comparison':labels[r.status]||'Unknown')])+
         '<p class="sub">Indexed range changes are not verified recovered events and cannot be attributed to an individual worker. Forward blocks outside the previous target are excluded. No completion estimate is inferred.</p>');
 }
-function historicalCoverageDashboard(){return recoveryProgressPanel()+historicalIndexPanel()+historicalHourlyPanel()+historicalOtherPanel()+historicalIndependentPanel();}
+// Coverage is a set of different denominators, never a blended completeness score.
+const completionPeriods=['7d','30d','365d','all'];
+function historicalCompletionRows(snapshot){
+    const ag=snapshot?.aggregates||{},quality=ag.data_quality||{},today=activityDay(String(snapshot?.observed_at||'').slice(0,10));
+    const rows=[],pair=historicalCountPair,unique=(xs,fn)=>{const hits=arr(xs).filter(fn);return hits.length===1?hits[0]:null;};
+    const add=(category,name,unit,note,values)=>rows.push({category,name,unit,note,values});
+    const windows=fn=>Object.fromEntries(completionPeriods.map(p=>[p,fn(p)]));
+    const dated=(source,p,valid,includeToday=false)=>{
+        if(!Array.isArray(source)||today===null||p==='all')return null;
+        const days=Number.parseInt(p),end=today+(includeToday?86400000:0),start=end-days*86400000,seen=new Set();
+        for(const r of source){const t=activityDay(r?.day);if(t!==null&&t>=start&&t<end&&valid(r))seen.add(t);}
+        return pair(seen.size,days);
+    };
+    const target=(r,p)=>{const d=Number.parseInt(p);return p!=='all'&&r?.expected_days===d?pair(r.observed_days,r.expected_days):null;};
+    for(const r of historicalIndexRows(snapshot))add('Event indexing',chain(r.chain),'blocks','Shared configured event index; indexed does not mean reconciled.',windows(p=>r.ranges[p]||null));
+    for(const [key,name] of [['protocol_assets_usd','Treasury gross assets'],['gns_price_usd','GNS reference price'],['market_cap','Calculated market cap'],['effective_supply','Effective GNS supply'],['effective_plus_identified_legacy_gns','Supply including identified legacy'],['p_revenue_1d','Price / revenue']]){
+        const r=unique(quality.stock_coverage,x=>x?.metric===key);
+        add('Daily stock history',name,'dates','Published stock coverage, including snapshot date; inventory scope may vary.',windows(p=>target(unique(r?.windows,x=>x?.period===p),p)));
+    }
+    const inventory=ag.treasury_inventory_history?.rows,stocks=ag.daily_history?.stocks,current=unique(stocks,r=>r?.day===String(snapshot?.observed_at||'').slice(0,10));
+    const scope=financialTreasuryMark(current)!==null?current.treasury_inventory_scope:null;
+    add('Daily stock history','Treasury · comparable inventory','dates','Same current inventory scope and reconciled components; includes snapshot date.',windows(p=>scope&&Array.isArray(inventory)?dated(financialHistoryRows(inventory,p,snapshot.observed_at),p,r=>r.treasury_inventory_scope===scope&&financialTreasuryMark(r)!==null,true):null));
+    const provider=ag.gns_market_history,providerRows=provider?.schema===1&&provider.source==='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'&&Array.isArray(provider.rows)?financialHistoryRows(provider.rows,'365d',snapshot.observed_at,false):null;
+    for(const [field,name] of [['price_usd','CoinGecko GNS price'],['market_cap_usd','CoinGecko market cap']])add('Daily stock history',name,'completed dates','Independent provider series; excludes current date.',windows(p=>dated(providerRows,p,r=>financialPositive(r[field])!==null)));
+    for(const [key,name] of [['fees','Reported fees'],['revenue','Reported revenue'],['holder_revenue','Verified holder revenue'],['volume','Daily trading volume']])add('Daily financial flows',name,'completed dates','Published daily-flow coverage; not rolling 24h or independent accounting.',windows(p=>target(unique(quality.flow_coverage,r=>r?.metric===key&&r.period===p),p)));
+    const proxy=ag.independent_revenue?.reference_history?.days;
+    for(const [key,name] of [['fees','Independent fee proxy'],['revenue','Independent revenue proxy']])add('Daily financial flows',name,'completed dates','Any reported proxy value; partial chains or pricing possible.',windows(p=>p==='365d'?null:dated(proxy,p,r=>financialNonnegative(r[key])!==null)));
+    add('Daily financial flows','Native rolling volume observations','dates','Latest retained rolling 24h per date, not additive calendar-day volume.',windows(p=>dated(ag.native_volume_history?.days,p,r=>financialNonnegative(r.volume_usd)!==null,true)));
+    const daily=ag.trader_pnl_periods?.daily_history, vaultKeys=arr(snapshot?.vaults).map(r=>r?.chain+'/'+r?.vault+'/'+addressKey(r?.asset)),expected=vaultKeys.length&&new Set(vaultKeys).size===vaultKeys.length?vaultKeys.length:null;
+    const settlement=(p,field,full=false)=>{
+        if(today===null||daily?.schema!==1||!Array.isArray(daily.rows)||!expected||!['7d','30d'].includes(p))return null;
+        const days=Number.parseInt(p),byDate=new Map();
+        for(const r of daily.rows){const t=activityDay(r?.day);if(t===null||t<today-days*86400000||t>=today)continue;if(byDate.has(t))byDate.set(t,null);else byDate.set(t,r);}
+        let n=0;
+        for(const r of byDate.values()){
+            if(!r||r.expected_vaults!==expected||!pair(r.observed_vaults,expected)||!pair(r.priced_vaults,expected)||r.priced_vaults>r.observed_vaults)continue;
+            if(full)n+=r.priced_vaults===expected&&riskNumber(r.configured_scope_counter_change_end_mark_usd)!==null&&riskNumber(r.configured_scope_counter_change_end_mark_usd)===riskNumber(r.observed_counter_change_end_mark_usd)?1:0;
+            else n+=r[field];
+        }
+        return pair(n,days*(full?1:expected));
+    };
+    add('Vault history','Settlement counter observations','vault-days','Observed counter pairs, not independent event settlement.',windows(p=>settlement(p,'observed_vaults')));
+    add('Vault history','Priced settlement observations','vault-days','Counter pairs with end-boundary USD marks.',windows(p=>settlement(p,'priced_vaults')));
+    add('Vault history','All vaults priced','completed dates','Fully priced configured scope; not verified after-fee trader P&L.',windows(p=>settlement(p,'priced_vaults',true)));
+    add('Vault history','Historical APY endpoints','vaults','Vaults with endpoint-based return for the period, not daily observations.',windows(p=>{const r=ag.vault_yields?.coverage?.[p];return pair(r?.available,r?.expected);}));
+    add('Liquidity history','DEX inventory profile history','dates','At least one retained pool profile; not all-pool coverage. Publication retains 30 days.',windows(p=>p==='365d'?null:dated(ag.dex_liquidity_history?.days,p,r=>Array.isArray(r.pools)&&r.pools.length>0,true)));
+    return rows;
+}
+function historicalCompletionOther(snapshot,archive){
+    const ag=snapshot?.aggregates||{},rows=[],pair=historicalCountPair,add=(category,name,unit,value,note)=>rows.push({category,name,unit,value,note});
+    for(const r of historicalHourSeries(snapshot)){
+        const w=historicalHourWindow(r,168);add('Hourly observations',r.name,'hours · 7D',w?pair(w.observed,w.expected):null,'Comparable completed hourly buckets; see detailed gaps below.');
+    }
+    for(const c of ['arbitrum','polygon']){
+        const r=ag.legacy_nfts?.multichain_claims?.chains?.[c];add('Legacy NFT recovery',chain(c)+' redemption-era claims','blocks',pair(r?.redemption_era_covered_blocks,r?.redemption_era_requested_blocks),'Indexed search range, not NFT claim completeness.');
+    }
+    for(const c of ['arbitrum','base','polygon','megaeth']){
+        const hits=arr(ag.governance_coverage?.chains).filter(r=>r?.chain===c),r=hits.length===1?hits[0]:null;
+        add('Governance',chain(c)+' controller indexes','controllers',pair(r?.complete_indexes,r?.controllers),'Configured / discovered controllers only.');
+    }
+    for(const [key,name] of [['dex_event_history','DEX liquidity events'],['dex_swap_history','DEX swaps & fees']]){
+        const h=ag[key],pools=arr(h?.pools),ids=pools.map(r=>r?.chain+'/'+addressKey(r?.address));
+        const valid=h?.schema===1&&pools.length&&new Set(ids).size===pools.length&&pools.every(r=>r?.chain&&addressKey(r.address)&&Array.isArray(r.windows));
+        add('Liquidity event recovery',name,'supported pools',valid?pair(pools.filter(r=>r.windows.length>0).length,pools.length):null,'Pools with a published scan window, not complete historical spans.');
+    }
+    const e=ag.settlement_events,ev=arr(e?.rows),evKeys=ev.map(r=>r?.chain+'/'+r?.vault);
+    add('Vault event recovery','Independent settlement events','configured vaults',e?.schema===1&&e.observed_at===snapshot?.observed_at&&ev.length&&new Set(evKeys).size===ev.length?pair(ev.filter(r=>r.status==='observed_window'&&r.window).length,ev.length):null,'Vaults with any retained event window; unsupported vaults remain in denominator.');
+    const end=Date.parse(snapshot?.observed_at),scans=arr(archive?.intervals).filter(r=>['dao','treasury','operating'].includes(r?.role)||['DAO treasury','Operating wallet'].includes(r?.source_label));
+    // Use only recorded intervals from the loaded archive; do not imply days or lifetime coverage.
+    const byKey=new Map();for(const r of scans){const lo=Date.parse(r.before_utc),hi=Date.parse(r.after_utc),wallet=addressKey(r.wallet);if(!wallet||!r.chain||!Number.isFinite(end)||!Number.isFinite(lo)||!Number.isFinite(hi)||lo>hi||hi>end)continue;const k=JSON.stringify([r.chain,wallet,lo,hi]),ok=r.incoming_complete===true&&r.outgoing_complete===true;byKey.set(k,byKey.has(k)?byKey.get(k)&&ok:ok);}
+    add('Treasury transactions','Wallet transfers / swap discovery','recorded intervals',archive?.schema===1?pair([...byKey.values()].filter(Boolean).length,byKey.size):null,'Both directions marked complete in loaded '+(archive?.archive_month&&/^\d{4}-\d{2}$/.test(archive.archive_month)?archive.archive_month:'recent')+' archive only; gaps and swap attribution remain unknown.');
+    // No reliable requested-range denominator for these categories in the public schema.
+    for(const [category,name,note] of [['Supply events','Independent mint/burn and bridge history','See independent indexes and bridge evidence; no common requested span.'],['Legacy NFT recovery','NFT identity / burn history','Identity and burn recovery have different scopes; no comparable total.'],['Vault event recovery','Withdrawal requests and protocol vault flows','No common historical target in this summary.'],['Treasury transactions','Verified swap and cost-basis history','No complete lifetime transaction denominator; see Treasury → Swaps.'],['Governance','Forum, Snapshot and contest history','Provider catalogue/retained records are not a complete historical universe.'],['Market depth','CEX orderbooks and DEX historical ticks','Past snapshots cannot be inferred from current orderbooks.']])add(category,name,'—',null,note);
+    return rows;
+}
+function historicalCompletionCell(w){
+    if(!w)return '<span class="muted">—</span>';
+    const label=w.covered>0&&w.pct<.0001?'<0.0001%':w.covered<w.requested&&w.pct>=99.995?'>99.99%':(w.pct>0&&w.pct<.01?w.pct.toFixed(4):w.pct.toFixed(2))+'%';
+    return '<div class="history-completion-cell"><strong>'+esc(label)+'</strong><progress max="'+w.requested+'" value="'+w.covered+'" aria-label="'+esc(label+' covered')+'"></progress><small>'+esc(fmt(w.covered,0)+' / '+fmt(w.requested,0))+'</small></div>';
+}
+function historicalCompletionPanel(){
+    const rows=historicalCompletionRows(data),other=historicalCompletionOther(data,dailyGovernance),groups=[...new Set(rows.map(r=>r.category))];
+    return panel('Historical retrieval statistics','Published snapshot · '+dt(data.observed_at)+' · Percentages use explicit dataset-specific targets. No combined score.',
+        '<p class="sub">All networks. Daily stocks include the snapshot date; completed daily flows exclude it. A dash means not exported, not comparable or no defensible denominator. 0% means a known target with no qualifying observations. 100% indexed is not proof of financial completeness.</p>'+
+        groups.map(g=>'<h3>'+esc(g)+'</h3>'+table(['Dataset','Unit','7D','30D','365D','All target','Scope'],rows.filter(r=>r.category===g),r=>[esc(r.name),esc(r.unit),...completionPeriods.map(p=>historicalCompletionCell(r.values[p])),esc(r.note)])).join('')+
+        '<h3>Other recovery targets &amp; hourly observations</h3>'+table(['Category','Dataset','Unit / target','Coverage','Scope'],other,r=>[esc(r.category),esc(r.name),esc(r.unit),historicalCompletionCell(r.value),esc(r.note)])+
+        '<p class="sub">These statistics reflect the last published data, not a live view of local SQLite databases. Worker outcomes are under Collection; detailed block ranges and missing hours are below. All target means the source-defined requested range, never assumed protocol lifetime.</p>');
+}
+
+function historicalCoverageDashboard(){return historicalCompletionPanel()+recoveryProgressPanel()+historicalIndexPanel()+historicalHourlyPanel()+historicalOtherPanel()+historicalIndependentPanel();}
 function recoverySchedulingPanel(rows,incomplete,names){
     const labels={review_lock_contention:'Review lock contention',review_failures:'Review failures',review_runtime:'Review runtime'}, statuses={on_demand:'On demand',insufficient_evidence:'Insufficient evidence',no_flag:'No threshold crossed',review:'Review recommended'};
     const valid=v=>Number.isSafeInteger(v)&&v>=0, minute=v=>valid(v)?fmt(v/60,1)+' min':'—';

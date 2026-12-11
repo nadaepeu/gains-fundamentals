@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.03: Historical retrieval percentage matrix across shared event indexes, daily stock/flow observations, provider markets, vault settlement and APY, DEX profiles, hourly custody, NFT and governance targets; separate recorded interval quality and unknown targets. No blended progress score or new collection calls.
 - [x] v5.02: Combined treasury, price and calculated market-cap daily history; independent CoinGecko provider series, coverage and daily marked GNS swap costs/proceeds; day/7D/30D/all weighted purchase prices and observed min/max, separate native quote-token ranges. Historical treasury before local archive remains unresolved.
 - [x] v5.01: Display bounded independent settlement event windows and exact native candidate counter residuals; separate unsupported and unscanned vaults; no trader PnL attribution.
 - [x] v4.98: Show recovery worker attempt outcomes, reference cadence and last success in Sources → Collection; no inferred recovery completeness.
