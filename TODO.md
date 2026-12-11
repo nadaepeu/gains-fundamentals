@@ -335,3 +335,6 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v5.07: Direct DAO wallet token and network balance history, native GNS accumulation, comparable wallet-day coverage and cumulative priced swap expenditure/proceeds. No inventory cost basis or full treasury reconstruction.
 
 - [x] v5.08: Historical matching DAO NFT liquidity principal and collectible amounts, separate wallet/LP valuation price and quantity effects, historical coverage counts, and unique-address protocol wallet directory with network-specific links and attribution.
+
+- [x] v5.09: Public founder/development-fund and team compensation disclosures; recurring external payment candidates and monthly transaction evidence (not salary attribution). Fix escaped circulation change markup and clarify vault-attributed versus gross mint/burn.
+- [ ] Recover historic development-fund fee routes, verified compensation execution and former-team payment evidence; distinguish reported amounts, grants, severance, staking and fiat; no inference of personal pay.

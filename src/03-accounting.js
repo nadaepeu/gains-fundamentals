@@ -210,7 +210,7 @@ function circulatingSupplyHistoryPanel(p=supplyPeriod){
     const observed=r=>financialNonnegative(r?.effective_supply),tokens=v=>fmt(v,0)+' GNS';
     const actual=stocks.filter(r=>observed(r)!==null),estimated=provider.filter(r=>impliedCirculatingSupply(r)!==null);
     const periodChange=(rows,get)=>rows.length>1?get(rows.at(-1))-get(rows[0]):null;
-    const change=(rows,get)=>{const d=periodChange(rows,get);return d===null?'—':colored((d>0?'+':'')+fmt(d,0)+' GNS',d);};
+    const change=(rows,get)=>{const d=periodChange(rows,get);return d===null?'—':(d>0?'+':'')+fmt(d,0)+' GNS';};
     return panel('GNS circulation history','Separate daily observations. Four-chain effective supply subtracts identified burn sinks, not all bridge escrow or locked supply. CoinGecko implied circulation = provider market cap / matching daily USD price; not a directly reported or independently verified token count.',
         kpis(kpi('Effective supply · 4 chains',actual.length?tokens(observed(actual.at(-1))):'—',actual.length?esc(actual.at(-1).day):'No comparable observations'),kpi('Implied provider circulation',estimated.length?tokens(impliedCirculatingSupply(estimated.at(-1))):'—',estimated.length?esc(estimated.at(-1).day):'No matching provider marks'),kpi('Effective supply change',change(actual,observed),actual.length>1?esc(actual[0].day+' → '+actual.at(-1).day):'Requires two observations'),kpi('Provider implied change',change(estimated,impliedCirculatingSupply),estimated.length>1?esc(estimated[0].day+' → '+estimated.at(-1).day):'Requires two observations'))+
         chartGroup(chart('Four-chain effective GNS supply',actual,observed,tokens),chart('CoinGecko implied circulating GNS',estimated,impliedCirculatingSupply,tokens))+

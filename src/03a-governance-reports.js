@@ -267,6 +267,33 @@ function operationalRecipientPanel(s,activePeriod){
         table(['Network','Recipient','Asset','Outflow','USD','Priced logs','Transactions','Purpose'],visible,g=>[esc(chain(g.chain)),operationalRecipientAddress(g),flowAssetCell(g),g.units===null?'—':vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',g.priced+' / '+g.rows.length,protocolFlowDrillButton(g,g.rows,g.units===null?()=>null:s.value,null,activePeriod,'recipient:'+g.receiver),'Unverified'])+
         (groups.length>visible.length?'<p class="sub">Additional groups remain in the asset transaction drill-downs. Narrow the date or network selection.</p>':'')+'</details>';
 }
+// Recurrence is an address/asset observation, never payroll or beneficial ownership evidence.
+function recurringPaymentGroups(s){
+    return operationalRecipientGroups(s.verified.filter(r=>BigInt(r.raw)>0n),s.value).map(g=>{
+        const months=new Map();for(const r of g.rows){if(!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||BigInt(r.raw)<=0n)continue;const month=r.day.slice(0,7);if(!months.has(month))months.set(month,[]);months.get(month).push(r);}
+        return {...g,months:[...months].sort((a,b)=>a[0].localeCompare(b[0])),transactions:new Set(g.rows.map(r=>r.transaction)).size};
+    }).filter(g=>g.months.length>=2&&g.transactions>=2&&g.units!==null);
+}
+function compensationReviewPanel(s,activePeriod){
+    const groups=recurringPaymentGroups(s),visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);
+    const lead=link('https://medium.com/gains-network/gns-tokenomics-plan-q3-2023-260c64ddd560','20 Jul 2023 · Gains tokenomics plan');
+    const sources=table(['Disclosure','Reported or proposed figure','Evidence status'],[
+        [lead,'16.33% of June 2023 trading fees','Reported development-fund fee share; not personal take-home pay'],
+        [lead,'1.27M GNS','Reported fund holdings at announcement; not compensation received'],
+        [lead,'1,000,000 GNS · one-year vest','Proposed one-time development-fund compensation; execution not verified here'],
+        [link('https://medium.com/gains-network/gtrade-september-2023-recap-dbe361a7a1dd','Sep 2023 · protocol recap'),'Development-fund fee redirection','Protocol reported launch; individual mint execution not verified'],
+        [link('https://app.blockworks.com/projects/gains-network/disclosures','2025 · token transparency disclosures'),'Contributor and operating costs funded by revenue','Policy disclosure; fiat payments possible; individual payments unknown'],
+        [link('https://gov.gains.trade/t/gns-gns-rebirth-plan/222','2026 · Rebirth Plan'),'Team compensation transition','Proposal / research lead; not payment evidence'],
+        [link('https://gov.gains.trade/t/make-gains-great-again/226','2026 · Make Gains Great Again'),'Performance-linked compensation','Proposal / research lead; not payment evidence']
+    ],r=>[r[0],esc(r[1]),esc(r[2])]);
+    const monthRows=visible.flatMap(g=>g.months.map(([month,rows])=>{const values=rows.map(s.value).filter(v=>Number.isFinite(v)&&v>=0);return {g,month,rows,units:signedWalletRawUnits(String(rows.reduce((n,r)=>n+BigInt(r.raw),0n)),[...g.decimals][0]),usd:values.reduce((n,v)=>n+v,0),priced:values.length};}));
+    return panel('Team & development compensation research','Protocol-level public disclosures and recurring external payment review. No individual compensation amount or salary is inferred from transfers.',
+        '<h3>Founder / development fund and former team</h3>'+sources+'<p class="sub">Seb is publicly identified as founder and smart-contract developer in the transparency disclosures. The fund is not equivalent to personal income. No verified payment total for Seb or the former team is established by this dataset. Earlier fee routes, vesting, staking receipts, severance and fiat expenditure require separate evidence.</p>'+
+        '<h3>Recurring external payment candidates</h3><p class="sub">Same network, recipient and token observed in at least two distinct months and two distinct transactions in the selected archive/date range. Recurrence does not establish salary, identity, employment or payment purpose. No private wallet attribution is attempted.</p>'+
+        (visible.length?table(['Network','Recipient','Asset','Months observed','Transactions','Total units','USD · priced subset','Evidence'],visible,g=>[esc(chain(g.chain)),operationalRecipientAddress(g),flowAssetCell(g),fmt(g.months.length,0),fmt(g.transactions,0),vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',protocolFlowDrillButton(g,g.rows,s.value,null,activePeriod,'recipient:recurring:'+g.receiver)]):'<p class="sub">No recurring groups meet the criteria in this selection. Missing archive history is not zero compensation.</p>')+
+        (monthRows.length?'<details class="holdings-detail"><summary>Monthly payment evidence ('+monthRows.length+' rows)</summary>'+table(['Month','Network','Recipient','Asset','Native amount','USD · priced subset','Priced logs','Transactions'],monthRows,r=>[esc(r.month),esc(chain(r.g.chain)),operationalRecipientAddress(r.g),flowAssetCell(r.g),vaultAmount(r.units),r.priced?usd(r.usd)+(r.priced<r.rows.length?' · partial':''):'—',r.priced+' / '+r.rows.length,protocolFlowDrillButton(r.g,r.rows,s.value,r.month,activePeriod,'recipient:recurring:'+r.g.receiver)])+'</details>':'')+
+        '<p class="sub">'+visible.length+' / '+groups.length+' qualifying asset groups displayed. Change archive and select all active periods for wider review. Only classified supported external wallet outflows are screened; unknown historical fund addresses, direct fee distributions, non-ERC-20 and fiat payments are not recovered by this panel.</p>');
+}
 function protocolFlowPanel(report,rows,activePeriod='all',operational=false){
     protocolFlowDrills=new Map();
     const s=protocolFlowSummary(report,rows), scans=arr(report?.intervals).filter(r=>['treasury','operating'].includes(r.role)&&(selectedChain==='all'||r.chain===selectedChain));
@@ -301,7 +328,7 @@ function protocolFlowPanel(report,rows,activePeriod='all',operational=false){
         '<p class="sub">Observed wallet transfers, not revenue or profit. Excludes identified exchange candidates and internal movements. Unmatched bridges and incomplete scans may affect totals. USD uses daily marks.</p>'+
         (mainGroups.length?table(flowHeaders,mainGroups,g=>g.noEvidence?[esc(chain(g.chain)),flowAssetCell(g),'—','—','—','—','—','—','—','<span class="sub">None retained</span>']:flowCells(g)):callout('No supported external transfer observations retained for this selection. This is not evidence of zero flows.'))+
         '<p class="sub">Configured GNS contracts remain visible even without retained external transfers. Dashes mean no retained evidence, not zero activity.</p>'+
-        (operational?operationalRecipientPanel(s,activePeriod):'')+
+        (operational?operationalRecipientPanel(s,activePeriod)+compensationReviewPanel(s,activePeriod):'')+
         (operational?'<p class="sub">Unclassified transfers are not verified expenses. See Swaps for asset conversions.</p>':'<details class="holdings-detail"><summary>Verified wallet exchange flows ('+exchange.groups.length+' asset groups)</summary><p class="sub">Asset conversions, excluded from external totals. USD uses retained day marks, not execution proceeds.</p>'+exchangeTable+'</details>')+
         (review.groups.length?'<details class="holdings-detail"><summary>Unresolved exchange flows ('+review.verified.length+' logs)</summary><p class="sub">Excluded from unclassified flows; not verified swaps or costs.</p>'+reviewTable+'</details>':'')+
         (noEvidence.length?`<details class="holdings-detail"><summary>Supported assets without retained external observations (${noEvidence.length})</summary>${table(['Network','Asset','Inflow','Outflow','Net'],noEvidence,g=>[esc(chain(g.chain)),flowAssetCell(g),'—','—','—'])}<p class="sub">No observations retained in this selection; not proof of zero activity.</p></details>`:'')+
