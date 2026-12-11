@@ -15,3 +15,12 @@ ctx.archive=JSON.parse(fs.readFileSync(path.join(__dirname,'../governance_daily.
 ctx.location.hash='#treasury/liquidity';run('restoreViewHash()');assert.equal(run('treasuryView'),'liquidity');assert.equal(run('metricsProfile("treasury")'),'treasury/liquidity');
 assert.ok(run('TAB_REQUIRED_FIELDS["treasury/liquidity"].includes("gns_distribution")'));
 console.log('Previous team route, archive controls, disclosure availability, exact DAI monthly amounts, duplicate rejection and POL compatibility passed.');
+
+assert.match(run('arbitrumDevelopmentResearchPanel()'),/Arbitrum development-fee coverage and amounts are unavailable/);
+ctx.fixture.aggregates.development_fee_claims.coverage={status:'observed',start:10,end:100009,reviewed_blocks:1,requested_blocks:100000,next_gap:[11,100009]};
+assert.match(run('developmentFeeClaimsPanel()'),/0\.0010%/);
+assert.match(run('developmentFeeClaimsPanel()'),/Next gap/);
+ctx.fixture.aggregates.development_fee_claims.coverage.reviewed_blocks=100001;
+assert.match(run('developmentFeeClaimsPanel()'),/percentage withheld/);
+ctx.fixture.aggregates.development_fee_claims.coverage={status:'archive_unavailable'};
+assert.match(run('developmentFeeClaimsPanel()'),/archive unavailable/);

@@ -274,10 +274,25 @@ function recurringPaymentGroups(s){
         return {...g,months:[...months].sort((a,b)=>a[0].localeCompare(b[0])),transactions:new Set(g.rows.map(r=>r.transaction)).size};
     }).filter(g=>g.months.length>=2&&g.transactions>=2&&g.units!==null);
 }
+// Target-relative discovery coverage is independent of payment evidence.
+function developmentFeeCoverage(h){
+    const c=h?.coverage,integer=Number.isSafeInteger;
+    if(c?.status!=='observed')return callout(c?.status==='target_invalid'?'Polygon recovery target is invalid.':c?.status==='archive_unavailable'?'Polygon recovery archive unavailable.':'Polygon recovery coverage target not yet published.');
+    if(![c.start,c.end,c.reviewed_blocks,c.requested_blocks].every(integer)||c.start<1||c.end<c.start||c.requested_blocks!==c.end-c.start+1||c.reviewed_blocks<0||c.reviewed_blocks>c.requested_blocks)return callout('Invalid Polygon recovery coverage; percentage withheld.');
+    const gap=c.next_gap,validGap=Array.isArray(gap)&&gap.length===2&&gap.every(integer)&&gap[0]>=c.start&&gap[1]>=gap[0]&&gap[1]<=c.end;
+    if(c.reviewed_blocks===c.requested_blocks?gap!==null:(!validGap||gap[1]-gap[0]+1>c.requested_blocks-c.reviewed_blocks))return callout('Invalid Polygon recovery coverage; percentage withheld.');
+    const pct=c.reviewed_blocks/c.requested_blocks*100;
+    return kpis(kpi('Discovery coverage',pct>0&&pct<0.0001?'<0.0001%':pct.toFixed(4)+'%',fmt(c.reviewed_blocks,0)+' / '+fmt(c.requested_blocks,0)+' blocks'),kpi('Configured target',fmt(c.start,0)+' – '+fmt(c.end,0),'Inclusive Polygon blocks'),kpi('Next gap',validGap?fmt(gap[0],0)+' – '+fmt(gap[1],0):'None','Retained windows at snapshot pin'))+'<p class="sub">Coverage is outgoing DAI discovery only, not payment completeness or verified contract operating bounds.</p>';
+}
+function arbitrumDevelopmentResearchPanel(){
+    return panel('Historical development fund · Arbitrum','Research pending · no verified historical fee claim route or receipt total.',
+        callout('Arbitrum development-fee coverage and amounts are unavailable; Polygon v5 rules do not establish Arbitrum payments.')+
+        '<p class="sub">Research leads: '+link('https://arbiscan.io/tx/0x0f08c0cd69c7ef55cd19a611218736683f6ebd03744758dd43340ac81436d445','2023 legacy trading transaction')+' · '+link('https://github.com/GainsNetwork/gTrade-v6','v6 source (Polygon addresses)')+'. Verify deployed contracts, upgrade blocks, asset, fee recipients and receipt semantics before indexing.</p>');
+}
 // Protocol-side DAI receipts, separate from ordinary wallet transfers and payroll.
 function developmentFeeClaimsPanel(){
     const h=a().development_fee_claims,storage='0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset='0x8f3cf7ad23cd3cadbd9735aff958023239c6a063';
-    const sources='<p class="sub">'+link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical v5 source')+' · '+addressLink('polygon',storage,'Polygon v5 trading storage')+'</p>';
+    const sources=developmentFeeCoverage(h)+'<p class="sub">'+link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical v5 source')+' · '+addressLink('polygon',storage,'Polygon v5 trading storage')+'</p>';
     const title='Historical development fund · Polygon v5';
     const scope='Direct claimFees DAI candidates with matching historical counters and receipts. Source/deployed bytecode equivalence is unverified. Not salary or personal income; other versions, token mints and internal calls excluded.';
     const valid=h?.schema===1&&h.chain==='polygon'&&h.storage===storage&&h.asset===asset&&h.decimals===18&&h.status==='observed'&&Number.isSafeInteger(h.retained_candidates)&&h.retained_candidates>=0&&Number.isSafeInteger(h.scan_windows)&&h.scan_windows>0&&Array.isArray(h.rows)&&h.rows.length<=500&&h.rows.length===Math.min(h.retained_candidates,500);
