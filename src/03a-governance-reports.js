@@ -292,6 +292,22 @@ function arbitrumDevelopmentResearchPanel(){
         '<p class="sub">Historical storage: '+link('https://arbiscan.io/address/'+storage,'Arbitrum')+' · '+esc(storage)+'<br>Legacy trading: '+link('https://arbiscan.io/address/'+trading,'Arbitrum')+' · '+esc(trading)+'</p>'+
         '<p class="sub">Sources: '+link('https://arbiscan.io/tx/0x0f08c0cd69c7ef55cd19a611218736683f6ebd03744758dd43340ac81436d445','2023 legacy trading transaction')+' · '+link('https://www.arbiscan.io/token/0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1?a='+storage,'Legacy storage DAI history')+' · '+link('https://forum.arbitrum.foundation/t/gains-network-final-stip-round-1/17422','Launch statement')+' · '+link('https://medium.com/gains-network/gtrade-september-2023-recap-dbe361a7a1dd','v6.4.1 release recap')+'. Calendar dates are not verified upgrade blocks. Historical proxy, fee getters, recipients and receipt semantics still require verification; no payment total is inferred.</p>');
 }
+// A compact archive summary is separate from the capped receipt details.
+function developmentMonthlySummary(h,rows,end){
+    const fields=['development_dai_raw','governance_dai_raw'],months=new Map();
+    for(const r of rows){const m=new Date(r.timestamp*1000).toISOString().slice(0,7);if(!months.has(m))months.set(m,{month:m,claims:0,development_dai_raw:0n,governance_dai_raw:0n});const v=months.get(m);v.claims++;for(const k of fields)v[k]+=BigInt(r[k]);}
+    if(!Object.prototype.hasOwnProperty.call(h,'monthly_candidates'))return {months:[...months.values()],full:false};
+    const summaries=h.monthly_candidates,seen=new Set();let count=0;
+    if(!Array.isArray(summaries)||summaries.length>1200||!Number.isFinite(end))return null;
+    for(const m of summaries){
+        if(!m||typeof m.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(m.month)||m.month>new Date(end*1000).toISOString().slice(0,7)||seen.has(m.month)||!Number.isSafeInteger(m.claims)||m.claims<1||m.claims>h.retained_candidates-count||!fields.every(k=>typeof m[k]==='string'&&/^\d{1,95}$/.test(m[k])&&BigInt(m[k])<=BigInt(m.claims)*(2n**256n-1n))||BigInt(m.development_dai_raw)<BigInt(m.claims))return null;
+        count+=m.claims;seen.add(m.month);
+        const detail=months.get(m.month),n=detail?.claims||0;
+        if(n>m.claims||fields.some(k=>BigInt(m[k])<(detail?.[k]||0n)||(n===m.claims&&BigInt(m[k])!==(detail?.[k]||0n)))||BigInt(m.development_dai_raw)-(detail?.development_dai_raw||0n)<BigInt(m.claims-n))return null;
+    }
+    if(count!==h.retained_candidates||[...months.keys()].some(m=>!seen.has(m)))return null;
+    return {months:summaries,full:true};
+}
 // Protocol-side DAI receipts, separate from ordinary wallet transfers and payroll.
 function developmentFeeClaimsPanel(){
     const h=a().development_fee_claims,storage='0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset='0x8f3cf7ad23cd3cadbd9735aff958023239c6a063';
@@ -304,9 +320,11 @@ function developmentFeeClaimsPanel(){
     const rows=[];
     for(const r of h.rows){if(!r||!/^0x[0-9a-f]{64}$/.test(r.transaction)||!/^0x[0-9a-f]{64}$/.test(r.block_hash)||seen.has(r.transaction)||!Number.isSafeInteger(r.block)||r.block<1||!Number.isSafeInteger(pin?.block)||r.block>pin.block||!Number.isFinite(end)||!Number.isSafeInteger(r.timestamp)||r.timestamp<=0||r.timestamp>end||!raw(r.development_dai_raw)||BigInt(r.development_dai_raw)<=0n||!raw(r.governance_dai_raw))return panel(title,scope,sources+callout('Invalid or conflicting retained claim evidence; totals withheld.'));seen.add(r.transaction);rows.push(r);}
     const amount=(rs,k)=>rs.length?signedWalletRawUnits(rs.reduce((n,r)=>n+BigInt(r[k]),0n).toString(),18):null;
-    const months=new Map();for(const r of rows){const m=new Date(r.timestamp*1000).toISOString().slice(0,7);if(!months.has(m))months.set(m,[]);months.get(m).push(r);}
-    const totals=kpis(kpi('Development fund · observed DAI',vaultAmount(amount(rows,'development_dai_raw')),'Published candidates only'),kpi('Governance fund · observed DAI',vaultAmount(amount(rows,'governance_dai_raw')),'Separate claim leg'),kpi('Claim candidates',fmt(rows.length,0)+' / '+fmt(h.retained_candidates,0),'Published / retained'),kpi('Reviewed scan windows',fmt(h.scan_windows,0),'May overlap; not complete coverage'));
-    return panel(title,scope,sources+totals+(rows.length?table(['Month','Claims','Development DAI','Governance DAI'],[...months].sort((a,b)=>b[0].localeCompare(a[0])),([m,rs])=>[esc(m),fmt(rs.length,0),esc(amount(rs,'development_dai_raw')),esc(amount(rs,'governance_dai_raw'))])+'<details class="holdings-detail"><summary>Receipt evidence</summary>'+table(['Date','Block','Development DAI','Governance DAI','Transaction'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().slice(0,10)),fmt(r.block,0),esc(amount([r],'development_dai_raw')),esc(amount([r],'governance_dai_raw')),txLink('polygon',r.transaction)])+'</details>':callout('No matching claims retained in reviewed windows. Missing evidence is not zero compensation.'))+'<p class="sub">'+(rows.length<h.retained_candidates?'Only the latest 500 retained candidates are published. ':'')+'Native DAI amounts only; no assumed USD conversion. Historical anchors checked at scan time, not revalidated during publication. These records are independent of the recurring wallet transfer review below.</p>');
+    const summary=developmentMonthlySummary(h,rows,end);
+    if(!summary)return panel(title,scope,sources+callout('Invalid or conflicting retained monthly summary; totals withheld.'));
+    const months=summary.months,scopeLabel=summary.full?'All retained candidates at snapshot pin':'Published candidates only';
+    const totals=kpis(kpi('Development fund · observed DAI',vaultAmount(amount(months,'development_dai_raw')),scopeLabel),kpi('Governance fund · observed DAI',vaultAmount(amount(months,'governance_dai_raw')),scopeLabel+' · separate claim leg'),kpi('Claim candidates',fmt(rows.length,0)+' / '+fmt(h.retained_candidates,0),'Published details / retained'),kpi('Reviewed scan windows',fmt(h.scan_windows,0),'May overlap; not complete coverage'));
+    return panel(title,scope,sources+totals+(rows.length?table(['Month','Claims','Development DAI','Governance DAI'],[...months].sort((a,b)=>b.month.localeCompare(a.month)),m=>[esc(m.month),fmt(m.claims,0),esc(amount([m],'development_dai_raw')),esc(amount([m],'governance_dai_raw'))])+'<details class="holdings-detail"><summary>Receipt evidence</summary>'+table(['Date','Block','Development DAI','Governance DAI','Transaction'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().slice(0,10)),fmt(r.block,0),esc(amount([r],'development_dai_raw')),esc(amount([r],'governance_dai_raw')),txLink('polygon',r.transaction)])+'</details>':callout('No matching claims retained in reviewed windows. Missing evidence is not zero compensation.'))+'<p class="sub">'+(rows.length<h.retained_candidates?(summary.full?'Receipt details are limited to the latest 500; monthly totals include all retained candidates. ':'Only the latest 500 retained candidates are published; totals cover those details only. '):'')+'Native DAI amounts only; no assumed USD conversion. Historical anchors checked at scan time, not revalidated during publication. These records are independent of the recurring wallet transfer review below.</p>');
 }
 function compensationReviewPanel(s,activePeriod){
     const groups=recurringPaymentGroups(s),visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);

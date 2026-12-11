@@ -26,3 +26,13 @@ ctx.fixture.aggregates.development_fee_claims.coverage={status:'archive_unavaila
 assert.match(run('developmentFeeClaimsPanel()'),/archive unavailable/);
 
 html=run('arbitrumDevelopmentResearchPanel()');assert.match(html,/31 Dec 2022/);assert.match(html,/1 Oct 2023/);assert.match(html,/72,083,792/);assert.match(html,/arbiscan\.io\/address\/0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c/);assert.match(html,/no payment total is inferred/);
+
+// All 501 retained candidates are included in totals even with only 500 details.
+const h=ctx.fixture.aggregates.development_fee_claims;
+ctx.fixture.chains[0].block=1000;h.retained_candidates=501;
+h.rows=Array.from({length:500},(_,i)=>row(i+2,i+2));
+h.monthly_candidates=[{month:'2020-09',claims:501,development_dai_raw:'501000000000000000000',governance_dai_raw:'1002000000000000000000'}];
+html=run('developmentFeeClaimsPanel()');assert.match(html,/501\.000000000000000000/);assert.match(html,/All retained candidates at snapshot pin/);assert.match(html,/monthly totals include all retained candidates/);
+h.monthly_candidates[0].claims=500;assert.match(run('developmentFeeClaimsPanel()'),/totals withheld/);
+h.monthly_candidates[0].claims=501;h.monthly_candidates[0].development_dai_raw='1';assert.match(run('developmentFeeClaimsPanel()'),/totals withheld/);
+delete h.monthly_candidates;html=run('developmentFeeClaimsPanel()');assert.match(html,/Published candidates only/);assert.match(html,/totals cover those details only/);
