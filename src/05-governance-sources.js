@@ -854,6 +854,7 @@ function historicalCompletionRows(snapshot){
     add('Daily stock history','Treasury · comparable inventory','dates','Same current inventory scope and reconciled components; includes snapshot date.',windows(p=>scope&&Array.isArray(inventory)?dated(financialHistoryRows(inventory,p,snapshot.observed_at),p,r=>r.treasury_inventory_scope===scope&&financialTreasuryMark(r)!==null,true):null));
     const provider=ag.gns_market_history,providerRows=provider?.schema===1&&provider.source==='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'&&Array.isArray(provider.rows)?financialHistoryRows(provider.rows,'365d',snapshot.observed_at,false):null;
     for(const [field,name] of [['price_usd','CoinGecko GNS price'],['market_cap_usd','CoinGecko market cap']])add('Daily stock history',name,'completed dates','Independent provider series; excludes current date.',windows(p=>dated(providerRows,p,r=>financialPositive(r[field])!==null)));
+    add('Daily stock history','CoinGecko implied circulating GNS','completed dates','Matching positive provider market-cap and price marks; inferred supply, not verified circulation.',windows(p=>dated(providerRows,p,r=>impliedCirculatingSupply(r)!==null)));
     for(const [key,name] of [['fees','Reported fees'],['revenue','Reported revenue'],['holder_revenue','Verified holder revenue'],['volume','Daily trading volume']])add('Daily financial flows',name,'completed dates','Published daily-flow coverage; not rolling 24h or independent accounting.',windows(p=>target(unique(quality.flow_coverage,r=>r?.metric===key&&r.period===p),p)));
     const proxy=ag.independent_revenue?.reference_history?.days;
     for(const [key,name] of [['fees','Independent fee proxy'],['revenue','Independent revenue proxy']])add('Daily financial flows',name,'completed dates','Any reported proxy value; partial chains or pricing possible.',windows(p=>p==='365d'?null:dated(proxy,p,r=>financialNonnegative(r[key])!==null)));
@@ -933,12 +934,43 @@ function historicalCompletionCell(w){
     const label=w.covered>0&&w.pct<.0001?'<0.0001%':w.covered<w.requested&&w.pct>=99.995?'>99.99%':(w.pct>0&&w.pct<.01?w.pct.toFixed(4):w.pct.toFixed(2))+'%';
     return '<div class="history-completion-cell"><strong>'+esc(label)+'</strong><progress max="'+w.requested+'" value="'+w.covered+'" aria-label="'+esc(label+' covered')+'"></progress><small>'+esc(fmt(w.covered,0)+' / '+fmt(w.requested,0))+'</small></div>';
 }
+function dexRecoveryRows(snapshot){
+    const end=Date.parse(snapshot?.observed_at),rows=[];
+    if(!Number.isFinite(end))return rows;
+    const keys=['windows','pool_blocks','historical_blocks','forward_blocks','seed_blocks','scan_ms'];
+    for(const [key,label] of [['dex_event_history','Liquidity'],['dex_swap_history','Swaps']]){
+        const report=snapshot?.aggregates?.[key]?.recovery;
+        if(report?.schema!==1||Date.parse(report.observed_at)!==end)continue;
+        const days=arr(report.days),counts=new Map();
+        for(const r of days){const k=r?.chain+'/'+r?.day;counts.set(k,(counts.get(k)||0)+1);}
+        for(const c of ['arbitrum','base','polygon','megaeth']){
+            const valid=days.filter(r=>{
+                if(r?.chain!==c||typeof r.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||counts.get(c+'/'+r.day)!==1)return false;
+                const t=Date.parse(r.day+'T00:00:00Z');
+                return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===r.day&&t<=end&&t+86400000>end-7*86400000&&keys.every(k=>Number.isSafeInteger(r[k])&&r[k]>=0)&&r.windows>0&&r.pool_blocks>=r.windows&&r.pool_blocks===r.historical_blocks+r.forward_blocks+r.seed_blocks;
+            }).sort((a,b)=>a.day.localeCompare(b.day));
+            if(!valid.length)continue;
+            const totals=Object.fromEntries(keys.map(k=>[k,valid.reduce((sum,r)=>sum+r[k],0)]));
+            if(!keys.every(k=>Number.isSafeInteger(totals[k])))continue;
+            rows.push({name:chain(c)+' · '+label,days:valid,totals});
+        }
+    }
+    return rows;
+}
+function dexRecoveryProductivity(snapshot){
+    const rows=dexRecoveryRows(snapshot);
+    if(!rows.length)return '<p class="sub">No DEX recovery productivity observations published yet (Monitor v0.7.148 or later). Older retained windows are not counted as new recovery.</p>';
+    return researchDetails('sources/dex-recovery-productivity','DEX recovery productivity · last 7 days',()=>
+        '<p class="sub">Newly retained qualifying pool-blocks, grouped by the date of recovery, not event date. Historical = backward extension and internal gap repair; forward and initial seed scans are separate. Missing days are unknown. Scan time excludes identity, pricing and other worker overhead; not wall-clock throughput or a completion estimate.</p>'+
+        table(['Network / category','Observed dates','Windows','Historical blocks','Forward blocks','Seed blocks','Scan time'],rows,r=>[esc(r.name),fmt(r.days.length,0),fmt(r.totals.windows,0),fmt(r.totals.historical_blocks,0),fmt(r.totals.forward_blocks,0),fmt(r.totals.seed_blocks,0),fmt(r.totals.scan_ms/60000,1)+' min'])+
+        chartGroup(...rows.map(r=>chart(r.name+' · historical pool-blocks',r.days.map(d=>({day:d.day,value:d.historical_blocks})), 'value',v=>fmt(v,0),null,86400000,false))));
+}
 function historicalCompletionPanel(){
     const rows=historicalCompletionRows(data),other=historicalCompletionOther(data,dailyGovernance),groups=[...new Set(rows.map(r=>r.category))];
     return panel('Historical retrieval statistics','Published snapshot · '+dt(data.observed_at)+' · Percentages use explicit dataset-specific targets. No combined score.',
         '<p class="sub">All networks. Daily stocks include the snapshot date; completed daily flows exclude it. A dash means not exported, not comparable or no defensible denominator. 0% means a known target with no qualifying observations. 100% indexed is not proof of financial completeness.</p>'+
         groups.map(g=>'<h3>'+esc(g)+'</h3>'+table(['Dataset','Unit','7D','30D','365D','All target','Scope'],rows.filter(r=>r.category===g),r=>[esc(r.name),esc(r.unit),...completionPeriods.map(p=>historicalCompletionCell(r.values[p])),esc(r.note)])).join('')+
-        specializedCoverageTrends(data)+
+        specializedCoverageTrends(data)+dexRecoveryProductivity(data)+
         '<h3>Other recovery targets &amp; hourly observations</h3>'+table(['Category','Dataset','Unit / target','Coverage','Scope'],other,r=>[esc(r.category),esc(r.name),esc(r.unit),historicalCompletionCell(r.value),esc(r.note)])+
         '<p class="sub">These statistics reflect the last published data, not a live view of local SQLite databases. Worker outcomes are under Collection; detailed block ranges and missing hours are below. All target means the source-defined requested range, never assumed protocol lifetime.</p>');
 }

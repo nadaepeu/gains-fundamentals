@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#supply'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={observed_at:'2026-12-11T07:00:00Z',aggregates:{daily_history:{stocks:[{day:'2026-12-10',observed_at:'2026-12-10T12:00:00Z',effective_supply:1000}]},gns_market_history:{schema:1,source:'https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365',rows:[{day:'2026-12-09',price_usd:.2,market_cap_usd:200},{day:'2026-12-10',price_usd:.1,market_cap_usd:null},{day:'2026-12-11',price_usd:.1,market_cap_usd:120}]}}};
+assert.equal(run('impliedCirculatingSupply({price_usd:.2,market_cap_usd:200})'),1000);
+for(const v of ['null','0','-1','true','""','Infinity'])assert.equal(run(`impliedCirculatingSupply({price_usd:${v},market_cap_usd:200})`),null);
+assert.equal(run('impliedCirculatingSupply({price_usd:1e-300,market_cap_usd:1e300})'),null);
+assert.equal(run('providerSupplyRows(fixture,"7d").filter(r=>impliedCirculatingSupply(r)!==null).length'),1);
+assert.equal(run('historicalCompletionRows(fixture).find(r=>r.name==="CoinGecko implied circulating GNS").values["7d"].covered'),1);
+assert.match(run('data=fixture;circulatingSupplyHistoryPanel("7d")'),/CoinGecko implied circulating GNS/);
+assert.match(run('circulatingSupplyHistoryPanel("7d")'),/1 contract snapshot dates · 1 paired provider dates/);
+run('fixture.aggregates.gns_market_history.rows.push({day:"2026-12-09",price_usd:.3,market_cap_usd:200})');
+assert.equal(run('providerSupplyRows(fixture,"7d").filter(r=>impliedCirculatingSupply(r)!==null).length'),0);
+assert.equal(run('providerSupplyRows({observed_at:fixture.observed_at,aggregates:{}},"7d")'),null);
+assert.match(run('circulatingSupplyHistoryPanel("7d")'),/No matching provider marks/);
+console.log('Circulation history: same-day paired marks, invalid values, conflicts, coverage and rendering passed.');

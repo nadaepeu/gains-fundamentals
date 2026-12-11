@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.04';
+const DASHBOARD_VERSION='5.05';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -525,7 +525,7 @@ function stockChange(key,days){let rows=stockRows(),now=rows.at(-1),d=new Date(D
 function financialHistoryRows(raw,p,observed=data?.observed_at,requireObservation=true){
     const end=Date.parse(observed),today=activityDay(String(observed||'').slice(0,10));
     if(!Number.isFinite(end)||today===null)return [];
-    const days=overviewPeriodDays(p),start=today-(days??365)*86400000,rows=new Map(),conflicts=new Set();
+    const days=p==='90d'?90:overviewPeriodDays(p),start=today-(days??365)*86400000,rows=new Map(),conflicts=new Set();
     for(const r of arr(raw)){
         const day=activityDay(r?.day),stamp=requireObservation?Date.parse(r?.observed_at):day;
         if(day===null||day<start||day>today||!Number.isFinite(stamp)||stamp>end||new Date(stamp).toISOString().slice(0,10)!==r.day||(!requireObservation&&day===today))continue;
@@ -538,6 +538,30 @@ function financialHistoryRows(raw,p,observed=data?.observed_at,requireObservatio
 const financialNonnegative=v=>(typeof v==='number'||typeof v==='string'&&v.trim()!=='')&&num(v)!==null&&num(v)>=0?num(v):null;
 const financialPositive=v=>financialNonnegative(v)>0?financialNonnegative(v):null;
 const financialCapBases=['effective_four_chain_v1','effective_ape_escrow_adjusted_v1'];
+// CoinGecko market-cap / price implies the provider's supply basis; it is not an independent token count.
+function impliedCirculatingSupply(r){
+    const price=financialPositive(r?.price_usd),cap=financialPositive(r?.market_cap_usd);
+    if(price===null||cap===null)return null;
+    const value=cap/price;
+    return Number.isFinite(value)&&value>0?value:null;
+}
+function providerSupplyRows(snapshot,p){
+    const external=snapshot?.aggregates?.gns_market_history;
+    if(external?.schema!==1||external.source!=='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'||!Array.isArray(external.rows))return null;
+    return financialHistoryRows(external.rows,p,snapshot.observed_at,false);
+}
+function circulatingSupplyHistoryPanel(p=supplyPeriod){
+    const stocks=financialHistoryRows(a().daily_history?.stocks,p),provider=providerSupplyRows(data,p)||[];
+    const observed=r=>financialNonnegative(r?.effective_supply),tokens=v=>fmt(v,0)+' GNS';
+    const actual=stocks.filter(r=>observed(r)!==null),estimated=provider.filter(r=>impliedCirculatingSupply(r)!==null);
+    const periodChange=(rows,get)=>rows.length>1?get(rows.at(-1))-get(rows[0]):null;
+    const change=(rows,get)=>{const d=periodChange(rows,get);return d===null?'—':colored((d>0?'+':'')+fmt(d,0)+' GNS',d);};
+    return panel('GNS circulation history','Separate daily observations. Four-chain effective supply subtracts identified burn sinks, not all bridge escrow or locked supply. CoinGecko implied circulation = provider market cap / matching daily USD price; not a directly reported or independently verified token count.',
+        kpis(kpi('Effective supply · 4 chains',actual.length?tokens(observed(actual.at(-1))):'—',actual.length?esc(actual.at(-1).day):'No comparable observations'),kpi('Implied provider circulation',estimated.length?tokens(impliedCirculatingSupply(estimated.at(-1))):'—',estimated.length?esc(estimated.at(-1).day):'No matching provider marks'),kpi('Effective supply change',change(actual,observed),actual.length>1?esc(actual[0].day+' → '+actual.at(-1).day):'Requires two observations'),kpi('Provider implied change',change(estimated,impliedCirculatingSupply),estimated.length>1?esc(estimated[0].day+' → '+estimated.at(-1).day):'Requires two observations'))+
+        chartGroup(chart('Four-chain effective GNS supply',actual,observed,tokens),chart('CoinGecko implied circulating GNS',estimated,impliedCirculatingSupply,tokens))+
+        '<p class="sub">'+actual.length+' contract snapshot dates · '+estimated.length+' paired provider dates. No interpolation, no current-price substitution and no claim that the difference measures locked tokens. Provider history requires GNS_MARKET_HISTORY=1; maximum 365 completed dates.</p>'+
+        researchDetails('supply/circulation-daily','Daily supply observations',()=>table(['Date','Effective GNS · 4 chains','Implied provider GNS'],[...new Set([...actual,...estimated].map(r=>r.day))].sort().reverse(),day=>[esc(day),fmt(observed(actual.find(r=>r.day===day)),0),fmt(impliedCirculatingSupply(estimated.find(r=>r.day===day)),0)])));
+}
 function financialCapMark(r,basis){
     if(!financialCapBases.includes(basis)||r?.market_cap_basis!==basis)return null;
     const supply=financialNonnegative(r.valuation_effective_supply),price=financialPositive(r.gns_price_usd),cap=financialNonnegative(r.market_cap);
@@ -3698,7 +3722,7 @@ function supplyPage(view=supplyView){
     if(view==='legacy')return heading+legacySecurityBanner()+legacySummaryPanel()+`<details class="holdings-detail" data-pref="supply/legacy-advanced"><summary>Advanced evidence, historical charts &amp; reconciliation</summary><p class="sub">Older NFT inventory and ceiling fields below refer to Arbitrum custody only; the multichain summary above is the preferred current count-based scenario.</p>${periodControl}${gfarm2Panel()}${legacyNftPanel()}</details>`;
     if(view==='mint')return heading+selector('periodFilter',periodOptions,period)+mintStatPanel(period)+supplyReconciliationPanel()+inventoryReconciliationPanel()+grossLegacyReconciliation(au)+panel('Supply reconciliation','Distinct scopes; no bridge-adjusted global total yet.',table(['Metric','GNS'],[['Contract sum (4 chains)',sp.sum_contract_supply],['Effective sum (4 chains)',sp.sum_effective_chain_supply],['Contract sum (5 chains)',au.five_chain_contract_sum],['Effective sum (5 chains; possible double count)',au.five_chain_effective_sum]],r=>[esc(r[0]),fmt(r[1],2)])+`<p>${link(au.official_backend_source,'Backend')} · ${link(au.official_source,'Official page')} · ${link(au.dune_method_source,'Dune')}</p>`)+panel('Burn sinks','Configured nonzero sink balances',burnAddressDetails())+`<p class="sub"><a href="#history">Historical mint &amp; burn events and coverage →</a></p>`;
     if(view==='bridges')return heading+apePanel()+legacyRoutePanel(au)+panel('Bridge & migration status','Recent local contract events and role/flag probes do not prove successful cross-chain delivery.',table(['Route / contract','Status','Code','Paused','Mint role','Burn role','Recent event txs','Latest tx','Registry'],arr(au.bridge_checks),r=>[link(r.contract,chain(r.chain)+' / '+(r.name||'Contract')),bridgeStatus(r),yes(r.has_code),yes(r.paused_probe),yes(r.gns_minter_role),yes(r.gns_burner_role),r.recent_activity?.complete?fmt(r.recent_activity.transaction_count,0):'—',txLink(r.chain,r.migration_activity?.last_tx||r.recent_activity?.last_tx),link(r.source,'Source')])+arr(au.bridge_checks).map(r=>`<details><summary>${esc(chain(r.chain)+' / '+(r.name||'Contract'))}</summary><p>${link(r.contract,'Contract')} · ${addressLink(r.chain,r.owner_probe,'Owner')} · ${esc(r.status)}</p><p>Scanned blocks: ${fmt(r.recent_activity?.from_block,0)}–${fmt(r.recent_activity?.to_block,0)} · ${txLink(r.chain,r.recent_activity?.last_tx)}</p></details>`).join(''))+bridgeDeliveryPanel()+retainedBridgePanel()+bridgeIndexPanel()+bridgeMessages();
-    return heading+periodControl+kpis(tokenKpi('Effective GNS supply',au.valuation?.effective_supply_gns??sp.sum_effective_chain_supply,au.valuation?.apechain_included?'Escrow-adjusted 5 chains':'4 chains','Subtracts identified burn sink balances once. Not verified global circulation.'),kpi('Contract supply sum',fmt(sp.sum_contract_supply,2),'4 chains'),kpi('Burn-address GNS',fmt(sp.sum_dead_balances,2)),kpi('Calculated market cap',usd(au.valuation?.market_cap_usd),'Effective supply × GNS price'))+supplyCharts()+panel('GNS by network','',table(['Chain','Contract supply','Dead balances','Effective supply','Token'],[...arr(data.chains).map(r=>({chain:r.chain,...r.supply,token_url:r.token})),{chain:'apechain',total_supply:au.apechain?.total_supply,sink_total:au.apechain?.dead_balance,effective_supply:au.apechain?.effective_supply,token_url:explorers.apechain+'/address/'+(au.apechain?.token||'')}].filter(r=>r.chain!=='apechain'||/^0x[0-9a-f]{38,40}$/i.test(au.apechain?.token||'')),r=>[esc(chain(r.chain)),fmt(r.total_supply,6),fmt(r.sink_total,6),fmt(r.effective_supply,6),assetContractCell(r.chain,r.token_url,'Token')]))+`<details class="holdings-detail compact-section" data-pref="supply/holdings"><summary>Staking &amp; exchange holdings and history</summary>${stakingExchangeSupplyCharts()}</details><p class="sub"><a href="#distribution">Open staking &amp; exchanges →</a></p>`;
+    return heading+periodControl+kpis(tokenKpi('Effective GNS supply',au.valuation?.effective_supply_gns??sp.sum_effective_chain_supply,au.valuation?.apechain_included?'Escrow-adjusted 5 chains':'4 chains','Subtracts identified burn sink balances once. Not verified global circulation.'),kpi('Contract supply sum',fmt(sp.sum_contract_supply,2),'4 chains'),kpi('Burn-address GNS',fmt(sp.sum_dead_balances,2)),kpi('Calculated market cap',usd(au.valuation?.market_cap_usd),'Effective supply × GNS price'))+supplyCharts()+circulatingSupplyHistoryPanel()+panel('GNS by network','',table(['Chain','Contract supply','Dead balances','Effective supply','Token'],[...arr(data.chains).map(r=>({chain:r.chain,...r.supply,token_url:r.token})),{chain:'apechain',total_supply:au.apechain?.total_supply,sink_total:au.apechain?.dead_balance,effective_supply:au.apechain?.effective_supply,token_url:explorers.apechain+'/address/'+(au.apechain?.token||'')}].filter(r=>r.chain!=='apechain'||/^0x[0-9a-f]{38,40}$/i.test(au.apechain?.token||'')),r=>[esc(chain(r.chain)),fmt(r.total_supply,6),fmt(r.sink_total,6),fmt(r.effective_supply,6),assetContractCell(r.chain,r.token_url,'Token')]))+`<details class="holdings-detail compact-section" data-pref="supply/holdings"><summary>Staking &amp; exchange holdings and history</summary>${stakingExchangeSupplyCharts()}</details><p class="sub"><a href="#distribution">Open staking &amp; exchanges →</a></p>`;
 }
 
 // Use the published pinned share-return observations, never a current OC ratio as yield.
@@ -5708,6 +5732,7 @@ function historicalCompletionRows(snapshot){
     add('Daily stock history','Treasury · comparable inventory','dates','Same current inventory scope and reconciled components; includes snapshot date.',windows(p=>scope&&Array.isArray(inventory)?dated(financialHistoryRows(inventory,p,snapshot.observed_at),p,r=>r.treasury_inventory_scope===scope&&financialTreasuryMark(r)!==null,true):null));
     const provider=ag.gns_market_history,providerRows=provider?.schema===1&&provider.source==='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'&&Array.isArray(provider.rows)?financialHistoryRows(provider.rows,'365d',snapshot.observed_at,false):null;
     for(const [field,name] of [['price_usd','CoinGecko GNS price'],['market_cap_usd','CoinGecko market cap']])add('Daily stock history',name,'completed dates','Independent provider series; excludes current date.',windows(p=>dated(providerRows,p,r=>financialPositive(r[field])!==null)));
+    add('Daily stock history','CoinGecko implied circulating GNS','completed dates','Matching positive provider market-cap and price marks; inferred supply, not verified circulation.',windows(p=>dated(providerRows,p,r=>impliedCirculatingSupply(r)!==null)));
     for(const [key,name] of [['fees','Reported fees'],['revenue','Reported revenue'],['holder_revenue','Verified holder revenue'],['volume','Daily trading volume']])add('Daily financial flows',name,'completed dates','Published daily-flow coverage; not rolling 24h or independent accounting.',windows(p=>target(unique(quality.flow_coverage,r=>r?.metric===key&&r.period===p),p)));
     const proxy=ag.independent_revenue?.reference_history?.days;
     for(const [key,name] of [['fees','Independent fee proxy'],['revenue','Independent revenue proxy']])add('Daily financial flows',name,'completed dates','Any reported proxy value; partial chains or pricing possible.',windows(p=>p==='365d'?null:dated(proxy,p,r=>financialNonnegative(r[key])!==null)));
@@ -5787,12 +5812,43 @@ function historicalCompletionCell(w){
     const label=w.covered>0&&w.pct<.0001?'<0.0001%':w.covered<w.requested&&w.pct>=99.995?'>99.99%':(w.pct>0&&w.pct<.01?w.pct.toFixed(4):w.pct.toFixed(2))+'%';
     return '<div class="history-completion-cell"><strong>'+esc(label)+'</strong><progress max="'+w.requested+'" value="'+w.covered+'" aria-label="'+esc(label+' covered')+'"></progress><small>'+esc(fmt(w.covered,0)+' / '+fmt(w.requested,0))+'</small></div>';
 }
+function dexRecoveryRows(snapshot){
+    const end=Date.parse(snapshot?.observed_at),rows=[];
+    if(!Number.isFinite(end))return rows;
+    const keys=['windows','pool_blocks','historical_blocks','forward_blocks','seed_blocks','scan_ms'];
+    for(const [key,label] of [['dex_event_history','Liquidity'],['dex_swap_history','Swaps']]){
+        const report=snapshot?.aggregates?.[key]?.recovery;
+        if(report?.schema!==1||Date.parse(report.observed_at)!==end)continue;
+        const days=arr(report.days),counts=new Map();
+        for(const r of days){const k=r?.chain+'/'+r?.day;counts.set(k,(counts.get(k)||0)+1);}
+        for(const c of ['arbitrum','base','polygon','megaeth']){
+            const valid=days.filter(r=>{
+                if(r?.chain!==c||typeof r.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||counts.get(c+'/'+r.day)!==1)return false;
+                const t=Date.parse(r.day+'T00:00:00Z');
+                return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===r.day&&t<=end&&t+86400000>end-7*86400000&&keys.every(k=>Number.isSafeInteger(r[k])&&r[k]>=0)&&r.windows>0&&r.pool_blocks>=r.windows&&r.pool_blocks===r.historical_blocks+r.forward_blocks+r.seed_blocks;
+            }).sort((a,b)=>a.day.localeCompare(b.day));
+            if(!valid.length)continue;
+            const totals=Object.fromEntries(keys.map(k=>[k,valid.reduce((sum,r)=>sum+r[k],0)]));
+            if(!keys.every(k=>Number.isSafeInteger(totals[k])))continue;
+            rows.push({name:chain(c)+' · '+label,days:valid,totals});
+        }
+    }
+    return rows;
+}
+function dexRecoveryProductivity(snapshot){
+    const rows=dexRecoveryRows(snapshot);
+    if(!rows.length)return '<p class="sub">No DEX recovery productivity observations published yet (Monitor v0.7.148 or later). Older retained windows are not counted as new recovery.</p>';
+    return researchDetails('sources/dex-recovery-productivity','DEX recovery productivity · last 7 days',()=>
+        '<p class="sub">Newly retained qualifying pool-blocks, grouped by the date of recovery, not event date. Historical = backward extension and internal gap repair; forward and initial seed scans are separate. Missing days are unknown. Scan time excludes identity, pricing and other worker overhead; not wall-clock throughput or a completion estimate.</p>'+
+        table(['Network / category','Observed dates','Windows','Historical blocks','Forward blocks','Seed blocks','Scan time'],rows,r=>[esc(r.name),fmt(r.days.length,0),fmt(r.totals.windows,0),fmt(r.totals.historical_blocks,0),fmt(r.totals.forward_blocks,0),fmt(r.totals.seed_blocks,0),fmt(r.totals.scan_ms/60000,1)+' min'])+
+        chartGroup(...rows.map(r=>chart(r.name+' · historical pool-blocks',r.days.map(d=>({day:d.day,value:d.historical_blocks})), 'value',v=>fmt(v,0),null,86400000,false))));
+}
 function historicalCompletionPanel(){
     const rows=historicalCompletionRows(data),other=historicalCompletionOther(data,dailyGovernance),groups=[...new Set(rows.map(r=>r.category))];
     return panel('Historical retrieval statistics','Published snapshot · '+dt(data.observed_at)+' · Percentages use explicit dataset-specific targets. No combined score.',
         '<p class="sub">All networks. Daily stocks include the snapshot date; completed daily flows exclude it. A dash means not exported, not comparable or no defensible denominator. 0% means a known target with no qualifying observations. 100% indexed is not proof of financial completeness.</p>'+
         groups.map(g=>'<h3>'+esc(g)+'</h3>'+table(['Dataset','Unit','7D','30D','365D','All target','Scope'],rows.filter(r=>r.category===g),r=>[esc(r.name),esc(r.unit),...completionPeriods.map(p=>historicalCompletionCell(r.values[p])),esc(r.note)])).join('')+
-        specializedCoverageTrends(data)+
+        specializedCoverageTrends(data)+dexRecoveryProductivity(data)+
         '<h3>Other recovery targets &amp; hourly observations</h3>'+table(['Category','Dataset','Unit / target','Coverage','Scope'],other,r=>[esc(r.category),esc(r.name),esc(r.unit),historicalCompletionCell(r.value),esc(r.note)])+
         '<p class="sub">These statistics reflect the last published data, not a live view of local SQLite databases. Worker outcomes are under Collection; detailed block ranges and missing hours are below. All target means the source-defined requested range, never assumed protocol lifetime.</p>');
 }

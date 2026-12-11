@@ -326,3 +326,7 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v4.99: Show fixed-target shared-index additions/losses and advisory seven-day runtime/lock/failure evidence. Do not equate range additions with recovered events or change cron automatically.
 - [x] v5.00: Show per-vault daily native counter continuity, 7/30-day endpoint reconciliation, and dated boundary/price gaps. Not independent settlement-event accounting or verified net trader P&L.
+
+- [x] v5.05: Display seven-day DEX retained-window productivity by network and category, separating historical, forward and seed scans. No completion ETA.
+
+- [x] v5.05: Daily circulation history: four-chain effective contract supply and separate CoinGecko implied circulating supply from paired positive price/market-cap marks; coverage statistics. Global circulation reconciliation remains open.

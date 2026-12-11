@@ -180,7 +180,7 @@ function stockChange(key,days){let rows=stockRows(),now=rows.at(-1),d=new Date(D
 function financialHistoryRows(raw,p,observed=data?.observed_at,requireObservation=true){
     const end=Date.parse(observed),today=activityDay(String(observed||'').slice(0,10));
     if(!Number.isFinite(end)||today===null)return [];
-    const days=overviewPeriodDays(p),start=today-(days??365)*86400000,rows=new Map(),conflicts=new Set();
+    const days=p==='90d'?90:overviewPeriodDays(p),start=today-(days??365)*86400000,rows=new Map(),conflicts=new Set();
     for(const r of arr(raw)){
         const day=activityDay(r?.day),stamp=requireObservation?Date.parse(r?.observed_at):day;
         if(day===null||day<start||day>today||!Number.isFinite(stamp)||stamp>end||new Date(stamp).toISOString().slice(0,10)!==r.day||(!requireObservation&&day===today))continue;
@@ -193,6 +193,30 @@ function financialHistoryRows(raw,p,observed=data?.observed_at,requireObservatio
 const financialNonnegative=v=>(typeof v==='number'||typeof v==='string'&&v.trim()!=='')&&num(v)!==null&&num(v)>=0?num(v):null;
 const financialPositive=v=>financialNonnegative(v)>0?financialNonnegative(v):null;
 const financialCapBases=['effective_four_chain_v1','effective_ape_escrow_adjusted_v1'];
+// CoinGecko market-cap / price implies the provider's supply basis; it is not an independent token count.
+function impliedCirculatingSupply(r){
+    const price=financialPositive(r?.price_usd),cap=financialPositive(r?.market_cap_usd);
+    if(price===null||cap===null)return null;
+    const value=cap/price;
+    return Number.isFinite(value)&&value>0?value:null;
+}
+function providerSupplyRows(snapshot,p){
+    const external=snapshot?.aggregates?.gns_market_history;
+    if(external?.schema!==1||external.source!=='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'||!Array.isArray(external.rows))return null;
+    return financialHistoryRows(external.rows,p,snapshot.observed_at,false);
+}
+function circulatingSupplyHistoryPanel(p=supplyPeriod){
+    const stocks=financialHistoryRows(a().daily_history?.stocks,p),provider=providerSupplyRows(data,p)||[];
+    const observed=r=>financialNonnegative(r?.effective_supply),tokens=v=>fmt(v,0)+' GNS';
+    const actual=stocks.filter(r=>observed(r)!==null),estimated=provider.filter(r=>impliedCirculatingSupply(r)!==null);
+    const periodChange=(rows,get)=>rows.length>1?get(rows.at(-1))-get(rows[0]):null;
+    const change=(rows,get)=>{const d=periodChange(rows,get);return d===null?'—':colored((d>0?'+':'')+fmt(d,0)+' GNS',d);};
+    return panel('GNS circulation history','Separate daily observations. Four-chain effective supply subtracts identified burn sinks, not all bridge escrow or locked supply. CoinGecko implied circulation = provider market cap / matching daily USD price; not a directly reported or independently verified token count.',
+        kpis(kpi('Effective supply · 4 chains',actual.length?tokens(observed(actual.at(-1))):'—',actual.length?esc(actual.at(-1).day):'No comparable observations'),kpi('Implied provider circulation',estimated.length?tokens(impliedCirculatingSupply(estimated.at(-1))):'—',estimated.length?esc(estimated.at(-1).day):'No matching provider marks'),kpi('Effective supply change',change(actual,observed),actual.length>1?esc(actual[0].day+' → '+actual.at(-1).day):'Requires two observations'),kpi('Provider implied change',change(estimated,impliedCirculatingSupply),estimated.length>1?esc(estimated[0].day+' → '+estimated.at(-1).day):'Requires two observations'))+
+        chartGroup(chart('Four-chain effective GNS supply',actual,observed,tokens),chart('CoinGecko implied circulating GNS',estimated,impliedCirculatingSupply,tokens))+
+        '<p class="sub">'+actual.length+' contract snapshot dates · '+estimated.length+' paired provider dates. No interpolation, no current-price substitution and no claim that the difference measures locked tokens. Provider history requires GNS_MARKET_HISTORY=1; maximum 365 completed dates.</p>'+
+        researchDetails('supply/circulation-daily','Daily supply observations',()=>table(['Date','Effective GNS · 4 chains','Implied provider GNS'],[...new Set([...actual,...estimated].map(r=>r.day))].sort().reverse(),day=>[esc(day),fmt(observed(actual.find(r=>r.day===day)),0),fmt(impliedCirculatingSupply(estimated.find(r=>r.day===day)),0)])));
+}
 function financialCapMark(r,basis){
     if(!financialCapBases.includes(basis)||r?.market_cap_basis!==basis)return null;
     const supply=financialNonnegative(r.valuation_effective_supply),price=financialPositive(r.gns_price_usd),cap=financialNonnegative(r.market_cap);

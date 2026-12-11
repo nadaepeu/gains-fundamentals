@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources/history'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={observed_at:'2026-12-11T07:00:00Z',aggregates:{dex_event_history:{recovery:{schema:1,observed_at:'2026-12-11T07:00:00Z',days:[{chain:'arbitrum',day:'2026-12-10',windows:2,pool_blocks:4000,historical_blocks:2000,forward_blocks:2000,seed_blocks:0,scan_ms:2000},{chain:'arbitrum',day:'2026-12-11',windows:1,pool_blocks:2000,historical_blocks:2000,forward_blocks:0,seed_blocks:0,scan_ms:1000}]}}}};
+assert.equal(run('dexRecoveryRows(fixture)[0].totals.historical_blocks'),4000);
+assert.equal(run('dexRecoveryRows(fixture)[0].totals.forward_blocks'),2000);
+assert.match(run('data=fixture;dexRecoveryProductivity(data)'),/DEX recovery productivity/);
+run('fixture.aggregates.dex_event_history.recovery.days.push({...fixture.aggregates.dex_event_history.recovery.days[0]})');
+assert.equal(run('dexRecoveryRows(fixture)[0].totals.historical_blocks'),2000);
+run('fixture.aggregates.dex_event_history.recovery.days[1].pool_blocks=99');
+assert.equal(run('dexRecoveryRows(fixture).length'),0);
+run('fixture.aggregates.dex_event_history.recovery.observed_at="2026-12-10T00:00:00Z"');
+assert.equal(run('dexRecoveryRows(fixture).length'),0);
+console.log('DEX productivity: sums, direction separation, conflicts and stale evidence passed.');
