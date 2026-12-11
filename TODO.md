@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.11: Documentation-inspired neutral light/dark styling, quieter grouped navigation, compact tabs and consistent surfaces; preserve independent identity, Synthwave, mobile layouts and all accounting logic. Exact reference CSS not verified.
 - [x] v5.10: Compact wallet chain links (only provisional attribution visible); POL tab reuses Overview ownership widgets and history; dedicated Previous team route with archive controls and compensation disclosures. Display bounded historical Polygon v5 DAI claim candidates; source equivalence and other fee routes remain pending.
 - [x] v5.04: Independent supply/claim coverage and specialized DEX, bridge and gUSDm owner-flow scan targets; 7/30-day counts and bounded comparable-registry moving 30-day trends. No blended score, deployment adjustment or completion ETA.
 - [x] v5.03: Historical retrieval percentage matrix across shared event indexes, daily stock/flow observations, provider markets, vault settlement and APY, DEX profiles, hourly custody, NFT and governance targets; separate recorded interval quality and unknown targets. No blended progress score or new collection calls.
