@@ -840,6 +840,11 @@ function historicalCompletionRows(snapshot){
     };
     const target=(r,p)=>{const d=Number.parseInt(p);return p!=='all'&&r?.expected_days===d?pair(r.observed_days,r.expected_days):null;};
     for(const r of historicalIndexRows(snapshot))add('Event indexing',chain(r.chain),'blocks','Shared configured event index; indexed does not mean reconciled.',windows(p=>r.ranges[p]||null));
+    for(const [c,r] of Object.entries(snapshot?.history?.chains||{}))for(const [key,name] of [['independent_supply_history','Independent supply'],['independent_claim_history','Governance claims']]){
+        const h=r?.[key];
+        add('Independent event indexing',chain(c)+' · '+name,'blocks','Source-defined requested range, not verified event totals or protocol lifetime.',windows(p=>pair(h?.windows?.[p]?.covered_blocks,h?.windows?.[p]?.requested_blocks)));
+    }
+    for(const r of specializedCoverageRows(snapshot))add('Specialized scan coverage',r.name,r.unit,r.note,windows(p=>r.values[p]||null));
     for(const [key,name] of [['protocol_assets_usd','Treasury gross assets'],['gns_price_usd','GNS reference price'],['market_cap','Calculated market cap'],['effective_supply','Effective GNS supply'],['effective_plus_identified_legacy_gns','Supply including identified legacy'],['p_revenue_1d','Price / revenue']]){
         const r=unique(quality.stock_coverage,x=>x?.metric===key);
         add('Daily stock history',name,'dates','Published stock coverage, including snapshot date; inventory scope may vary.',windows(p=>target(unique(r?.windows,x=>x?.period===p),p)));
@@ -873,6 +878,29 @@ function historicalCompletionRows(snapshot){
     add('Liquidity history','DEX inventory profile history','dates','At least one retained pool profile; not all-pool coverage. Publication retains 30 days.',windows(p=>p==='365d'?null:dated(ag.dex_liquidity_history?.days,p,r=>Array.isArray(r.pools)&&r.pools.length>0,true)));
     return rows;
 }
+function specializedCoverageRows(snapshot){
+    const report=snapshot?.aggregates?.specialized_scan_coverage, stamp=Date.parse(snapshot?.observed_at), names={dex_liquidity:'DEX liquidity events',dex_swaps:'DEX swaps',bridge:'Bridge contract events',vault_flows:'gUSDm owner flows'}, chains=['arbitrum','base','polygon','megaeth'];
+    if(report?.schema!==1||report.observed_at!==snapshot?.observed_at||!Number.isFinite(stamp)||!Array.isArray(report.rows))return [];
+    const keys=new Map();for(const r of report.rows){const key=r?.kind+'/'+r?.chain;keys.set(key,(keys.get(key)||0)+1);}
+    return report.rows.flatMap(r=>{
+        const key=r?.kind+'/'+r?.chain,dex=['dex_liquidity','dex_swaps'].includes(r?.kind);
+        if(keys.get(key)!==1||!Object.hasOwn(names,r?.kind)||!chains.includes(r.chain)||r.unit!==(dex?'pool_blocks':'blocks')||!Number.isSafeInteger(r.members)||r.members<1||(!dex&&r.members!==1)||! /^[0-9a-f]{64}$/.test(r.scope_id||'')||!r.windows)return [];
+        const values=Object.fromEntries(['7d','30d'].map(p=>{const x=r.windows[p];return [p,historicalCountPair(x?.covered,x?.requested)];}));
+        const history=new Map();for(const h of arr(r.history_30d)){
+            const t=Date.parse(h?.observed_at), day=activityDay(h?.day),pair=historicalCountPair(h?.covered,h?.requested);
+            if(!Number.isFinite(t)||day===null||t>stamp||new Date(t).toISOString().slice(0,10)!==h.day||day<activityDay(new Date(stamp).toISOString().slice(0,10))-29*86400000||!pair)continue;
+            if(history.has(h.day)){history.set(h.day,null);continue;}history.set(h.day,{day:h.day,pct:pair.pct});
+        }
+        const name=chain(r.chain)+' · '+names[r.kind];
+        const note=dex?r.members+' supported pools; all retained scan windows, not just displayed windows.':r.kind==='bridge'?'Pinned bridge contract event scans, not verified deliveries.':'Treasury share-owner ERC-4626 events only, not cash flow or cost basis.';
+        return [{name,unit:dex?'pool-blocks':'blocks',values,note,history:[...history.values()].filter(Boolean).sort((a,b)=>a.day.localeCompare(b.day))}];
+    });
+}
+function specializedCoverageTrends(snapshot){
+    const rows=specializedCoverageRows(snapshot).filter(r=>r.history.length);
+    if(!rows.length)return '<p class="sub">No specialized scan coverage history published yet. Upgrade Monitor to v0.7.145 or later.</p>';
+    return researchDetails('sources/specialized-coverage-trends','Specialized scan coverage trends · 30 observed dates',()=>'<p class="sub">Latest observation per date of the moving 30-day target. Registry changes reset the series. Changes are not a recovery throughput rate or estimated completion date. Targets can include blocks before deployment.</p>'+chartGroup(...rows.map(r=>chart(r.name,r.history,'pct',v=>fmt(v,4)+'%',null,86400000,false,100))));
+}
 function historicalCompletionOther(snapshot,archive){
     const ag=snapshot?.aggregates||{},rows=[],pair=historicalCountPair,add=(category,name,unit,value,note)=>rows.push({category,name,unit,value,note});
     for(const r of historicalHourSeries(snapshot)){
@@ -897,7 +925,7 @@ function historicalCompletionOther(snapshot,archive){
     const byKey=new Map();for(const r of scans){const lo=Date.parse(r.before_utc),hi=Date.parse(r.after_utc),wallet=addressKey(r.wallet);if(!wallet||!r.chain||!Number.isFinite(end)||!Number.isFinite(lo)||!Number.isFinite(hi)||lo>hi||hi>end)continue;const k=JSON.stringify([r.chain,wallet,lo,hi]),ok=r.incoming_complete===true&&r.outgoing_complete===true;byKey.set(k,byKey.has(k)?byKey.get(k)&&ok:ok);}
     add('Treasury transactions','Wallet transfers / swap discovery','recorded intervals',archive?.schema===1?pair([...byKey.values()].filter(Boolean).length,byKey.size):null,'Both directions marked complete in loaded '+(archive?.archive_month&&/^\d{4}-\d{2}$/.test(archive.archive_month)?archive.archive_month:'recent')+' archive only; gaps and swap attribution remain unknown.');
     // No reliable requested-range denominator for these categories in the public schema.
-    for(const [category,name,note] of [['Supply events','Independent mint/burn and bridge history','See independent indexes and bridge evidence; no common requested span.'],['Legacy NFT recovery','NFT identity / burn history','Identity and burn recovery have different scopes; no comparable total.'],['Vault event recovery','Withdrawal requests and protocol vault flows','No common historical target in this summary.'],['Treasury transactions','Verified swap and cost-basis history','No complete lifetime transaction denominator; see Treasury → Swaps.'],['Governance','Forum, Snapshot and contest history','Provider catalogue/retained records are not a complete historical universe.'],['Market depth','CEX orderbooks and DEX historical ticks','Past snapshots cannot be inferred from current orderbooks.']])add(category,name,'—',null,note);
+    for(const [category,name,note] of [['Supply events','Independent mint/burn and bridge history','See separate independent event indexing and specialized bridge scans where exported; no global issuance completeness.'],['Legacy NFT recovery','NFT identity / burn history','Identity and burn recovery have different scopes; no comparable total.'],['Vault event recovery','Withdrawal requests and protocol vault flows','Withdrawal request history has no reliable common historical target; see specialized gUSDm owner-flow coverage above when exported.'],['Treasury transactions','Verified swap and cost-basis history','No complete lifetime transaction denominator; see Treasury → Swaps.'],['Governance','Forum, Snapshot and contest history','Provider catalogue/retained records are not a complete historical universe.'],['Market depth','CEX orderbooks and DEX historical ticks','Past snapshots cannot be inferred from current orderbooks.']])add(category,name,'—',null,note);
     return rows;
 }
 function historicalCompletionCell(w){
@@ -910,6 +938,7 @@ function historicalCompletionPanel(){
     return panel('Historical retrieval statistics','Published snapshot · '+dt(data.observed_at)+' · Percentages use explicit dataset-specific targets. No combined score.',
         '<p class="sub">All networks. Daily stocks include the snapshot date; completed daily flows exclude it. A dash means not exported, not comparable or no defensible denominator. 0% means a known target with no qualifying observations. 100% indexed is not proof of financial completeness.</p>'+
         groups.map(g=>'<h3>'+esc(g)+'</h3>'+table(['Dataset','Unit','7D','30D','365D','All target','Scope'],rows.filter(r=>r.category===g),r=>[esc(r.name),esc(r.unit),...completionPeriods.map(p=>historicalCompletionCell(r.values[p])),esc(r.note)])).join('')+
+        specializedCoverageTrends(data)+
         '<h3>Other recovery targets &amp; hourly observations</h3>'+table(['Category','Dataset','Unit / target','Coverage','Scope'],other,r=>[esc(r.category),esc(r.name),esc(r.unit),historicalCompletionCell(r.value),esc(r.note)])+
         '<p class="sub">These statistics reflect the last published data, not a live view of local SQLite databases. Worker outcomes are under Collection; detailed block ranges and missing hours are below. All target means the source-defined requested range, never assumed protocol lifetime.</p>');
 }
