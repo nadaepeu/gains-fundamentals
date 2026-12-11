@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/history'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+const [owner,token,quote,manager,pool]=['a','b','c','d','e'].map(c=>'0x'+c.repeat(40));
+const chains=['arbitrum','base','megaeth','polygon'].map(chain=>({chain,configured_treasury:owner,token,block:123,dex_managers:[{manager,count:chain==='arbitrum'?1:0,complete:true}]}));
+const registry=[token,quote].map((t,i)=>({chain:'arbitrum',owner,manager,pool,id:'1',token:t,symbol:i?'USDC':'GNS',native_gns:!i,key:['arbitrum',owner,manager,'1',pool,t].join('/')}));
+const row=(day,q,v)=>({day,observed_at:day+'T07:00:00Z',assets:Object.fromEntries(registry.map(r=>[r.key,{principal:q,principal_usd:v,collectible:'0',collectible_usd:'0'}]))});
+ctx.fixture={observed_at:'2026-12-11T07:00:00Z',chains,dex_positions:[{chain:'arbitrum',owner,manager,pool,id:'1',block:123,tokens:[{token},{token:quote}]}],aggregates:{treasury_lp_history:{schema:1,observed_at:'2026-12-11T07:00:00Z',registry,managers:chains.map(c=>[c.chain,owner,manager].join('/')),rows:[row('2026-12-10','10','20'),row('2026-12-11','20','60')]}}};
+assert.equal(run('let h=treasuryLpRows(fixture);h.rows.length'),2);
+assert.equal(run('treasuryCompositionValue(h.rows[1],h.registry,"principal_usd")'),120);
+assert.equal(run('JSON.stringify(treasuryValueEffects(h.rows[0],h.rows[1],h.registry,"principal","principal_usd"))'),JSON.stringify({price:30,quantity:50,unattributed:0,total:80,matched:2,expected:2}));
+ctx.zero=row('2026-12-09','0','0');assert.equal(run('treasuryValueEffects(zero,h.rows[1],h.registry,"principal","principal_usd").unattributed'),120);
+ctx.bad=row('2026-12-09','1',null);assert.equal(run('treasuryValueEffects(bad,h.rows[1],h.registry,"principal","principal_usd")'),null);
+assert.equal(run('treasuryLpRows({...fixture,chains:fixture.chains.slice(1)})'),null);
+assert.equal(run('treasuryLpRows({...fixture,dex_positions:[...fixture.dex_positions,...fixture.dex_positions]})'),null);
+assert.match(run('data=fixture;treasuryLpHistoryPanel("30d")'),/Historical DAO liquidity positions/);
+assert.match(run('treasuryEffectsPanel(null,h)'),/Treasury valuation changes/);
+if(process.argv[2]&&process.argv[3]){ctx.real=JSON.parse(fs.readFileSync(process.argv[2]));ctx.real.aggregates.treasury_lp_history=JSON.parse(fs.readFileSync(process.argv[3]));assert.equal(run('treasuryLpRows(real).registry.length'),16);assert.ok(Math.abs(run('let realLp=treasuryLpRows(real);treasuryCompositionValue(realLp.rows.at(-1),realLp.registry,"principal_usd")')-51152.16573498278)<1e-6);console.log('Real snapshot LP registry and principal total matched.');}
+console.log('LP inventory, valuation attribution, missing marks and scope checks passed.');

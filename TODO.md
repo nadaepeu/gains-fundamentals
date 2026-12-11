@@ -333,3 +333,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v5.06: Reconciled historical GNS supply cutoffs per core network and common four-chain totals; exact endpoint values, separate cutoff charts and historical completion counts. Dense daily reconstruction and global circulation remain pending.
 
 - [x] v5.07: Direct DAO wallet token and network balance history, native GNS accumulation, comparable wallet-day coverage and cumulative priced swap expenditure/proceeds. No inventory cost basis or full treasury reconstruction.
+
+- [x] v5.08: Historical matching DAO NFT liquidity principal and collectible amounts, separate wallet/LP valuation price and quantity effects, historical coverage counts, and unique-address protocol wallet directory with network-specific links and attribution.

@@ -854,6 +854,8 @@ function historicalCompletionRows(snapshot){
     add('Daily stock history','Treasury · comparable inventory','dates','Same current inventory scope and reconciled components; includes snapshot date.',windows(p=>scope&&Array.isArray(inventory)?dated(financialHistoryRows(inventory,p,snapshot.observed_at),p,r=>r.treasury_inventory_scope===scope&&financialTreasuryMark(r)!==null,true):null));
     const composition=treasuryCompositionRows(snapshot,'all');
     for(const [field,name] of [['units','DAO wallet token balances'],['usd','DAO wallet USD marks']])add('Daily stock history',name,'dates','All observed current-registry DAO token contracts have usable marks; includes snapshot date.',windows(p=>composition?dated(composition.rows,p,r=>composition.registry.every(t=>financialNonnegative(r.assets[t.key]?.[field])!==null),true):null));
+    const lpHistory=treasuryLpRows(snapshot,'all');
+    for(const [fields,name] of [[['principal','collectible'],'DAO LP token balances'],[['principal_usd','collectible_usd'],'DAO LP USD marks']])add('Daily stock history',name,'dates','All matching DAO NFT position tokens; includes snapshot date.',windows(p=>lpHistory?dated(lpHistory.rows,p,r=>lpHistory.registry.every(t=>fields.every(field=>financialNonnegative(r.assets[t.key]?.[field])!==null)),true):null));
     const provider=ag.gns_market_history,providerRows=provider?.schema===1&&provider.source==='https://api.coingecko.com/api/v3/coins/gains-network/market_chart?vs_currency=usd&days=365'&&Array.isArray(provider.rows)?financialHistoryRows(provider.rows,'365d',snapshot.observed_at,false):null;
     for(const [field,name] of [['price_usd','CoinGecko GNS price'],['market_cap_usd','CoinGecko market cap']])add('Daily stock history',name,'completed dates','Independent provider series; excludes current date.',windows(p=>dated(providerRows,p,r=>financialPositive(r[field])!==null)));
     add('Daily stock history','CoinGecko implied circulating GNS','completed dates','Matching positive provider market-cap and price marks; inferred supply, not verified circulation.',windows(p=>dated(providerRows,p,r=>impliedCirculatingSupply(r)!==null)));
@@ -1043,6 +1045,7 @@ function copyAddressButton(address){
 }
 function addAddressCopyButtons(root){
     for(const el of root.querySelectorAll('a[href], [data-wallet-address]')){
+        if(el.classList.contains('protocol-wallet-network-link'))continue;
         let address=addressKey(el.dataset.walletAddress);
         if(!address && el.tagName==='A'){try{const u=new URL(el.href);address=u.pathname.match(/\/(?:address|token|profile)\/(0x[0-9a-f]{40})(?:$|\/)/i)?.[1];}catch{}}
         if(address && !el.nextElementSibling?.matches('.copy-wallet-address'))el.after(copyAddressButton(address));
