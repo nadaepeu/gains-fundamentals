@@ -331,3 +331,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v5.05: Daily circulation history: four-chain effective contract supply and separate CoinGecko implied circulating supply from paired positive price/market-cap marks; coverage statistics. Global circulation reconciliation remains open.
 - [x] v5.06: Reconciled historical GNS supply cutoffs per core network and common four-chain totals; exact endpoint values, separate cutoff charts and historical completion counts. Dense daily reconstruction and global circulation remain pending.
+
+- [x] v5.07: Direct DAO wallet token and network balance history, native GNS accumulation, comparable wallet-day coverage and cumulative priced swap expenditure/proceeds. No inventory cost basis or full treasury reconstruction.

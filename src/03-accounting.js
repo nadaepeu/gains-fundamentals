@@ -290,6 +290,47 @@ function financialHistoryPanel(p=assetsPeriod,context='treasury'){
         researchDetails(context+'/provider-market-history','Longer market history · CoinGecko',()=>'<p class="sub">'+esc(sourceStatus)+' · '+n(provider,providerPrice)+' price days · '+n(provider,providerCap)+' market-cap days'+(external.last_success_at?' · Last successful fetch '+esc(dt(external.last_success_at)):'')+'. Midnight reference marks; not the protocol snapshot time. '+link('https://www.coingecko.com/en/coins/gains-2/historical_data','CoinGecko historical data')+'</p>'+providerCharts)+
         researchDetails(context+'/financial-history-table','Daily financial observations',details)+'<p class="sub"><a href="#treasury/history">Treasury asset history</a> · <a href="#treasury/swaps">Treasury swaps &amp; execution history</a></p>');
 }
+// Same observed DAO wallet/token registry across dates; no synthesis from aggregate USD marks.
+function treasuryCompositionRows(snapshot,p='all'){
+    const h=snapshot?.aggregates?.treasury_composition_history;
+    if(h?.schema!==1||h.observed_at!==snapshot?.observed_at||!Array.isArray(h.registry)||!h.registry.length||h.registry.length>128||!Array.isArray(h.rows))return null;
+    const keys=new Set(),chains=new Map(arr(snapshot.chains).map(r=>[r.chain,r])),native=new Set();
+    for(const r of h.registry){
+        const c=chains.get(r.chain),w=addressKey(r.wallet),t=addressKey(r.token);
+        if(!supplyCutoffChains.includes(r.chain)||!w||!t||w!==addressKey(c?.configured_treasury)||r.key!==[r.chain,w,t].join('/')||keys.has(r.key)||typeof r.native_gns!=='boolean'||r.native_gns!==(t===addressKey(c?.token)))return null;
+        keys.add(r.key);if(r.native_gns)native.add(r.chain);
+    }
+    if(native.size!==4)return null;
+    const currentKeys=arr(snapshot.wallet_tokens).filter(r=>supplyCutoffChains.includes(r.chain)&&addressKey(r.wallet)===addressKey(chains.get(r.chain)?.configured_treasury)).map(r=>[r.chain,addressKey(r.wallet),addressKey(r.token)].join('/'));
+    if(currentKeys.length!==keys.size||new Set(currentKeys).size!==keys.size||currentKeys.some(k=>!keys.has(k)))return null;
+    const valid=financialHistoryRows(h.rows,p,snapshot.observed_at).filter(r=>r.assets&&Object.keys(r.assets).length===keys.size&&[...keys].every(k=>Object.hasOwn(r.assets,k)&&r.assets[k]&&typeof r.assets[k]==='object'));
+    return {registry:h.registry,rows:valid};
+}
+function treasuryCompositionValue(row,registry,field){
+    if(!row||!registry.length)return null;
+    const values=registry.map(r=>financialNonnegative(row.assets?.[r.key]?.[field]));
+    if(values.some(v=>v===null))return null;
+    const total=values.reduce((a,b)=>a+b,0);return Number.isFinite(total)?total:null;
+}
+function treasuryCompositionGns(row,registry){
+    if(!row||!registry.length)return null;
+    const values=registry.map(r=>protocolGnsTradeRaw(row.assets?.[r.key]?.units,18));
+    if(values.some(v=>v===null))return null;
+    return signedWalletRawUnits(values.reduce((a,b)=>a+b,0n),18);
+}
+function treasuryCompositionPanel(p=assetsPeriod){
+    const h=treasuryCompositionRows(data,p);
+    if(!h)return panel('Historical DAO wallet composition','No compatible observations published. Requires Monitor v0.7.150 or later.');
+    const reg=h.registry.filter(r=>selectedChain==='all'||r.chain===selectedChain),rows=h.rows,gns=reg.filter(r=>r.native_gns),last=rows.at(-1),first=rows[0];
+    const usdMark=r=>treasuryCompositionValue(r,reg,'usd'),gnsMark=r=>treasuryCompositionGns(r,gns),fmtG=v=>fmt(v,2)+' GNS';
+    const latest=gnsMark(last),prior=gnsMark(first),delta=latest!==null&&prior!==null&&first.day!==last.day?protocolGnsTradeRaw(latest)-protocolGnsTradeRaw(prior):null;
+    return panel('Historical DAO wallet composition','Configured DAO ERC-20 balances only. Excludes operating wallet, gas balances, LP positions, pending fees, vault claims and OC. Matching observed token registry; not exhaustive discovery.',
+        kpis(kpi('Latest wallet subtotal',usd(usdMark(last)),last?.day||'Unavailable'),kpi('Direct GNS holdings',latest===null?'—':fmtG(latest),last?.day||'Unavailable'),kpi('Observed GNS balance change',delta===null?'—':protocolGnsAmount(delta)+' GNS',delta===null?'Requires two complete observations':first.day+' → '+last.day),kpi('Wallet observations',fmt(rows.length,0),'Selected period'))+
+        chartGroup(chart('Direct DAO wallet value',rows,usdMark),chart('Direct DAO GNS balance',rows,gnsMark,fmtG))+
+        researchDetails('treasury/composition-networks','Historical wallet values by network',()=>chartGroup(...supplyCutoffChains.filter(c=>selectedChain==='all'||selectedChain===c).map(c=>chart(chain(c)+' DAO wallet value',rows,r=>treasuryCompositionValue(r,reg.filter(a=>a.chain===c),'usd')))))+
+        researchDetails('treasury/composition-tokens','Historical balance and USD value by token contract',()=>reg.map(t=>{const title=chain(t.chain)+' · '+displayTokenSymbol(t.symbol),get=(r,k)=>financialNonnegative(r.assets[t.key]?.[k]);return '<h3>'+assetContractCell(t.chain,t.token,title)+'</h3>'+chartGroup(chart(title+' units',rows,r=>get(r,'units'),v=>fmt(v,6)),chart(title+' USD value',rows,r=>get(r,'usd')))+table(['Date','Token units (exact)','USD mark'],rows.slice().reverse(),r=>[esc(r.day),get(r,'units')===null?'—':esc(r.assets[t.key].units),usd(get(r,'usd'))]);}).join(''))+
+        '<p class="sub">No current-price substitution. A missing token amount or USD mark prevents the corresponding complete subtotal. Changes include purchases, transfers and other balance movements; not trading profit or cost basis.</p>');
+}
 function treasuryInventoryPanel(){
     const h=a().treasury_inventory_history;
     if(!h)return '';
