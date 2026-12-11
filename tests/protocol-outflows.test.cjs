@@ -147,7 +147,7 @@ for(const html of [swapsHtml,run('supportedWalletSwapsPanel(report2.wallet_excha
 }
 
 assert.match(swapsHtml,/All wallet swaps/);assert.match(swapsHtml,/1 verified swaps/);assert.match(swapsHtml,/Unverified exchange candidate/);assert.match(swapsHtml,new RegExp(stableTx));assert.doesNotMatch(swapsHtml,new RegExp(swapTx));assert.doesNotMatch(swapsHtml,new RegExp(spam));
-assert.equal(run('JSON.stringify(viewState("treasury")[1])'),'["balances","history","liquidity","fees","activity","swaps","transactions"]');
+assert.equal(run('JSON.stringify(viewState("treasury")[1])'),'["balances","history","liquidity","fees","activity","previous-team","swaps","transactions"]');
 assert.equal(run('supportedWalletExchanges([{...report2.wallet_exchange_candidates.find(r=>r.transaction==="'+stableTx+'")},{...report2.wallet_exchange_candidates.find(r=>r.transaction==="'+stableTx+'"),outgoing:[{token:"'+counter+'",raw:"1",units:"1"}]}]).length'),0);
 run('dailyMovementFrom="";dailyMovementTo="";swapHistoryMode="all";swapHistoryArchive={candidates:mergeSwapArchiveCandidates([report2,report2]),loaded:["2026-12"],missing:["2026-11"],observedAt:"2026-12-10T00:00:00Z"}');
 assert.match(run('treasurySwapsPage()'),/Missing months: 2026-11/);

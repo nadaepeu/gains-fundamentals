@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/previous-team'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),hash=n=>'0x'+n.toString(16).padStart(64,'0');
+ctx.fixture={observed_at:'2026-12-11T07:00:00Z',chains:[{chain:'polygon',block:100}],aggregates:{}};
+run('data=fixture;selectedChain="all";restoreViewHash();');assert.equal(run('treasuryView'),'previous-team');assert.equal(run('metricsProfile("treasury")'),'treasury/previous-team');
+let html=run('treasury()');assert.match(html,/Previous team/);assert.match(html,/Historical development fund/);assert.match(html,/1,000,000 GNS/);assert.match(html,/not yet available/);assert.match(html,/POL/);assert.doesNotMatch(html,/Liquidity positions/);
+const row=(block,n)=>({block,transaction:hash(n),block_hash:hash(block),timestamp:1600000000+block,development_dai_raw:'1000000000000000000',governance_dai_raw:'2000000000000000000'});
+ctx.fixture.aggregates.development_fee_claims={schema:1,chain:'polygon',storage:'0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset:'0x8f3cf7ad23cd3cadbd9735aff958023239c6a063',decimals:18,status:'observed',retained_candidates:2,scan_windows:4,rows:[row(10,1),row(11,2)]};
+html=run('developmentFeeClaimsPanel()');assert.match(html,/2\.000000000000000000/);assert.match(html,/4\.000000000000000000/);assert.match(html,/Receipt evidence/);assert.match(html,/not revalidated/);assert.match(html,/polygonscan\.com\/tx\//);
+ctx.fixture.aggregates.development_fee_claims.rows[1].transaction=hash(1);assert.match(run('developmentFeeClaimsPanel()'),/totals withheld/);
+ctx.fixture.aggregates.development_fee_claims.rows=[];ctx.fixture.aggregates.development_fee_claims.retained_candidates=0;assert.match(run('developmentFeeClaimsPanel()'),/Missing evidence is not zero compensation/);
+ctx.archive=JSON.parse(fs.readFileSync(path.join(__dirname,'../governance_daily.json'),'utf8'));run('dailyGovernance=archive;');html=run('treasury()');assert.match(html,/id="dailyMovementMonth"/);assert.match(html,/Recurring external payment candidates/);run('treasuryView="activity"');assert.doesNotMatch(run('treasury()'),/Team &amp; development compensation research/);
+// Keep old POL route hashes functional, and reuse exactly the Overview calculation.
+ctx.location.hash='#treasury/liquidity';run('restoreViewHash()');assert.equal(run('treasuryView'),'liquidity');assert.equal(run('metricsProfile("treasury")'),'treasury/liquidity');
+assert.ok(run('TAB_REQUIRED_FIELDS["treasury/liquidity"].includes("gns_distribution")'));
+console.log('Previous team route, archive controls, disclosure availability, exact DAI monthly amounts, duplicate rejection and POL compatibility passed.');
