@@ -24,3 +24,5 @@ ctx.fixture.aggregates.development_fee_claims.coverage.reviewed_blocks=100001;
 assert.match(run('developmentFeeClaimsPanel()'),/percentage withheld/);
 ctx.fixture.aggregates.development_fee_claims.coverage={status:'archive_unavailable'};
 assert.match(run('developmentFeeClaimsPanel()'),/archive unavailable/);
+
+html=run('arbitrumDevelopmentResearchPanel()');assert.match(html,/31 Dec 2022/);assert.match(html,/1 Oct 2023/);assert.match(html,/72,083,792/);assert.match(html,/arbiscan\.io\/address\/0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c/);assert.match(html,/no payment total is inferred/);

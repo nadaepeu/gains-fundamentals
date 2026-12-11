@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.15: Arbitrum legacy development fee research window, storage and trading explorer evidence; no inferred payments or verified upgrade blocks.
 - [x] v5.14: Show governance fee elapsed days since last retained matching claim, collateral ranges and chain detail, plus audit interval duration. No inferred accrual start or missing-history zero.
 - [x] v5.13: Polygon development-fee target and deduplicated discovery coverage; separate Arbitrum research status and source leads. No inferred payments; live coverage publication pending.
 - [x] v5.12: Preserve chain-only direct explorer links through Overview wallet alias rendering; retain role heading, shared address copy and provisional attribution.

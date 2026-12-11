@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.14';
+const DASHBOARD_VERSION='5.15';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2552,9 +2552,12 @@ function developmentFeeCoverage(h){
     return kpis(kpi('Discovery coverage',pct>0&&pct<0.0001?'<0.0001%':pct.toFixed(4)+'%',fmt(c.reviewed_blocks,0)+' / '+fmt(c.requested_blocks,0)+' blocks'),kpi('Configured target',fmt(c.start,0)+' – '+fmt(c.end,0),'Inclusive Polygon blocks'),kpi('Next gap',validGap?fmt(gap[0],0)+' – '+fmt(gap[1],0):'None','Retained windows at snapshot pin'))+'<p class="sub">Coverage is outgoing DAI discovery only, not payment completeness or verified contract operating bounds.</p>';
 }
 function arbitrumDevelopmentResearchPanel(){
-    return panel('Historical development fund · Arbitrum','Research pending · no verified historical fee claim route or receipt total.',
+    const storage='0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c',trading='0x2f67a8d26f370b922b31b199c7946c3ed53c10c6';
+    return panel('Historical development fund · Arbitrum','Legacy contract identified · payment verification pending.',
         callout('Arbitrum development-fee coverage and amounts are unavailable; Polygon v5 rules do not establish Arbitrum payments.')+
-        '<p class="sub">Research leads: '+link('https://arbiscan.io/tx/0x0f08c0cd69c7ef55cd19a611218736683f6ebd03744758dd43340ac81436d445','2023 legacy trading transaction')+' · '+link('https://github.com/GainsNetwork/gTrade-v6','v6 source (Polygon addresses)')+'. Verify deployed contracts, upgrade blocks, asset, fee recipients and receipt semantics before indexing.</p>');
+        kpis(kpi('Research start','31 Dec 2022','Reported Arbitrum launch'),kpi('Revenue reallocation','1 Oct 2023','Reported v6.4.1 release'),kpi('Reference block',fmt(72083792,0),'21 Mar 2023 · trading evidence'))+
+        '<p class="sub">Historical storage: '+link('https://arbiscan.io/address/'+storage,'Arbitrum')+' · '+esc(storage)+'<br>Legacy trading: '+link('https://arbiscan.io/address/'+trading,'Arbitrum')+' · '+esc(trading)+'</p>'+
+        '<p class="sub">Sources: '+link('https://arbiscan.io/tx/0x0f08c0cd69c7ef55cd19a611218736683f6ebd03744758dd43340ac81436d445','2023 legacy trading transaction')+' · '+link('https://www.arbiscan.io/token/0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1?a='+storage,'Legacy storage DAI history')+' · '+link('https://forum.arbitrum.foundation/t/gains-network-final-stip-round-1/17422','Launch statement')+' · '+link('https://medium.com/gains-network/gtrade-september-2023-recap-dbe361a7a1dd','v6.4.1 release recap')+'. Calendar dates are not verified upgrade blocks. Historical proxy, fee getters, recipients and receipt semantics still require verification; no payment total is inferred.</p>');
 }
 // Protocol-side DAI receipts, separate from ordinary wallet transfers and payroll.
 function developmentFeeClaimsPanel(){
