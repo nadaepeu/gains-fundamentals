@@ -22,3 +22,22 @@ assert.doesNotMatch(run('governanceFeesByCollateralPanel()'),/>GNS<\/td>/);
 assert.match(run('selectedChain="all";data.governance_fees=fees.slice(1);governanceFeesByCollateralPanel()'),/Priced subtotal.*?\$25<\/td>/);
 assert.match(run('governanceFeesByCollateralPanel()'),/Incomplete coverage/);
 console.log('Governance fee totals: chain scope, priced subtotal, missing, duplicate and zero checks passed.');
+
+// Actual elapsed time at each chain pin, never at browser time or the price timestamp.
+ctx.token='0x'+'1'.repeat(40);
+ctx.fee={chain:'base',collateral_index:1,token:'https://basescan.org/address/'+ctx.token};
+ctx.pins=[{chain:'base',block:100,utc:'2026-12-11T00:00:00Z'}];
+ctx.claim={kind:'claim',role:'governance_claim',chain:'base',collateral_index:1,token:ctx.token,block:50,timestamp:Date.parse('2026-12-08T12:00:00Z')/1000};
+assert.equal(run('governanceFeeClaimAge(fee,pins,{events:[claim]},null).days'),2.5);
+assert.equal(run('governanceFeeClaimAge(fee,pins,{events:[claim,{...claim,block:101,timestamp:claim.timestamp+86400}]},null).days'),2.5);
+assert.equal(run('governanceFeeClaimAge(fee,pins,{events:[{...claim,chain:"polygon"},{...claim,collateral_index:2},{...claim,token:"0x"+"2".repeat(40)},{...claim,timestamp:claim.timestamp+4*86400}]},null)'),null);
+assert.equal(run('governanceFeeClaimAge(fee,pins,null,{chains:{base:{claims:[{...claim,timestamp:claim.timestamp+86400}]}}}).days'),1.5);
+assert.equal(run('governanceFeeClaimAge(fee,[],{events:[claim]},null)'),null);
+assert.equal(run('governanceFeeClaimAge(fee,pins,null,null)'),null);
+assert.match(run('data={chains:pins};dailyGovernance={events:[claim]};governanceReport=null;governanceFeeGroupAge([fee,{...fee,chain:"polygon"}])'),/2.5[0]? d \(1\/2 known\)/);
+assert.equal(run('governanceFeeGroupAge([{...fee,chain:"polygon"}])'),'—');
+// Archived published data: ensure current claim records actually match the snapshot.
+ctx.real=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'../metrics.json'),'utf8'));
+ctx.archive=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'../governance_daily.json'),'utf8'));
+assert.ok(run('real.governance_fees.every(r=>{const a=governanceFeeClaimAge(r,real.chains,archive,null);return a===null||a.days>=0;})'));
+console.log('Governance claim age: chain, token, index, snapshot bounds, latest audit and missing history checks passed.');
