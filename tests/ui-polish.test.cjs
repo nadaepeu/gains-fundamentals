@@ -7,3 +7,5 @@ const run=s=>vm.runInContext(s,ctx);
 assert.equal(run(`mobileSectionLabel(" Vault health ")`),"Sections · Vault health");assert.equal(run(`mobileSectionLabel("")`),"Sections");
 
 assert.match(fs.readFileSync(require("node:path").join(__dirname,"../style.css"),"utf8"),/scrollbar-color:var\(--muted\) var\(--bg\)/);
+
+assert.equal(run(`compactChartAxis(1234567,usd)`),"$1.23M");assert.equal(run(`compactChartAxis(-1234567,usd)`),"−$1.23M");assert.equal(run(`compactChartAxis(12,usd)`),"$12");

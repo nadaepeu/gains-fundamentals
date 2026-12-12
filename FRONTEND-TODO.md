@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.74: Compact large USD chart axis labels while preserving tooltip values; production validation pending.
+
 - [x] v5.73: Improve mobile table scrolling affordance and wrapping of sortable headings; production validation pending.
 
 - [x] v5.72: Show the active section in the collapsed mobile navigation; production validation pending.

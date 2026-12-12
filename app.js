@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.73';
+const DASHBOARD_VERSION='5.74';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -277,6 +277,7 @@ function collateralBars(rows){
     return collateralScaleControl()+`<p class="sub">${esc(label)} Dashed marker = 100% collateralization. Red = below 100%.</p>`+axis+rows.map(r=>{const v=num(r.collateralization_pct),name=chain(r.chain)+' '+r.vault,valid=v!==null&&v>=0,plot=valid&&(!d.log||v>0),pos=plot?p(v):0;return `<div class="barrow"><span>${esc(name)}</span><div class="track oc-track" role="img" aria-label="${esc(name+' '+pct(valid?v:null)+(valid&&v===0&&d.log?' (not plottable on log scale)':''))}">${plot?`<div class="fill ${v<100?'negative':'accent'}" style="width:${pos}%"></div><span class="oc-dot${v<100?' oc-negative':''}" style="left:${pos}%" title="${esc(pct(v))}"></span>`:''}<span class="oc-reference" style="left:${ref}%" title="100% collateralization"></span></div><b>${esc(pct(valid?v:null))}</b></div>`;}).join('');
 }
 function compactChartAxis(value,format){
+    if(format===usd&&Math.abs(value)>=10000)return compact(value);
     if(format!==fmt||Math.abs(value)<10000)return format(value);
     const magnitude=Math.abs(value),unit=magnitude>=1e9?[1e9,'B']:magnitude>=1e6?[1e6,'M']:[1e3,'K'];
     return (value/unit[0]).toLocaleString('en-US',{maximumFractionDigits:4})+unit[1];
