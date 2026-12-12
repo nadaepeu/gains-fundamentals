@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.70: Clarify governance queue scope and link separate LP withdrawal evidence; production validation pending.
+
 - [x] v5.69: Expose per-vault daily settlement reconciliation coverage percentage; production validation pending.
 
 - [x] v5.68: Distinguish selected APY availability, retained fallback and direct RPC observations; production validation pending.

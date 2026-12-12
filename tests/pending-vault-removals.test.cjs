@@ -20,3 +20,5 @@ set([op]);assert.doesNotMatch(run('vaults("overview")'),/<h2>Pending withdrawals
 run('data.aggregates={};');assert.match(run('pendingVaultRemovalPanel()'),/Queue evidence unavailable/);
 if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));run('data=validate(snapshot);selectedChain="all"');const r=run('pendingVaultRequests()');assert.equal(r.rows.filter(x=>x.kind==='Asset removal').length,2);assert.equal(r.rows.reduce((n,x)=>n+Number(x.amount),0),9000);html=run('pendingVaultRemovalPanel()');for(const text of ['9K DAI','7.5K DAI','1.5K DAI','76.46%','18.3%','0/10 with complete'])assert.ok(html.includes(text),text);console.log('Uploaded snapshot: two pending DAI removals, 9000 DAI total; 0/10 complete vault indexes.');}
 console.log('Pending vault removal ABI, status, deduplication, units, coverage and layout tests passed.');
+
+set([op]);assert.match(run("pendingVaultRemovalPanel()"),/#vaults\/locks/);

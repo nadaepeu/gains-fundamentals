@@ -229,7 +229,7 @@ function pendingVaultRemovalPanel(){
         '<p class="sub">OC comparison uses the published reward-inclusive accounting OC, not cash available or a forecast of the post-execution vault. Scheduled depletion and LP share redemption are not included in asset-removal totals. Cross-chain symbol totals are nominal token amounts, not USD values.</p>'+
         `<p class="sub">${observed}/${vaultRows.length} vaults with direct queue evidence; ${complete}/${vaultRows.length} with complete indexed direct controller history. Indirect or undiscovered routes may be missing.</p>`+
         researchDetails('vault/pending-removal-coverage','Queue coverage by vault',()=>table(['Vault','Direct index','Indirect routes','Reported active asset calls'],coverage,r=>[vaultLink(r.v),esc(!r.q?'Unavailable':r.q.indexed_controller_history_complete?'Complete direct index':'Partial direct index'),r.q?.indirect_routes_verified===true?'Verified':'Unverified',r.q?fmt(r.q.active_asset_calls,0):'—']))+
-        '<h4>Ordinary LP withdrawal requests</h4>'+callout('Not indexed — pending share requests, cancellation, eligible withdrawal epochs and remaining requested balances cannot yet be established. This is not a zero-request observation.')+
+        '<h4>Ordinary LP withdrawal requests</h4>'+callout('Not indexed in this governance queue. Separate partial LP candidate and epoch evidence is available in the Withdrawals view; this is not a zero-request observation.')+'<p class="sub"><a href="#vaults/locks">LP withdrawal evidence and epoch timing →</a></p>'+
         '<p class="sub"><a href="#timelocks">All timelock operations &amp; lifecycle →</a> · <a href="#treasury">Executed vault receipts &amp; OC reconciliation →</a></p>');
 }
 function vaultTimelockPanel(){
