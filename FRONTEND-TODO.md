@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.64: Distinguish outgoing scan incompleteness from wholly unscanned ranges; production validation pending.
+
 - [x] v5.63: Expose development receipt observation spans by network; production validation pending.
 
 - [x] v5.62: Expose matched-date coverage percentage separately from revenue amounts; production validation pending.

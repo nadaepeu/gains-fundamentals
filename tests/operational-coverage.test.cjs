@@ -6,3 +6,5 @@ ctx.fixture={intervals:[{blocks:[100,200],outgoing_complete:true,incoming_comple
 let row=run('selectedChain="all";operationalCoverageRows(fixture)[0]');assert.equal(row.span,251);assert.equal(row.recorded,202);assert.equal(row.out,152);assert.equal(row.both,101);assert.equal(row.gap,49);
 assert.match(run('operationalCoveragePanel(fixture)'),/Operational-cost scan coverage/);assert.match(run('operationalCoveragePanel({intervals:[]})'),/coverage unknown/);assert.equal(run('selectedChain="base";operationalCoverageRows(fixture).length'),0);
 console.log('Operational scan coverage: overlapping intervals, gaps, no evidence, chain scope passed.');
+
+assert.match(run('selectedChain="all";operationalCoveragePanel(fixture)'),/Outgoing incomplete inside span/);

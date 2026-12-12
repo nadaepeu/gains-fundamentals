@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.63';
+const DASHBOARD_VERSION='5.64';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -3015,7 +3015,7 @@ function operationalCoverageRows(report){
 }
 function operationalCoveragePanel(report){
     const rows=operationalCoverageRows(report);
-    return '<details class="holdings-detail" open><summary>Operational-cost scan coverage</summary><p class="sub">Whole selected archive and network, independent of the payment date filter. Recorded inclusive scan ranges are unioned per wallet. Only retained reported-complete ERC-20 scans count. Gaps outside the first/last retained interval, native transfers, unknown wallets, off-chain costs and token pricing are not covered.</p>'+ (rows.length?table(['Network / wallet','Retained interval','Recorded blocks','Outgoing complete','Both directions complete','Unscanned blocks inside span'],rows,r=>[esc(chain(r.chain)+' / '+r.role)+' '+auditAddr(r.chain,r.wallet),esc(dt(r.from)+' → '+dt(r.to)),fmt(r.recorded,0)+' / '+fmt(r.span,0),fmt(r.out,0)+' / '+fmt(r.span,0),fmt(r.both,0)+' / '+fmt(r.span,0),fmt(r.gap,0)]):callout('No eligible wallet scan intervals retained; operational coverage unknown.'))+'<p class="sub">Complete log scans are not proof of complete compensation accounting.</p></details>';
+    return '<details class="holdings-detail" open><summary>Operational-cost scan coverage</summary><p class="sub">Whole selected archive and network, independent of the payment date filter. Recorded inclusive scan ranges are unioned per wallet. Only retained reported-complete ERC-20 scans count. Gaps outside the first/last retained interval, native transfers, unknown wallets, off-chain costs and token pricing are not covered.</p>'+ (rows.length?table(['Network / wallet','Retained interval','Recorded blocks','Outgoing complete','Both directions complete','Outgoing incomplete inside span','Unscanned blocks inside span'],rows,r=>[esc(chain(r.chain)+' / '+r.role)+' '+auditAddr(r.chain,r.wallet),esc(dt(r.from)+' → '+dt(r.to)),fmt(r.recorded,0)+' / '+fmt(r.span,0),fmt(r.out,0)+' / '+fmt(r.span,0),fmt(r.both,0)+' / '+fmt(r.span,0),fmt(r.span-r.out,0),fmt(r.gap,0)]):callout('No eligible wallet scan intervals retained; operational coverage unknown.'))+'<p class="sub">Complete log scans are not proof of complete compensation accounting.</p></details>';
 }
 function dailyUsdFlows(rows,report,mode='day',periodLabel='day'){
     const groups=new Map();
