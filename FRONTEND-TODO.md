@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.97: prioritize Silo lending liquidity and utilization history; production validation pending.
+
 - [x] v5.96: expose missing daily DEX liquidity observations; production validation pending.
 
 - [x] v5.95: show independent revenue reconciliation missing dates; production validation pending.

@@ -29,3 +29,5 @@ assert.equal(run(`reviewedPeHistoryRows([{day:"2026-12-10",market_cap_basis:"x",
 assert.equal(run(`reconciliationGapDates([],"2026-12-01","2026-12-12")`),"None");assert.equal(run(`reconciliationGapDates(undefined,"2026-12-01","2026-12-12")`),"—");
 
 assert.equal(run(`reconciliationGapDates(["2026-12-05","2026-12-05","2026-12-99"],"2026-12-01","2026-12-12Z")`),"2026-12-05");
+
+assert.equal(run(`siloDailyHistory([],"2026-12-12").length`),0);
