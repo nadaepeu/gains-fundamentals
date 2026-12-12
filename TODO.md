@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.42: Expose earlier archive identity provenance for target-block DEX baseline reconstructions.
+
 - [x] v5.41: Standalone Delisting Watch and Previous team costs navigation, POL health and comparable hourly/daily native GNS and USDC principal history; separate vault share details.
 
 - [x] v5.40: Delisting baseline overlap and source-label diagnostics, five-minute rolling depth distributions and optional manifest-listed research exports. Production sampling and reconstruction pending.

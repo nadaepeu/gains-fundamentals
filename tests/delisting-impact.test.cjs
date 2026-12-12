@@ -17,5 +17,6 @@ const mark=(ts,q,g,covered=true)=>({observed_at:new Date(ts).toISOString(),books
 let med=delistingImpactMedian([mark(t,10,null),mark(t+h,0,0),mark(t+2*h,100,100,false),mark(t+3*h,30,30),mark(t+4*h,99,99)],t,t+4*h,'Binance','USDT');check(med.quote===10&&med.quoteHours===3&&med.gns===15&&med.gnsHours===2,'median native coverage, zero, cutoff and bounded exclusion');
 med=delistingImpactMedian([mark(t,10,10),mark(t,20,20)],t,t+h,'Binance','USDT');check(med.quote===null,'conflicting observations');
 data={observed_at:'2026-12-12T12:00:00Z',aggregates:{delisting_watch:{}}};check(delistingImpactReport().includes('Pre-announcement DEX baseline evidence missing'),'explicit missing evidence');
+const baseline={observed_at:new Date(t).toISOString()};data.aggregates.delisting_watch={bitvavo:{pre_announcement_baseline:baseline},impact_baselines:{schema:1,baselines:[{venue:'Bitvavo',cutoff:'2026-12-07T23:00:00Z',dex_profile:{...m(t,[[1,10]]),depth_version:2},rpc_recovered_pools:1,rpc_supplemental_pools:1}]}};check(delistingImpactReport().includes('using earlier archive identities (state at target block)'),'supplemental provenance visible');
 })()`,ctx);
 console.log('Delisting impact fixed and full universe, exact baseline gaps, native medians and duplicate guards passed.');
