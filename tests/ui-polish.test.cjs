@@ -1,0 +1,7 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+const ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+
+assert.equal(run(`mobileSectionLabel(" Vault health ")`),"Sections · Vault health");assert.equal(run(`mobileSectionLabel("")`),"Sections");
