@@ -36,3 +36,12 @@ html=run('developmentFeeClaimsPanel()');assert.match(html,/501\.0000000000000000
 h.monthly_candidates[0].claims=500;assert.match(run('developmentFeeClaimsPanel()'),/totals withheld/);
 h.monthly_candidates[0].claims=501;h.monthly_candidates[0].development_dai_raw='1';assert.match(run('developmentFeeClaimsPanel()'),/totals withheld/);
 delete h.monthly_candidates;html=run('developmentFeeClaimsPanel()');assert.match(html,/Published candidates only/);assert.match(html,/totals cover those details only/);
+
+// Arbitrum records are separately scoped and must match its own chain pin.
+ctx.fixture.chains.push({chain:'arbitrum',block:100});
+ctx.fixture.aggregates.arbitrum_development_fee_claims={schema:1,chain:'arbitrum',storage:'0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c',asset:'0xda10009cbd5d07dd0cecc66161fc93d7c9000da1',decimals:18,status:'observed',retained_candidates:1,scan_windows:1,rows:[row(10,1)],coverage:{status:'observed',start:10,end:100,reviewed_blocks:1,requested_blocks:91,next_gap:[11,100]}};
+html=run('developmentFeeClaimsPanel("arbitrum")');assert.match(html,/Arbitrum legacy/);assert.match(html,/Stable proxy implementation/);assert.match(html,/1\.000000000000000000/);assert.match(html,/arbiscan\.io\/tx\//);assert.match(html,/Inclusive Arbitrum blocks/);assert.doesNotMatch(html,/polygonscan\.com\/tx\//);
+assert.match(run('arbitrumDevelopmentResearchPanel()'),/receipt candidates are displayed separately/);
+ctx.fixture.chains[1].block=9;assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/totals withheld/);
+ctx.fixture.chains[1].block=100;ctx.fixture.aggregates.arbitrum_development_fee_claims.chain='polygon';assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/not yet available/);
+console.log('Arbitrum candidate chain identity, native amounts, block pin and links passed.');

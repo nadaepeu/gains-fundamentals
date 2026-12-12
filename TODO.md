@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.35: Separate Arbitrum historical development fee candidate panel, exact native monthly totals and scan coverage; no personal compensation inference.
+
 - [x] v5.34: Equal-input sell execution with distinct fee and conversion scope; independent partial revenue coverage beside provider valuation, previous complete reference in KPI. No proxy valuation or executable routing.
 
 - [x] v5.33: Independent five-minute CEX median depth and coverage at all five bands; daily trends with minimum 75% per-band coverage; distinguish original from reconstructed baseline pools. Production data pending.

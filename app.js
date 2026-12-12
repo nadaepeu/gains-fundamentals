@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.34';
+const DASHBOARD_VERSION='5.35';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2617,19 +2617,19 @@ function recurringPaymentGroups(s){
     }).filter(g=>g.months.length>=2&&g.transactions>=2&&g.units!==null);
 }
 // Target-relative discovery coverage is independent of payment evidence.
-function developmentFeeCoverage(h){
+function developmentFeeCoverage(h,network='Polygon'){
     const c=h?.coverage,integer=Number.isSafeInteger;
-    if(c?.status!=='observed')return callout(c?.status==='target_invalid'?'Polygon recovery target is invalid.':c?.status==='archive_unavailable'?'Polygon recovery archive unavailable.':'Polygon recovery coverage target not yet published.');
-    if(![c.start,c.end,c.reviewed_blocks,c.requested_blocks].every(integer)||c.start<1||c.end<c.start||c.requested_blocks!==c.end-c.start+1||c.reviewed_blocks<0||c.reviewed_blocks>c.requested_blocks)return callout('Invalid Polygon recovery coverage; percentage withheld.');
+    if(c?.status!=='observed')return callout(c?.status==='target_invalid'?network+' recovery target is invalid.':c?.status==='archive_unavailable'?network+' recovery archive unavailable.':network+' recovery coverage target not yet published.');
+    if(![c.start,c.end,c.reviewed_blocks,c.requested_blocks].every(integer)||c.start<1||c.end<c.start||c.requested_blocks!==c.end-c.start+1||c.reviewed_blocks<0||c.reviewed_blocks>c.requested_blocks)return callout('Invalid '+network+' recovery coverage; percentage withheld.');
     const gap=c.next_gap,validGap=Array.isArray(gap)&&gap.length===2&&gap.every(integer)&&gap[0]>=c.start&&gap[1]>=gap[0]&&gap[1]<=c.end;
-    if(c.reviewed_blocks===c.requested_blocks?gap!==null:(!validGap||gap[1]-gap[0]+1>c.requested_blocks-c.reviewed_blocks))return callout('Invalid Polygon recovery coverage; percentage withheld.');
+    if(c.reviewed_blocks===c.requested_blocks?gap!==null:(!validGap||gap[1]-gap[0]+1>c.requested_blocks-c.reviewed_blocks))return callout('Invalid '+network+' recovery coverage; percentage withheld.');
     const pct=c.reviewed_blocks/c.requested_blocks*100;
-    return kpis(kpi('Discovery coverage',pct>0&&pct<0.0001?'<0.0001%':pct.toFixed(4)+'%',fmt(c.reviewed_blocks,0)+' / '+fmt(c.requested_blocks,0)+' blocks'),kpi('Configured target',fmt(c.start,0)+' – '+fmt(c.end,0),'Inclusive Polygon blocks'),kpi('Next gap',validGap?fmt(gap[0],0)+' – '+fmt(gap[1],0):'None','Retained windows at snapshot pin'))+'<p class="sub">Coverage is outgoing DAI discovery only, not payment completeness or verified contract operating bounds.</p>';
+    return kpis(kpi('Discovery coverage',pct>0&&pct<0.0001?'<0.0001%':pct.toFixed(4)+'%',fmt(c.reviewed_blocks,0)+' / '+fmt(c.requested_blocks,0)+' blocks'),kpi('Configured target',fmt(c.start,0)+' – '+fmt(c.end,0),'Inclusive '+network+' blocks'),kpi('Next gap',validGap?fmt(gap[0],0)+' – '+fmt(gap[1],0):'None','Retained windows at snapshot pin'))+'<p class="sub">Coverage is outgoing DAI discovery only, not payment completeness or verified contract operating bounds.</p>';
 }
 function arbitrumDevelopmentResearchPanel(){
     const storage='0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c',trading='0x2f67a8d26f370b922b31b199c7946c3ed53c10c6';
     return panel('Historical development fund · Arbitrum','Legacy contract identified · payment verification pending.',
-        callout('Arbitrum development-fee coverage and amounts are unavailable; Polygon v5 rules do not establish Arbitrum payments.')+
+        (a().arbitrum_development_fee_claims?.status==='observed'?callout('Arbitrum receipt candidates are displayed separately above. They do not establish complete payments or compensation.'):callout('Arbitrum development-fee coverage and amounts are unavailable; Polygon v5 rules do not establish Arbitrum payments.'))+
         kpis(kpi('Research start','31 Dec 2022','Reported Arbitrum launch'),kpi('Revenue reallocation','1 Oct 2023','Reported v6.4.1 release'),kpi('Reference block',fmt(72083792,0),'21 Mar 2023 · trading evidence'))+
         '<p class="sub">Historical storage: '+link('https://arbiscan.io/address/'+storage,'Arbitrum')+' · '+esc(storage)+'<br>Legacy trading: '+link('https://arbiscan.io/address/'+trading,'Arbitrum')+' · '+esc(trading)+'</p>'+
         '<p class="sub">Sources: '+link('https://arbiscan.io/tx/0x0f08c0cd69c7ef55cd19a611218736683f6ebd03744758dd43340ac81436d445','2023 legacy trading transaction')+' · '+link('https://www.arbiscan.io/token/0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1?a='+storage,'Legacy storage DAI history')+' · '+link('https://forum.arbitrum.foundation/t/gains-network-final-stip-round-1/17422','Launch statement')+' · '+link('https://medium.com/gains-network/gtrade-september-2023-recap-dbe361a7a1dd','v6.4.1 release recap')+'. Calendar dates are not verified upgrade blocks. Historical proxy, fee getters, recipients and receipt semantics still require verification; no payment total is inferred.</p>');
@@ -2651,14 +2651,14 @@ function developmentMonthlySummary(h,rows,end){
     return {months:summaries,full:true};
 }
 // Protocol-side DAI receipts, separate from ordinary wallet transfers and payroll.
-function developmentFeeClaimsPanel(){
-    const h=a().development_fee_claims,storage='0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset='0x8f3cf7ad23cd3cadbd9735aff958023239c6a063';
-    const sources=developmentFeeCoverage(h)+'<p class="sub">'+link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical v5 source')+' · '+addressLink('polygon',storage,'Polygon v5 trading storage')+'</p>';
-    const title='Historical development fund · Polygon v5';
-    const scope='Direct claimFees DAI candidates with matching historical counters and receipts. Source/deployed bytecode equivalence is unverified. Not salary or personal income; other versions, token mints and internal calls excluded.';
-    const valid=h?.schema===1&&h.chain==='polygon'&&h.storage===storage&&h.asset===asset&&h.decimals===18&&h.status==='observed'&&Number.isSafeInteger(h.retained_candidates)&&h.retained_candidates>=0&&Number.isSafeInteger(h.scan_windows)&&h.scan_windows>0&&Array.isArray(h.rows)&&h.rows.length<=500&&h.rows.length===Math.min(h.retained_candidates,500);
+function developmentFeeClaimsPanel(network='polygon'){
+    const arb=network==='arbitrum',label=arb?'Arbitrum':'Polygon',h=arb?a().arbitrum_development_fee_claims:a().development_fee_claims,storage=arb?'0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c':'0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset=arb?'0xda10009cbd5d07dd0cecc66161fc93d7c9000da1':'0x8f3cf7ad23cd3cadbd9735aff958023239c6a063';
+    const sources=developmentFeeCoverage(h,label)+'<p class="sub">'+(arb?link('https://arbiscan.io/token/'+asset+'?a='+storage,'Legacy storage DAI transfers'):link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical v5 source'))+' · '+addressLink(network,storage,arb?'Arbitrum legacy trading storage':'Polygon v5 trading storage')+'</p>';
+    const title='Historical development fund · '+(arb?'Arbitrum legacy':'Polygon v5');
+    const scope=(arb?'Stable proxy implementation checked at adjacent block pins. Arbitrum deployed fee semantics unverified. ':'')+'Direct claimFees DAI candidates with matching historical counters and receipts. Source/deployed bytecode equivalence is unverified. Not salary or personal income; other versions, token mints and internal calls excluded.';
+    const valid=h?.schema===1&&h.chain===network&&h.storage===storage&&h.asset===asset&&h.decimals===18&&h.status==='observed'&&Number.isSafeInteger(h.retained_candidates)&&h.retained_candidates>=0&&Number.isSafeInteger(h.scan_windows)&&h.scan_windows>0&&Array.isArray(h.rows)&&h.rows.length<=500&&h.rows.length===Math.min(h.retained_candidates,500);
     if(!valid)return panel(title,scope,sources+callout('Historical development fee evidence not yet available. No payment total established.'));
-    const pin=arr(data.chains).find(r=>r.chain==='polygon'),end=Date.parse(data.observed_at)/1000,seen=new Set(),raw=x=>typeof x==='string'&&/^\d{1,78}$/.test(x)&&BigInt(x)<2n**256n;
+    const pin=arr(data.chains).find(r=>r.chain===network),end=Date.parse(data.observed_at)/1000,seen=new Set(),raw=x=>typeof x==='string'&&/^\d{1,78}$/.test(x)&&BigInt(x)<2n**256n;
     const rows=[];
     for(const r of h.rows){if(!r||!/^0x[0-9a-f]{64}$/.test(r.transaction)||!/^0x[0-9a-f]{64}$/.test(r.block_hash)||seen.has(r.transaction)||!Number.isSafeInteger(r.block)||r.block<1||!Number.isSafeInteger(pin?.block)||r.block>pin.block||!Number.isFinite(end)||!Number.isSafeInteger(r.timestamp)||r.timestamp<=0||r.timestamp>end||!raw(r.development_dai_raw)||BigInt(r.development_dai_raw)<=0n||!raw(r.governance_dai_raw))return panel(title,scope,sources+callout('Invalid or conflicting retained claim evidence; totals withheld.'));seen.add(r.transaction);rows.push(r);}
     const amount=(rs,k)=>rs.length?signedWalletRawUnits(rs.reduce((n,r)=>n+BigInt(r[k]),0n).toString(),18):null;
@@ -2666,7 +2666,7 @@ function developmentFeeClaimsPanel(){
     if(!summary)return panel(title,scope,sources+callout('Invalid or conflicting retained monthly summary; totals withheld.'));
     const months=summary.months,scopeLabel=summary.full?'All retained candidates at snapshot pin':'Published candidates only';
     const totals=kpis(kpi('Development fund · observed DAI',vaultAmount(amount(months,'development_dai_raw')),scopeLabel),kpi('Governance fund · observed DAI',vaultAmount(amount(months,'governance_dai_raw')),scopeLabel+' · separate claim leg'),kpi('Claim candidates',fmt(rows.length,0)+' / '+fmt(h.retained_candidates,0),'Published details / retained'),kpi('Reviewed scan windows',fmt(h.scan_windows,0),'May overlap; not complete coverage'));
-    return panel(title,scope,sources+totals+(rows.length?table(['Month','Claims','Development DAI','Governance DAI'],[...months].sort((a,b)=>b.month.localeCompare(a.month)),m=>[esc(m.month),fmt(m.claims,0),esc(amount([m],'development_dai_raw')),esc(amount([m],'governance_dai_raw'))])+'<details class="holdings-detail"><summary>Receipt evidence</summary>'+table(['Date','Block','Development DAI','Governance DAI','Transaction'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().slice(0,10)),fmt(r.block,0),esc(amount([r],'development_dai_raw')),esc(amount([r],'governance_dai_raw')),txLink('polygon',r.transaction)])+'</details>':callout('No matching claims retained in reviewed windows. Missing evidence is not zero compensation.'))+'<p class="sub">'+(rows.length<h.retained_candidates?(summary.full?'Receipt details are limited to the latest 500; monthly totals include all retained candidates. ':'Only the latest 500 retained candidates are published; totals cover those details only. '):'')+'Native DAI amounts only; no assumed USD conversion. Historical anchors checked at scan time, not revalidated during publication. These records are independent of the recurring wallet transfer review below.</p>');
+    return panel(title,scope,sources+totals+(rows.length?table(['Month','Claims','Development DAI','Governance DAI'],[...months].sort((a,b)=>b.month.localeCompare(a.month)),m=>[esc(m.month),fmt(m.claims,0),esc(amount([m],'development_dai_raw')),esc(amount([m],'governance_dai_raw'))])+'<details class="holdings-detail"><summary>Receipt evidence</summary>'+table(['Date','Block','Development DAI','Governance DAI','Transaction'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().slice(0,10)),fmt(r.block,0),esc(amount([r],'development_dai_raw')),esc(amount([r],'governance_dai_raw')),txLink(network,r.transaction)])+'</details>':callout('No matching claims retained in reviewed windows. Missing evidence is not zero compensation.'))+'<p class="sub">'+(rows.length<h.retained_candidates?(summary.full?'Receipt details are limited to the latest 500; monthly totals include all retained candidates. ':'Only the latest 500 retained candidates are published; totals cover those details only. '):'')+'Native DAI amounts only; no assumed USD conversion. Historical anchors checked at scan time, not revalidated during publication. These records are independent of the recurring wallet transfer review below.</p>');
 }
 function compensationReviewPanel(s,activePeriod){
     const groups=recurringPaymentGroups(s),visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);
@@ -3249,7 +3249,7 @@ function governanceFeesByCollateralPanel(){
 }
 function treasury(){const heading=head('Treasury & POL','Identified assets, accrued governance fees, protocol-owned liquidity and historical balances.')+sectionTabs('treasury-view',treasuryView,[['balances','Balances'],['history','Asset history'],['liquidity','POL'],['fees','Governance fees'],['activity','Operational costs'],['previous-team','Previous team'],['swaps','Swaps'],['transactions','Wallet tx']]);
 if(treasuryView==='swaps')return heading+chooseChain()+treasurySwapsPage();
-if(treasuryView==='previous-team')return heading+developmentFeeClaimsPanel()+arbitrumDevelopmentResearchPanel()+chooseChain()+dailyMovementPanel('treasury','compensation');
+if(treasuryView==='previous-team')return heading+developmentFeeClaimsPanel()+developmentFeeClaimsPanel('arbitrum')+arbitrumDevelopmentResearchPanel()+chooseChain()+dailyMovementPanel('treasury','compensation');
 if(treasuryView==='activity')return heading+chooseChain()+dailyMovementPanel('treasury','external');
 if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',()=>delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',()=>protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel());
 if(treasuryView==='history')return heading+assetHistory()+financialHistoryPanel(assetsPeriod)+panel('Wallet &amp; LP history network','Applies to the following wallet, LP and valuation attribution panels.',chooseChain())+treasuryCompositionPanel(assetsPeriod)+treasuryLpHistoryPanel(assetsPeriod)+treasuryEffectsPanel(treasuryCompositionRows(data,assetsPeriod),treasuryLpRows(data,assetsPeriod))+treasuryMovementsPanel()+treasuryInventoryPanel()+operatingHistoryPanel();
