@@ -18,5 +18,10 @@ let med=delistingImpactMedian([mark(t,10,null),mark(t+h,0,0),mark(t+2*h,100,100,
 med=delistingImpactMedian([mark(t,10,10),mark(t,20,20)],t,t+h,'Binance','USDT');check(med.quote===null,'conflicting observations');
 data={observed_at:'2026-12-12T12:00:00Z',aggregates:{delisting_watch:{}}};check(delistingImpactReport().includes('Pre-announcement DEX baseline evidence missing'),'explicit missing evidence');
 const baseline={observed_at:new Date(t).toISOString()};data.aggregates.delisting_watch={bitvavo:{pre_announcement_baseline:baseline},impact_baselines:{schema:1,baselines:[{venue:'Bitvavo',cutoff:'2026-12-07T23:00:00Z',dex_profile:{...m(t,[[1,10]]),depth_version:2},rpc_recovered_pools:1,rpc_supplemental_pools:1}]}};check(delistingImpactReport().includes('using earlier archive identities (state at target block)'),'supplemental provenance visible');
+const x={profile:m(t,[[1,10],[2,20]]),r:{rpc_recovered_pools:2,rpc_discovered_pin_pools:1,rpc_supplemental_pools:1}};
+check(delistingProfileProvenance(x).includes('1 reconstructed at original pins')&&delistingProfileProvenance(x).includes('1 reconstructed at timestamp-discovered pins'),'separate discovered and original counts');
+const b=data.aggregates.delisting_watch.impact_baselines.baselines[0];b.rpc_discovered_pin_pools=1;b.rpc_discovered_pins=[{method:'last_block_at_or_before_collection_start_v1',chain:'polygon',target_at:new Date(t).toISOString(),pin:{block:10,timestamp:t/1000,block_hash:hash},successor:{block:11,timestamp:t/1000+2,parent_hash:hash},reference:{snapshot:'earlier'},anchor:{snapshot:'later'}}];
+const html=delistingImpactReport();check(html.includes('1 reconstructed at timestamp-discovered pins')&&!html.includes('1 reconstructed at original pins')&&html.includes('Timestamp-discovered historical block evidence'),'discovered pin provenance visible');
+b.rpc_discovered_pins[0].successor.timestamp=t/1000;check(!delistingImpactReport().includes('Timestamp-discovered historical block evidence'),'invalid boundary omitted');
 })()`,ctx);
 console.log('Delisting impact fixed and full universe, exact baseline gaps, native medians and duplicate guards passed.');
