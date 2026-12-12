@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.50: Accept verified reserve-pool historical LP and swap publications; production validation pending.
+
 - [x] v5.49: Operational cost wallet scan coverage, unioned native block intervals and missing ranges; reserve-only QuickSwap V2/Aerodrome profiles use existing renderer. No compensation inference.
 
 - [x] v5.48: Browser smoke follows Overview lazy holdings disclosure; checks the controls remain usable after render and collapse; recognize verified Base Uniswap V3 alias in quote and fee displays.

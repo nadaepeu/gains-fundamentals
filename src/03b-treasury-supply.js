@@ -1033,7 +1033,7 @@ function dexEventPools(field='dex_event_history'){
     const end=Date.parse(data.observed_at)/1000,seen=new Set(),dupes=new Set(),out=[];
     for(const p of dexScope(arr(h.pools))){
         const address=addressKey(p.address),g=addressKey(p.gns_token),q=addressKey(p.quote_token),key=p.chain+'/'+address;
-        if(!address||!g||!q||g===q||!['v3','joe_v1','lb_v2_1'].includes(p.kind)||!Number.isSafeInteger(p.snapshot_block))continue;
+        if(!address||!g||!q||g===q||!['v3','joe_v1','lb_v2_1','quickswap_v2','aerodrome_volatile'].includes(p.kind)||!Number.isSafeInteger(p.snapshot_block))continue;
         if(seen.has(key)){dupes.add(key);continue;}seen.add(key);
         let last=-1,invalid=false;const windows=[];
         for(const w of arr(p.windows)){

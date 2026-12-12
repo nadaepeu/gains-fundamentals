@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.50: Accept verified reserve-pool historical LP and swap publications; production validation pending.
+
 ## Metric help rollout status (v3.32)
 
 - Shared help controls and initial exact-label definitions are implemented. Continue reviewing undocumented labels and context-specific definitions, chart headings and standalone renderers; keep the outstanding coverage checks in the backlog.
