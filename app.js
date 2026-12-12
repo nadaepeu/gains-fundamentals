@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.51';
+const DASHBOARD_VERSION='5.52';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -4697,12 +4697,17 @@ function vaultYieldControls(rows,p=yieldPeriod,shared=false){
 function vaultYieldPanel(){let y=a().vault_yields||{},rows=filtered(data.vaults),explorers={base:'https://basescan.org',arbitrum:'https://arbiscan.io',polygon:'https://polygonscan.com',megaeth:'https://mega.etherscan.io'};return panel('Vault share returns & historical APY',vaultYieldHelp,vaultYieldControls(rows)+table(['Chain / vault','Period return','Historical APY','Observed days','Starting assets/share','Ending assets/share','From / block','To / block','Data source'],rows,v=>{let m=vaultYieldMark(v),ex=explorers[v.chain],block=(n,t)=>esc(dt(t))+(ex&&Number.isInteger(n)?' · '+link(ex+'/block/'+n,String(n)):'');return [vaultLink(v),colored(yieldPct(m?.return_pct),m?.return_pct),colored(yieldPct(m?.apy_pct),m?.apy_pct)+(Math.abs(num(m?.apy_pct)||0)>=100&&num(m?.elapsed_days)<30?info('Large short-window annualization; check the underlying period return and pinned share prices. Not a forecast.'):'') ,fmt(m?.elapsed_days,2),fmt(m?.from_assets_per_share,9),fmt(m?.to_assets_per_share,9),block(m?.from_block,m?.from_utc),block(m?.to_block,m?.to_utc),esc(vaultYieldSource(m))];})+`<p class="sub">${link(y.official_source||'https://gains.trade/vaults','Official vaults')} · ${link('https://docs.gains.trade/liquidity-farming-pools/gtoken-vaults','Vault mechanics')}</p>`);}
 
 // Explicit fee evidence is separate from swaps, LP collections and protocol income.
+function dexExplicitFeeDaily(p){
+    const days=new Map();
+    for(const d of dexEventDays(p)){if(!d.actions?.fee)continue;const values=days.get(d.day)||[];values.push(d.actions.fee);days.set(d.day,values);}
+    return [...days].sort(([a],[b])=>a.localeCompare(b)).map(([day,values])=>({day,gns:dexEventAmount(values,'gns'),quote:dexEventAmount(values,'quote'),events:values.reduce((n,v)=>n+v.events,0)}));
+}
 function dexExplicitFeeHistoryPanel(){
     const field='dex_fee_history',pools=dexEventPools(field),scanned=pools.filter(p=>p.windows.length);
     const label=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address),quote=p=>addressLink(p.chain,p.quote_token);
     const rows=scanned.map(p=>({p,values:dexEventValues(p,'fee')}));
     return panel('Historical DEX trading fees','Explicit Aerodrome Fees events only. Gross pool fee accrual in native tokens; not LP claims, Gains protocol revenue or USD valuation.',
-        dexEventCoverageNote(field,pools)+(rows.length?dexEventAccountingNote(scanned)+table(['Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],rows,r=>[label(r.p),vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quote(r.p),fmt(r.values.reduce((n,v)=>n+v.events,0),0)])+researchDetails('dex/explicit-fee-days','Daily native fee observations',()=>table(['Event date','Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],scanned.flatMap(p=>dexEventDays(p).map(d=>({p,d,v:d.actions.fee}))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),label(r.p),vaultAmount(r.v.gns),vaultAmount(r.v.quote),quote(r.p),fmt(r.v.events,0)])):'<p class="empty">No verified explicit fee scan windows published. Missing coverage is not zero fees.</p>')+
+        dexEventCoverageNote(field,pools)+(rows.length?dexEventAccountingNote(scanned)+table(['Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],rows,r=>[label(r.p),vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quote(r.p),fmt(r.values.reduce((n,v)=>n+v.events,0),0)])+researchDetails('dex/explicit-fee-days','Daily native fee observations',()=>table(['Event date','Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],scanned.flatMap(p=>dexExplicitFeeDaily(p).map(d=>({p,d,v:d}))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),label(r.p),vaultAmount(r.v.gns),vaultAmount(r.v.quote),quote(r.p),fmt(r.v.events,0)])):'<p class="empty">No verified explicit fee scan windows published. Missing coverage is not zero fees.</p>')+
         researchDetails('dex/explicit-fee-coverage','Fee scan coverage and exclusions',()=>dexEventCoverageTable(pools,label)+dexEventExclusions(field)));
 }
 const liveVaultRPC={arbitrum:[42161,'https://arb1.arbitrum.io/rpc'],base:[8453,'https://mainnet.base.org'],polygon:[137,'https://polygon-bor-rpc.publicnode.com'],megaeth:[4326,'https://mainnet.megaeth.com/rpc']};
