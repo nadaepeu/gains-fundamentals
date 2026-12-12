@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.72';
+const DASHBOARD_VERSION='5.73';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6962,7 +6962,7 @@ function labelMetricControls(root){
 function labelTableRegions(root){
     for(const wrap of root.querySelectorAll('.tablewrap')){
         const heading=wrap.closest('.panel')?.querySelector('.panelhead h2')?.textContent||'Data';
-        wrap.setAttribute('role','region');wrap.setAttribute('aria-label',heading+' table');
+        wrap.setAttribute('role','region');wrap.setAttribute('aria-label',heading+' table; scroll horizontally when needed');
         wrap.tabIndex=0;
     }
 }

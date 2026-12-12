@@ -5,3 +5,5 @@ vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
 
 assert.equal(run(`mobileSectionLabel(" Vault health ")`),"Sections · Vault health");assert.equal(run(`mobileSectionLabel("")`),"Sections");
+
+assert.match(fs.readFileSync(require("node:path").join(__dirname,"../style.css"),"utf8"),/scrollbar-color:var\(--muted\) var\(--bg\)/);

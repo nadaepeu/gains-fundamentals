@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.73: Improve mobile table scrolling affordance and wrapping of sortable headings; production validation pending.
+
 - [x] v5.72: Show the active section in the collapsed mobile navigation; production validation pending.
 
 - [x] v5.71: Link coverage history, performance and settlements directly from vault overview; production validation pending.

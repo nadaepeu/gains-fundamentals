@@ -1074,7 +1074,7 @@ function labelMetricControls(root){
 function labelTableRegions(root){
     for(const wrap of root.querySelectorAll('.tablewrap')){
         const heading=wrap.closest('.panel')?.querySelector('.panelhead h2')?.textContent||'Data';
-        wrap.setAttribute('role','region');wrap.setAttribute('aria-label',heading+' table');
+        wrap.setAttribute('role','region');wrap.setAttribute('aria-label',heading+' table; scroll horizontally when needed');
         wrap.tabIndex=0;
     }
 }
