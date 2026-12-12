@@ -387,6 +387,7 @@ function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governanc
 const PUBLIC_DISK_CACHE='gf-verified-public-v1',PUBLIC_DISK_LIMIT=24000000,PUBLIC_DISK_ENTRIES=512,PUBLIC_DISK_ITEM_LIMIT=12000000;
 let diskWrites=Promise.resolve(),diskDisabled=false,diskPendingBytes=0;
 const diskPending=new Map();
+const diskReadStats={hits:0,misses:0,invalid:0};
 const validDiskIdentity=(hash,bytes)=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash)&&Number.isSafeInteger(bytes)&&bytes>0&&bytes<=PUBLIC_DISK_ITEM_LIMIT;
 const diskKey=(hash,bytes)=>new URL('.gf-cache/'+hash+'/'+bytes,location.href).href;
 const sha256Text=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -398,10 +399,10 @@ async function readDiskPublic(hash,bytes,binary=false){
     if(!validDiskIdentity(hash,bytes))return null;
     return boundedDisk(async()=>{
         const cache=await caches.open(PUBLIC_DISK_CACHE),key=diskKey(hash,bytes),hit=await cache.match(key);
-        if(!hit)return null;
+        if(!hit){diskReadStats.misses++;return null;}
         const raw=binary?new Uint8Array(await hit.arrayBuffer()):await hit.text(),encoded=binary?raw:new TextEncoder().encode(raw);
-        if(encoded.length!==bytes||await sha256Text(encoded)!==hash){await cache.delete(key);return null;}
-        return raw;
+        if(encoded.length!==bytes||await sha256Text(encoded)!==hash){diskReadStats.invalid++;await cache.delete(key);return null;}
+        diskReadStats.hits++;return raw;
     });
 }
 // Calls are made only after hashing and matching the expected public identity.
@@ -487,6 +488,7 @@ async function transportText(file,meta,specs){
     if(!/^metrics-part-/.test(file))rememberPublicText(file,text,meta.sha256);
     return text;
 }
+function diskCacheDiagnostics(){return {...diskReadStats,disabled:diskDisabled,pending:diskPending.size,pendingBytes:diskPendingBytes};}
 function publicationTransferStats(){
     const files=Object.entries(publicationFiles),unique=new Map();for(const [name,meta] of files){const specs=publicationTransport[name];if(transportSpec(meta,specs))for(const s of specs)unique.set(s.file,s.gzip_bytes);}
     const timing=typeof performance!=='undefined'&&typeof performance.getEntriesByType==='function'?performance.getEntriesByType('resource').filter(r=>{try{const u=new URL(r.name);return u.origin===location.origin&&(isPublicDataset(u.pathname.split('/').at(-1))||/^public-chunk-[a-f0-9]{64}\.gz$/.test(u.pathname.split('/').at(-1))||u.pathname.endsWith('/publication.json'));}catch{return false;}}):[];

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.77';
+const DASHBOARD_VERSION='5.78';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6949,8 +6949,8 @@ function collectionRuntimePanel(){
         '<p class="sub">RPC calls are also counted as HTTP calls. Cumulative durations overlap; transport helpers do not include every external request. Full hourly stage timings (history, audit, backup and publication) remain local: <code>python3 src/runtime_status.py</code>.</p>');
 }
 function publicationTransferPanel(){
-    const r=renderTimingSummary(),t=publicationTransferStats(),size=v=>v===null?'—':fmt(v/1000000,2)+' MB';
-    return panel('Publication transfer diagnostics','Logical JSON remains checksum verified; immutable gzip chunks are reused by the browser. Resource Timing transfer sizes may be zero for cached responses. Compressed payload counts are not total HTTP wire bytes.',kpis(kpi('Logical publication',size(t.logical||null)),kpi('Unique compressed chunks',size(t.compressed),t.chunks+' chunks'),kpi('Resource Timing transfer',size(t.resourceTransfer),t.requests+' recorded requests'),kpi('Compressed responses',size(t.networkBytes)),kpi('Verified disk reuse',size(t.cacheBytes)),kpi('Decoded logical data',size(t.logicalBytes)),kpi('Raw fallbacks',fmt(t.rawFallbacks,0)),kpi('Worker chunks decoded',fmt(t.workerChunks,0)),kpi('Previous render',r.last===null?'—':fmt(r.last,1)+' ms','Synchronous DOM work; excludes paint'),kpi('Median render',r.median===null?'—':fmt(r.median,1)+' ms',r.count+' recent renders in this tab')));
+    const disk=diskCacheDiagnostics(),r=renderTimingSummary(),t=publicationTransferStats(),size=v=>v===null?'—':fmt(v/1000000,2)+' MB';
+    return panel('Publication transfer diagnostics','Logical JSON remains checksum verified; immutable gzip chunks are reused by the browser. Resource Timing transfer sizes may be zero for cached responses. Compressed payload counts are not total HTTP wire bytes.',kpis(kpi('Logical publication',size(t.logical||null)),kpi('Unique compressed chunks',size(t.compressed),t.chunks+' chunks'),kpi('Resource Timing transfer',size(t.resourceTransfer),t.requests+' recorded requests'),kpi('Compressed responses',size(t.networkBytes)),kpi('Verified disk reuse',size(t.cacheBytes)),kpi('Decoded logical data',size(t.logicalBytes)),kpi('Raw fallbacks',fmt(t.rawFallbacks,0)),kpi('Worker chunks decoded',fmt(t.workerChunks,0)),kpi('Verified cache hits',fmt(disk.hits,0),disk.misses+' misses · '+disk.invalid+' invalid entries'),kpi('Pending cache writes',fmt(disk.pending,0),size(disk.pendingBytes)+(disk.disabled?' · timed out / disabled':'')),kpi('Previous render',r.last===null?'—':fmt(r.last,1)+' ms','Synchronous DOM work; excludes paint'),kpi('Median render',r.median===null?'—':fmt(r.median,1)+' ms',r.count+' recent renders in this tab')));
 }
 function sources(){const heading=head('Sources & coverage','Audit trail for each pinned blockchain snapshot, data provenance and limitations.')+sectionTabs('source-view',sourceView,[['collection','Collection'],['history','Historical coverage'],['wallets','Wallets & contracts'],['governance','Governance'],['markets','Markets'],['methods','Methodology']]);if(sourceView==='history')return heading+historicalCoverageDashboard()+panel('Historical flow coverage','Completed UTC days; source-reported window availability is separate from locally retained daily history.',table(['Period','Metric','Daily observations','First day','Last day','Source window available','Missing UTC dates'],arr(a().data_quality?.flow_coverage),r=>[esc(r.period),esc(r.metric),fmt(r.observed_days,0)+' / '+fmt(r.expected_days,0),esc(r.first_day),esc(r.last_day),yes(r.current_source_value_available),arr(r.missing_days).length?`<details><summary>${arr(r.missing_days).length} missing</summary>${esc(arr(r.missing_days).join(', '))}</details>`:'—']))+historicalAlternativeFlowPanel()+historicalStockCoverage()+stockBackfillPanel()+flowBackfillPanel()+valuationBackfillPanel();if(sourceView==='wallets')return heading+aliasDirectory()+aliasHistoryPanel();if(sourceView==='governance')return heading+timelockPanel()+ocQueueCoveragePanel()+vaultAuthorityPanel()+controllerEvidencePanel();if(sourceView==='markets')return heading+nativeVolumeCoverage();return heading+(sourceView==='methods'?'':publicationTransferPanel()+recoveryWorkerPanel()+collectionRuntimePanel()+panel('Collection status','Chain block numbers, contract links and claim simulations',table(['Chain','Block','Time','Read errors','Claim simulation','Diamond','GNS'],arr(data.chains),r=>[esc(chain(r.chain)),fmt(r.block,0),esc(dt(r.utc)),fmt(r.error_count,0),yes(r.claim_simulation_succeeded),link(r.diamond),link(r.token)]))+panel('Pinned block hashes','Exact block identifiers',table(['Chain','Hash','Pricing source'],arr(data.chains),r=>[esc(chain(r.chain)),esc(r.block_hash),link(r.price_source,'Price marks')])))+(sourceView==='methods'?panel('Methodology and qualifications','Preserved from the collector',arr(data.notes).map(t=>`<p>${esc(t)}</p>`).join(''))+panel('Data sources','Primary contract data and Gains APIs are preferred. DefiLlama historical fee and revenue data and competitor valuations are fallbacks. External price marks and exchange discovery are retained where needed.',`<div class="linklist">${link('https://backend-global.gains.trade/api/total-supply','Gains supply API')}${link('https://backend-global.gains.trade/api/trading-history/24h/stats?chainId=42161','Gains volume API')}${arr(data.financials).map(r=>link(r.source,r.name)).join('')}${link('https://defillama.com/protocol/gains-network','Historical fee and revenue fallback')}${arr(data.benchmarks).map(r=>link(r.source,r.id)).join('')}</div>`):'');}
 function labelMetricControls(root){
@@ -7965,6 +7965,7 @@ function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governanc
 const PUBLIC_DISK_CACHE='gf-verified-public-v1',PUBLIC_DISK_LIMIT=24000000,PUBLIC_DISK_ENTRIES=512,PUBLIC_DISK_ITEM_LIMIT=12000000;
 let diskWrites=Promise.resolve(),diskDisabled=false,diskPendingBytes=0;
 const diskPending=new Map();
+const diskReadStats={hits:0,misses:0,invalid:0};
 const validDiskIdentity=(hash,bytes)=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash)&&Number.isSafeInteger(bytes)&&bytes>0&&bytes<=PUBLIC_DISK_ITEM_LIMIT;
 const diskKey=(hash,bytes)=>new URL('.gf-cache/'+hash+'/'+bytes,location.href).href;
 const sha256Text=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -7976,10 +7977,10 @@ async function readDiskPublic(hash,bytes,binary=false){
     if(!validDiskIdentity(hash,bytes))return null;
     return boundedDisk(async()=>{
         const cache=await caches.open(PUBLIC_DISK_CACHE),key=diskKey(hash,bytes),hit=await cache.match(key);
-        if(!hit)return null;
+        if(!hit){diskReadStats.misses++;return null;}
         const raw=binary?new Uint8Array(await hit.arrayBuffer()):await hit.text(),encoded=binary?raw:new TextEncoder().encode(raw);
-        if(encoded.length!==bytes||await sha256Text(encoded)!==hash){await cache.delete(key);return null;}
-        return raw;
+        if(encoded.length!==bytes||await sha256Text(encoded)!==hash){diskReadStats.invalid++;await cache.delete(key);return null;}
+        diskReadStats.hits++;return raw;
     });
 }
 // Calls are made only after hashing and matching the expected public identity.
@@ -8065,6 +8066,7 @@ async function transportText(file,meta,specs){
     if(!/^metrics-part-/.test(file))rememberPublicText(file,text,meta.sha256);
     return text;
 }
+function diskCacheDiagnostics(){return {...diskReadStats,disabled:diskDisabled,pending:diskPending.size,pendingBytes:diskPendingBytes};}
 function publicationTransferStats(){
     const files=Object.entries(publicationFiles),unique=new Map();for(const [name,meta] of files){const specs=publicationTransport[name];if(transportSpec(meta,specs))for(const s of specs)unique.set(s.file,s.gzip_bytes);}
     const timing=typeof performance!=='undefined'&&typeof performance.getEntriesByType==='function'?performance.getEntriesByType('resource').filter(r=>{try{const u=new URL(r.name);return u.origin===location.origin&&(isPublicDataset(u.pathname.split('/').at(-1))||/^public-chunk-[a-f0-9]{64}\.gz$/.test(u.pathname.split('/').at(-1))||u.pathname.endsWith('/publication.json'));}catch{return false;}}):[];

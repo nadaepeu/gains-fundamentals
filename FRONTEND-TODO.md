@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.78: Expose verified persistent cache read and pending write diagnostics; production validation pending.
+
 - [x] v5.77: Measure recent synchronous dashboard render times locally; production validation pending.
 
 - [x] v5.76: Explain historical observation coverage and percentage-point comparisons; production validation pending.
