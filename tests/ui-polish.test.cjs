@@ -141,3 +141,5 @@ assert.equal(run(`migrationPoolCohort({timestamp:Date.parse("2026-12-08T00:00:00
 assert.equal(run(`migrationNewsRows({}).length`),0);
 
 assert.equal(run(`migrationCoveragePanel({})`),"");
+
+assert.equal(run(`migrationCohortDepth({pools:1,depth:{"2":{buy:{gns:0,observed:1,expected:1}}}},"2","buy").gns`),0);assert.equal(run(`migrationCohortDepth({pools:1,depth:{"2":{buy:{gns:0,observed:0,expected:1}}}},"2","buy")`),null);assert.equal(run(`migrationCohortDays({days:[{observed_at:"2999-01-01",cohorts:{}}]}).length`),0);

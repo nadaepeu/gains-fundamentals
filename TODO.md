@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.56: display observed historical and new liquidity cohorts; production validation pending.
+
 - [x] v6.55: explain accepted detail counts and investigation coverage; production validation pending.
 
 - [x] v6.54: integrate daily capital observations into news and hydrate dependencies; production validation pending.
