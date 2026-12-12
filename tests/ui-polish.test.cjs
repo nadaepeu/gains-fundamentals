@@ -161,3 +161,5 @@ assert.equal(run(`spotOverviewVolume("DEX",{},{dex_volume_pools:[{chain:"base",a
 assert.match(run(`spotMarketKpis("CEX",{band:2,CEXbuy:{gns:10,count:1,total:2},CEXsell:{gns:20,count:1,total:2}})`),/Reported 24h volume[\s\S]*GNS buy capacity[\s\S]*GNS sell capacity/);
 
 assert.match(run(`spotMarketKpis("DEX",{band:2,DEXbuy:{gns:10,count:1,total:2},DEXsell:{gns:20,count:1,total:2}})`),/Reported 24h volume[\s\S]*GNS buy capacity[\s\S]*GNS sell capacity/);
+
+assert.equal(run(`migrationMatched({before_gns:0,after_gns:5,delta_gns:5,matched_pools:1,before_pools:1,after_pools:2}).delta_gns`),5);assert.equal(run(`migrationMatched({before_gns:0,after_gns:5,delta_gns:9,matched_pools:1,before_pools:1,after_pools:2})`),null);

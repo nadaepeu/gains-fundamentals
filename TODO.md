@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.66: display pairwise matched historical liquidity changes; production validation pending.
+
 - [x] v6.65: clarify shared market summary methodology; production validation pending.
 
 - [x] v6.64: align detailed CEX and DEX market summaries; production validation pending.
