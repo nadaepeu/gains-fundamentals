@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.53: display observed pool creation cohorts; production validation pending.
+
 - [x] v6.52: display observed LP principal and modeled depth; production validation pending.
 
 - [x] v6.51: display validated case wallet transfer evidence; production validation pending.

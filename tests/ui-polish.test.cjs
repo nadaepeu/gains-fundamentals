@@ -135,3 +135,5 @@ assert.match(run(`capitalMigrationLeads()`),/Reported transaction leads/);assert
 assert.deepEqual(Array.from(run(`migrationFundingRows({})`)),[]);assert.equal(run(`migrationAsset(migrationBaseUsdc)[1]`),6);assert.equal(run(`migrationRaw("0")`),true);assert.equal(run(`migrationRaw("-1")`),false);
 
 assert.equal(run(`migrationDecimal("1E-8")`),true);assert.equal(run(`migrationDecimal("Infinity")`),false);assert.equal(run(`migrationPositionRows({}).length`),0);
+
+assert.equal(run(`migrationPoolCohort({timestamp:Date.parse("2026-12-08T00:00:00Z")/1000})`),"Announcement date · order unknown");assert.equal(run(`migrationPoolRows({}).length`),0);
