@@ -682,7 +682,8 @@ function dailyFundNewsPanel(){
     const receipts=evidence.rows.map(r=>({...r,source:'Vault: '+r.vault.vault,recipient:r.role==='treasury'?'DAO treasury':r.role==='operating'?'Operating wallet':null,scope:'Vault collateral receipt · purpose unverified'}));
     const retained=fundNewsMerge(walletRows,receipts),selected=newsView==='funds'?fundNewsDate:'today';
     const rows=fundNewsToday(retained,Date.now(),data.observed_at,selected);
-    const dates=[...new Set(retained.filter(r=>Number.isSafeInteger(r.timestamp)&&r.timestamp*1000<=Math.min(Date.now(),Date.parse(data.observed_at))).map(r=>localTimestamp(r.timestamp*1000).slice(0,10)))].sort().reverse();
+    const dateRows=newsView==='funds'?[...retained,...fundNewsClaimRows(),...fundNewsLegacyRows(),...fundNewsExecutedRows(timelockGroups()),...fundNewsSupplyRows(protocolFlowRows(report,'all'))]:retained;
+    const dates=[...new Set(dateRows.filter(r=>Number.isSafeInteger(r.timestamp)&&r.timestamp*1000<=Math.min(Date.now(),Date.parse(data.observed_at))).map(r=>localTimestamp(r.timestamp*1000).slice(0,10)))].sort().reverse();
     const choices=[['today','Today'],...new Set([...dates,...(selected==='today'?[]:[selected])])].map(x=>Array.isArray(x)?x:[x,x]);
     const controls=newsView==='funds'?selector('fundNewsDate',choices,selected):'';
     const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
@@ -690,10 +691,12 @@ function dailyFundNewsPanel(){
         controls+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
         fundNewsTotalsPanel(rows)+(rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
 }
+function fundNewsClaimRows(){return arr(recentFundGovernance?.events).filter(r=>r.kind==='claim'&&r.role==='governance_claim');}
+function fundNewsLegacyRows(){return ['polygon','arbitrum'].flatMap(network=>arr(developmentFeeEvidence(network).rows).map(r=>({...r,chain:network})));}
 function fundNewsClaimPanel(){
     const selected=newsView==='funds'?fundNewsDate:'today',filter=rows=>fundNewsToday(rows,Date.now(),data.observed_at,selected);
-    const claims=filter(arr(recentFundGovernance?.events).filter(r=>r.kind==='claim'&&r.role==='governance_claim'));
-    const legacy=['polygon','arbitrum'].flatMap(network=>arr(developmentFeeEvidence(network).rows).map(r=>({...r,chain:network})));
+    const claims=filter(fundNewsClaimRows());
+    const legacy=fundNewsLegacyRows();
     const dev=filter(legacy);
     return panel('Fee claim news','Retained claim evidence, separate from wallet transfer totals. Legacy development claims are candidates, not verified payroll.',(claims.length?table(['Time','Network','Collateral','Claimed units','Transaction'],claims,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),esc(r.vault||'Collateral '+r.collateral_index),vaultAmount(r.claimed_units),txLink(r.chain,r.transaction)]):'<p class="sub">No retained governance claims for this date; coverage may be incomplete.</p>')+(dev.length?table(['Time','Network','Development DAI','Governance DAI','Transaction'],dev,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),esc(signedWalletRawUnits(r.development_dai_raw,18)),esc(signedWalletRawUnits(r.governance_dai_raw,18)),txLink(r.chain,r.transaction)]):'<p class="sub">No retained legacy claim candidates for this date.</p>'));
 }

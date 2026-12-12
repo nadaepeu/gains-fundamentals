@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.25: include claim and execution-only dates in fund news selector; production validation pending.
+
 - [x] v6.24: validate fund news log identities before merging; production validation pending.
 
 - [x] v6.23: show retained wallet-ledger GNS mint and burn news with scope warnings; production validation pending.
