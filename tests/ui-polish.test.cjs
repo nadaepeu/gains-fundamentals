@@ -147,3 +147,5 @@ assert.equal(run(`migrationCohortDepth({pools:1,depth:{"2":{buy:{gns:0,observed:
 assert.equal(run(`migrationCamelotPanel({})`),"");assert.equal(run(`migrationCohortSeries([{day:"2026-12-10",cohorts:{}}],"all_observed","2","buy")[0].value`),null);
 
 assert.equal(run(`migrationGroupKeys([{concentration:{chain:{base:{},arbitrum:{}}}}],"chain").join(",")`),"arbitrum,base");assert.equal(run(`migrationGroupPanel({},"chain")`),"");
+
+assert.equal(run(`migrationGroupKeys([{concentration:{venue:{Uniswap:{},Camelot:{}}}}],"venue").join(",")`),"Camelot,Uniswap");

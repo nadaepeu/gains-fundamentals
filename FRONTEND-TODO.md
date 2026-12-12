@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.59: display historical liquidity distribution by DEX; production validation pending.
+
 - [x] v6.58: display historical liquidity distribution by network; production validation pending.
 
 - [x] v6.57: compare depth with and without main Camelot; production validation pending.
