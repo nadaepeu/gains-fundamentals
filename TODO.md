@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.59: Summarize identified POL principal and conservative modeled share; production validation pending.
+
 - [x] v5.58: Show percentage-point changes in matched liquidity distribution; production validation pending.
 
 - [x] v5.57: Compare historical concentration shares on matched endpoint cohorts; production validation pending.

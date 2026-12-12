@@ -59,3 +59,5 @@ assert.equal(run('dexSwapFeeRows([{kind:"lb_v2_1",windows:[{fee_evidence:"lb_swa
 assert.equal(run(`dexHistoricalConcentration(new Map([["a",{gns:100,quote_usd:200,bands:{10:{gns:20,quote_usd:40}}}]]),new Map([["a",{gns:100,quote_usd:200,bands:{10:{gns:30,quote_usd:60}}}]]))[3].ge`),30);
 
 assert.match(run(`dexHistoricalDistributionPanel(...fixture.aggregates.dex_liquidity_history.days)`),/Share change \(pp\)/);
+
+assert.equal(run(`dexOwnershipSummary([{gns:5,r:{g:25}},{gns:null,r:{g:75}}]).minimum`),5);
