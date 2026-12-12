@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.50: link reported case transaction leads with explicit verification limits; production validation pending.
+
 - [x] v6.49: show capital pathway verification stages without inferred attribution; production validation pending.
 
 - [x] v6.48: add Base pool and LP NFT investigation targets; production validation pending.

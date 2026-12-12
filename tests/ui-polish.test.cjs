@@ -129,3 +129,5 @@ assert.equal(run(`capitalMigrationSummary({status:"local_case_summary"})`),null)
 assert.match(run(`capitalMigrationCase()`),/6884690/);assert.match(run(`capitalMigrationCase()`),/ownership and funding origin unverified/);
 
 assert.match(run(`capitalMigrationStages()`),/Investigation stages, not confirmed links/);
+
+assert.match(run(`capitalMigrationLeads()`),/Reported transaction leads/);assert.match(run(`capitalMigrationLeads()`),/0x647ced45/);
