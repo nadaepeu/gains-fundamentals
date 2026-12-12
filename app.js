@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.57';
+const DASHBOARD_VERSION='5.58';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -4038,11 +4038,11 @@ function dexHistoricalDistribution(from,to,group){
         const row=groups.get(id)||{id,n:0,gnsStart:0,gnsEnd:0,quoteStart:0,quoteEnd:0};row.n++;row.gnsStart+=value(x,'gns');row.gnsEnd+=value(y,'gns');row.quoteStart+=value(x,'quote_usd');row.quoteEnd+=value(y,'quote_usd');groups.set(id,row);
     }
     const rows=[...groups.values()],gs=rows.reduce((s,r)=>s+r.gnsStart,0),ge=rows.reduce((s,r)=>s+r.gnsEnd,0);
-    return rows.sort((a,b)=>b.gnsEnd-a.gnsEnd).map(r=>({...r,shareStart:gs>0?100*r.gnsStart/gs:null,shareEnd:ge>0?100*r.gnsEnd/ge:null}));
+    return rows.sort((a,b)=>b.gnsEnd-a.gnsEnd).map(r=>({...r,shareStart:gs>0?100*r.gnsStart/gs:null,shareEnd:ge>0?100*r.gnsEnd/ge:null,shareChange:gs>0&&ge>0?100*(r.gnsEnd/ge-r.gnsStart/gs):null}));
 }
 function dexHistoricalDistributionPanel(from,to){
     if(from.day>to.day)return '';
-    const render=group=>{const rows=dexHistoricalDistribution(from,to,group);return rows.length?table([group==='chain'?'Network':'DEX','Pools','GNS start','GNS end','GNS change','GNS share start','GNS share end','Quote USD change'],rows,r=>[esc(group==='chain'?chain(r.id):r.id),r.n,vaultAmount(r.gnsStart),vaultAmount(r.gnsEnd),vaultAmount(r.gnsEnd-r.gnsStart),r.shareStart===null?'—':pct(r.shareStart),r.shareEnd===null?'—':pct(r.shareEnd),vaultDollar(r.quoteEnd-r.quoteStart)]):'<p class="empty">No comparable priced full profiles with this attribution.</p>';};
+    const render=group=>{const rows=dexHistoricalDistribution(from,to,group);return rows.length?table([group==='chain'?'Network':'DEX','Pools','GNS start','GNS end','GNS change','GNS share start','GNS share end','Share change (pp)','Quote USD change'],rows,r=>[esc(group==='chain'?chain(r.id):r.id),r.n,vaultAmount(r.gnsStart),vaultAmount(r.gnsEnd),vaultAmount(r.gnsEnd-r.gnsStart),r.shareStart===null?'—':pct(r.shareStart),r.shareEnd===null?'—':pct(r.shareEnd),r.shareChange===null?'—':fmt(r.shareChange,2),vaultDollar(r.quoteEnd-r.quoteStart)]):'<p class="empty">No comparable priced full profiles with this attribution.</p>';};
     return `<h3>Liquidity distribution changes</h3><p class="sub">Full principal of the same priced pools at both dates, grouped independently by network and DEX. Shares refer to the matched GNS inventory, not total market custody. New or missing pools are excluded; quote USD changes include price movements. This is not evidence of cross-chain transfers or actual LP migration.</p><h4>By network</h4>${render('chain')}<h4>By DEX</h4>${render('venue')}`;
 }
 // Fix pool identity and coverage at both endpoints; a missing interior value

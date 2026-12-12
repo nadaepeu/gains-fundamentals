@@ -57,3 +57,5 @@ assert.equal(run('dexEventAmount([{gns:"1E999999"}],"gns")'),null);
 assert.equal(run('dexSwapFeeRows([{kind:"lb_v2_1",windows:[{fee_evidence:"lb_swap_event_v1",days:[{actions:{buy:{fees:{total_gns:"1",total_quote:"0",dex_protocol_gns:"0.2",dex_protocol_quote:"0",lp_gns:"0.8",lp_quote:"0"}}}}]},{days:[]}]}])[0].amount("lp_gns")'),'0.8');
 
 assert.equal(run(`dexHistoricalConcentration(new Map([["a",{gns:100,quote_usd:200,bands:{10:{gns:20,quote_usd:40}}}]]),new Map([["a",{gns:100,quote_usd:200,bands:{10:{gns:30,quote_usd:60}}}]]))[3].ge`),30);
+
+assert.match(run(`dexHistoricalDistributionPanel(...fixture.aggregates.dex_liquidity_history.days)`),/Share change \(pp\)/);
