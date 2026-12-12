@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.38';
+const DASHBOARD_VERSION='6.39';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6658,18 +6658,22 @@ function fundNewsWeekPanel(retained,selected){
     const days=new Set(rows.map(r=>localTimestamp(r.timestamp*1000).slice(0,10))).size;
     return researchDetails('news/fund-week','Seven-day observed wallet movement summary',()=>`<p class="sub">Seven local calendar dates ending on the selected date. ${rows.length} retained movements on ${days}/7 dates; dates without observations are not confirmed inactive. Same movement filters as above. No historical USD conversion without verified transaction-date prices.</p>`+fundNewsTotalsPanel(rows));
 }
+function fundNewsMovementHeadline(r){
+    const amount=signedWalletRawUnits(r.raw,r.decimals),asset=walletKnownToken(r)||'token';
+    return `${r.source||'External address'} → ${r.recipient||'External address'}${amount===null?'':' · '+amount+' '+asset}`;
+}
 function fundNewsTimelineRows(movements,claims,legacy,executions,supply){
     const groups=new Map();
     for(const [kind,rows] of [['Wallet / collateral movement',movements],['Governance claim',claims],['Development claim candidate',legacy],['Timelock executed',executions],['GNS supply movement',supply]])for(const r of rows){
         const tx=r.terminal_transaction||r.transaction;if(!r.chain||!/^0x[0-9a-f]{64}$/i.test(tx||'')||!Number.isSafeInteger(r.timestamp)||r.timestamp<=0)continue;
-        const key=r.chain+'/'+tx.toLowerCase(),g=groups.get(key)||{chain:r.chain,transaction:tx.toLowerCase(),timestamp:r.timestamp,kinds:new Set(),conflict:false};
-        if(g.timestamp!==r.timestamp)g.conflict=true;g.kinds.add(kind);groups.set(key,g);
+        const key=r.chain+'/'+tx.toLowerCase(),g=groups.get(key)||{chain:r.chain,transaction:tx.toLowerCase(),timestamp:r.timestamp,kinds:new Set(),movements:[],conflict:false};
+        if(g.timestamp!==r.timestamp)g.conflict=true;g.kinds.add(kind);if(kind==='Wallet / collateral movement')g.movements.push(r);groups.set(key,g);
     }
     return [...groups.values()].filter(r=>!r.conflict).sort((a,b)=>b.timestamp-a.timestamp||a.transaction.localeCompare(b.transaction));
 }
 function fundNewsTimelinePanel(movements,selected){
     const rows=fundNewsToday(fundNewsTimelineRows(movements,fundNewsClaimRows(),fundNewsLegacyRows(),fundNewsExecutedRows(timelockGroups()),fundNewsSupplyRows(protocolFlowRows(recentFundGovernance,'all'))),Date.now(),data.observed_at,selected);
-    return '<h3>Chronological protocol activity</h3><p class="sub">One row per chain and transaction, newest first. Multiple evidence categories may describe the same transaction; totals remain in the detailed sections. Conflicting timestamps excluded.</p>'+(rows.length?table(['Time','Network','Observed evidence','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),esc([...r.kinds].join(' · ')),txLink(r.chain,r.transaction)]):'<p class="sub">No eligible retained activity for this date.</p>');
+    return '<h3>Chronological protocol activity</h3><p class="sub">One row per chain and transaction, newest first. Multiple evidence categories may describe the same transaction; totals remain in the detailed sections. Conflicting timestamps excluded.</p>'+(rows.length?table(['Time','Network','Observed evidence','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),esc([...r.kinds].join(' · '))+(r.movements.length?'<br>'+r.movements.map(x=>esc(fundNewsMovementHeadline(x))).join('<br>'):''),txLink(r.chain,r.transaction)]):'<p class="sub">No eligible retained activity for this date.</p>');
 }
 function dailyFundNewsPanel(){
     const report=recentFundGovernance,walletRows=fundNewsWalletRows(report);

@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.39: add wallet movement headlines to grouped transaction news; production validation pending.
+
 - [x] v6.38: add seven-day native-unit wallet summaries with explicit observed-date coverage; production validation pending.
 
 - [x] v6.37: filter fund movements by token identity and observed classification; production validation pending.
