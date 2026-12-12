@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.57: compare depth with and without main Camelot; production validation pending.
+
 - [x] v6.56: display observed historical and new liquidity cohorts; production validation pending.
 
 - [x] v6.55: explain accepted detail counts and investigation coverage; production validation pending.
