@@ -18,9 +18,9 @@ const run=s=>vm.runInContext(s,ctx);
  assert.equal(run('routeMetricsReady("news")'),true);assert.equal(run('routeMetricsReady("treasury")'),false);
  assert.equal(run('routeMetricsReady("trading")'),false);assert.equal(run('routeNeedsArchive("news")'),true);
  // The route guard must not paint missing required fields as absent data.
- run('location.hash="#treasury";render()');assert.match(get('notice').textContent,/Loading required metrics/);
+ run('location.hash="#trading";render()');assert.match(get('notice').textContent,/Loading required metrics/);
  run('showUpdate=()=>{};render=()=>{if(!routeMetricsReady(currentRoute()))throw Error("Partial render")};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;checkUpdates=async()=>{}');
- loads.length=0;await run('load(false,false,"treasury")');assert.equal(run('routeMetricsReady("treasury")'),true);assert.equal(run('autoRefresh'),false);assert.ok(!loads.includes('metrics.json'),'pinned navigation must not fetch a newer core');
+ loads.length=0;await run('load(false,false,"trading")');assert.equal(run('routeMetricsReady("trading")'),true);assert.equal(run('autoRefresh'),false);assert.ok(!loads.includes('metrics.json'),'pinned navigation must not fetch a newer core');
  assert.ok(!newsLoads.filter(f=>f.startsWith('metrics-part-')).some(f=>loads.includes(f)),'already verified pieces must not refetch');
  const fullExpected=await require('./metrics-fixture.cjs').readMetricsFixture(root);
  assert.equal(await run('ensureFullMetrics()'),true);assert.equal(run('overviewMetricsOnly'),false);assert.deepEqual(JSON.parse(run('loadedMetricsText')),fullExpected);

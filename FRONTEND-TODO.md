@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.30: test route hydration guard on still deferred trading fields; production validation pending.
+
 - [x] v6.29: load timelock and token identity dependencies for fund news; production validation pending.
 
 - [x] v6.28: exercise fund news navigation and report browser checks independently; production validation pending.
