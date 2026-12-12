@@ -87,3 +87,5 @@ html=run('developmentFeeCombinedPanel()');assert.match(html,/925438\.15398340110
 arb.rows[0].block=101;html=run('developmentFeeCombinedPanel()');assert.match(html,/73385\.570017070987361809/);assert.doesNotMatch(html,/925438\.153983401101861809/);assert.match(html,/1 \/ 2 networks with retained receipt candidates/);assert.match(html,/Unavailable/);
 h.rows=[];h.retained_candidates=0;html=run('developmentFeeCombinedPanel()');assert.match(html,/0 \/ 2 networks with retained receipt candidates/);assert.match(html,/Development DAI · observed subtotal<\/div><div class="value"[^>]*>—<\/div>/);
 console.log('Combined native DAI claim subtotals: exact amounts, independent chain identity, invalid pins and missing evidence passed.');
+
+h.coverage={status:"observed",start:10,end:100,reviewed_blocks:1,requested_blocks:91,next_gap:[11,100]};assert.match(run("developmentFeeClaimsPanel()"),/RPC block range details/);

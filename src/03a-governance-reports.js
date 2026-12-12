@@ -282,7 +282,7 @@ function developmentFeeCoverage(h,network='Polygon'){
     const gap=c.next_gap,validGap=Array.isArray(gap)&&gap.length===2&&gap.every(integer)&&gap[0]>=c.start&&gap[1]>=gap[0]&&gap[1]<=c.end;
     if(c.reviewed_blocks===c.requested_blocks?gap!==null:(!validGap||gap[1]-gap[0]+1>c.requested_blocks-c.reviewed_blocks))return callout('Invalid '+network+' recovery coverage; percentage withheld.');
     const pct=c.reviewed_blocks/c.requested_blocks*100;
-    return kpis(kpi('Discovery coverage',pct>0&&pct<0.0001?'<0.0001%':pct.toFixed(4)+'%',fmt(c.reviewed_blocks,0)+' / '+fmt(c.requested_blocks,0)+' blocks'),kpi('Configured target',fmt(c.start,0)+' – '+fmt(c.end,0),'Inclusive '+network+' blocks'),kpi('Next gap',validGap?fmt(gap[0],0)+' – '+fmt(gap[1],0):'None','Retained windows at snapshot pin'))+'<p class="sub">Coverage is outgoing DAI discovery only, not payment completeness or verified contract operating bounds.</p>';
+    return kpis(kpi('Discovery coverage',pct>0&&pct<0.0001?'<0.0001%':pct.toFixed(4)+'%',fmt(c.reviewed_blocks,0)+' / '+fmt(c.requested_blocks,0)+' blocks'))+'<details class="holdings-detail"><summary>RPC block range details</summary>'+kpis(kpi('Configured target',fmt(c.start,0)+' – '+fmt(c.end,0),'Inclusive '+network+' blocks'),kpi('Next gap',validGap?fmt(gap[0],0)+' – '+fmt(gap[1],0):'None','Retained windows at snapshot pin'))+'</details>'+'<p class="sub">Coverage is outgoing DAI discovery only, not payment completeness or verified contract operating bounds.</p>';
 }
 function arbitrumDevelopmentResearchPanel(){
     const storage='0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c',trading='0x2f67a8d26f370b922b31b199c7946c3ed53c10c6';
