@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.35';
+const DASHBOARD_VERSION='5.36';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2651,9 +2651,20 @@ function developmentMonthlySummary(h,rows,end){
     return {months:summaries,full:true};
 }
 // Protocol-side DAI receipts, separate from ordinary wallet transfers and payroll.
+// The index is a lead-discovery service, never an accounting denominator.
+function developmentFeeIndexPanel(h,network){
+    const q=h?.indexed_discovery,c=h?.coverage;
+    if(q==null)return '';
+    const integer=Number.isSafeInteger;
+    if(q.schema!==1||c?.status!=='observed'||q.start!==c.start||q.end!==c.end||![q.start,q.end,q.next_block,q.requests,q.hints,q.pending,q.reviewed].every(integer)||q.start<1||q.end<q.start||q.next_block<q.start||q.next_block>q.end+1||[q.requests,q.hints,q.pending,q.reviewed].some(v=>v<0)||q.pending+q.reviewed!==q.hints)return callout('Invalid indexed discovery evidence; status withheld.');
+    const pin=arr(data.chains).find(r=>r.chain===network);
+    if(!integer(pin?.block)||q.next_block-1>pin.block)return callout('Indexed discovery exceeds snapshot pin; status withheld.');
+    const traversed=q.next_block-q.start,requested=q.end-q.start+1;
+    return '<details class="holdings-detail"><summary>Indexed claim discovery · '+fmt(q.hints,0)+' hints / '+fmt(q.pending,0)+' pending</summary>'+kpis(kpi('Explorer range traversed',(100*traversed/requested).toFixed(4)+'%',fmt(traversed,0)+' / '+fmt(requested,0)+' blocks · not RPC coverage'),kpi('Claim call hints',fmt(q.hints,0),'Explorer-reported direct calls'),kpi('Reviewed hints',fmt(q.reviewed,0),'RPC-reviewed blocks · not matched payments'),kpi('Pending hints',fmt(q.pending,0),'Awaiting independent review'))+'<p class="sub">Explorer index traversal is separate from independently retained outgoing DAI scan coverage. Index results may omit transactions. No payment or compensation is inferred from a hint.</p></details>';
+}
 function developmentFeeClaimsPanel(network='polygon'){
     const arb=network==='arbitrum',label=arb?'Arbitrum':'Polygon',h=arb?a().arbitrum_development_fee_claims:a().development_fee_claims,storage=arb?'0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c':'0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset=arb?'0xda10009cbd5d07dd0cecc66161fc93d7c9000da1':'0x8f3cf7ad23cd3cadbd9735aff958023239c6a063';
-    const sources=developmentFeeCoverage(h,label)+'<p class="sub">'+(arb?link('https://arbiscan.io/token/'+asset+'?a='+storage,'Legacy storage DAI transfers'):link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical v5 source'))+' · '+addressLink(network,storage,arb?'Arbitrum legacy trading storage':'Polygon v5 trading storage')+'</p>';
+    const sources=developmentFeeCoverage(h,label)+developmentFeeIndexPanel(h,network)+'<p class="sub">'+(arb?link('https://arbiscan.io/token/'+asset+'?a='+storage,'Legacy storage DAI transfers'):link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical v5 source'))+' · '+addressLink(network,storage,arb?'Arbitrum legacy trading storage':'Polygon v5 trading storage')+'</p>';
     const title='Historical development fund · '+(arb?'Arbitrum legacy':'Polygon v5');
     const scope=(arb?'Stable proxy implementation checked at adjacent block pins. Arbitrum deployed fee semantics unverified. ':'')+'Direct claimFees DAI candidates with matching historical counters and receipts. Source/deployed bytecode equivalence is unverified. Not salary or personal income; other versions, token mints and internal calls excluded.';
     const valid=h?.schema===1&&h.chain===network&&h.storage===storage&&h.asset===asset&&h.decimals===18&&h.status==='observed'&&Number.isSafeInteger(h.retained_candidates)&&h.retained_candidates>=0&&Number.isSafeInteger(h.scan_windows)&&h.scan_windows>0&&Array.isArray(h.rows)&&h.rows.length<=500&&h.rows.length===Math.min(h.retained_candidates,500);

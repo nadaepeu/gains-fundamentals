@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.36: Separate indexed claim-discovery and RPC evidence progress on the previous-team panels; validated scope, counters and snapshot pin. No indexed hints counted as payments.
+
 - [x] v5.35: Separate Arbitrum historical development fee candidate panel, exact native monthly totals and scan coverage; no personal compensation inference.
 
 - [x] v5.34: Equal-input sell execution with distinct fee and conversion scope; independent partial revenue coverage beside provider valuation, previous complete reference in KPI. No proxy valuation or executable routing.

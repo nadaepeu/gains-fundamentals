@@ -45,3 +45,10 @@ assert.match(run('arbitrumDevelopmentResearchPanel()'),/receipt candidates are d
 ctx.fixture.chains[1].block=9;assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/totals withheld/);
 ctx.fixture.chains[1].block=100;ctx.fixture.aggregates.arbitrum_development_fee_claims.chain='polygon';assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/not yet available/);
 console.log('Arbitrum candidate chain identity, native amounts, block pin and links passed.');
+// Indexed discovery is explicitly separate from the RPC coverage and receipt amounts.
+const arb=ctx.fixture.aggregates.arbitrum_development_fee_claims;arb.chain='arbitrum';
+arb.indexed_discovery={schema:1,start:10,end:100,next_block:50,requests:3,hints:4,pending:3,reviewed:1};
+html=run('developmentFeeClaimsPanel("arbitrum")');assert.match(html,/Indexed claim discovery/);assert.match(html,/43\.9560%/);assert.match(html,/not RPC coverage/);assert.match(html,/not matched payments/);assert.match(html,/1\.000000000000000000/);
+arb.indexed_discovery.pending=5;assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/Invalid indexed discovery evidence/);
+arb.indexed_discovery.pending=3;arb.indexed_discovery.next_block=101;ctx.fixture.chains[1].block=99;assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/exceeds snapshot pin/);
+console.log('Indexed discovery scope, counters, pin and separation from fee receipts passed.');
