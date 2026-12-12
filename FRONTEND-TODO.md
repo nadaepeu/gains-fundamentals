@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.48: add Base pool and LP NFT investigation targets; production validation pending.
+
 - [x] v6.47: validate capital migration summary and display evidence counts; production validation pending.
 
 - [x] v6.46: add dedicated Delisting Watch capital migration view; production validation pending.

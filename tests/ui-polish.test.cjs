@@ -125,3 +125,5 @@ assert.match(run(`fundNewsMovementHeadline({source:"DAO treasury",recipient:"Ope
 assert.match(run(`(()=>{const old=data;try{data={aggregates:{}};return capitalMigrationPanel()}finally{data=old}})()`),/Missing evidence is not zero migration/);assert.ok(run(`distributionTabs.some(x=>x[0]==="capital-migration")`));
 
 assert.equal(run(`capitalMigrationSummary({status:"local_case_summary"})`),null);assert.equal(run(`capitalMigrationSummary({status:"local_case_summary",chain:"base",pool:migrationCasePool,wallet:migrationCaseWallet,confirmed_ceiling:20,transfer_rows:0,unavailable_receipts:0,bridge_candidates:0,pool_event_rows:0,factory_windows:0,verified_cex_deployed_raw:null},19)`),null);assert.equal(run(`capitalMigrationSummary({status:"local_case_summary",chain:"base",pool:migrationCasePool,wallet:migrationCaseWallet,confirmed_ceiling:20,transfer_rows:0,unavailable_receipts:0,bridge_candidates:0,pool_event_rows:0,factory_windows:0,verified_cex_deployed_raw:null},20).transfer_rows`),0);
+
+assert.match(run(`capitalMigrationCase()`),/6884690/);assert.match(run(`capitalMigrationCase()`),/ownership and funding origin unverified/);
