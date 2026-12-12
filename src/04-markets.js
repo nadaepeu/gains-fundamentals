@@ -302,8 +302,21 @@ function reviewedEarningsCell(g,p){
     const eligible=complete&&net>0&&cap>0&&v>0&&q.operator_reviewed_status==='estimate_available'&&q.market_cap_basis&&q.market_cap_basis===g.market_cap_basis&&g.valuation_scope_eligible===true&&Math.abs(v-cap/net*n/365)<=Math.max(1e-8,v*1e-6);
     return {days:valid?count+' / '+n:'—',net,multiple:eligible?v:null,status:eligible?'Operator-reviewed estimate':complete&&net!==null&&net<=0?'Nonpositive earnings':valid&&!complete?'Incomplete earnings days':'Unverified earnings or valuation'};
 }
+function reviewedPeHistoryRows(raw,p,observed,basis){
+    const n=overviewPeriodDays(p),end=String(observed||'').slice(0,10),seen=new Set(),duplicates=new Set(),rows=[];
+    if(!n||!basis||!Number.isFinite(Date.parse(end)))return [];
+    for(const r of arr(raw)){if(!r||!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||!Number.isFinite(Date.parse(r.day))||new Date(Date.parse(r.day)).toISOString().slice(0,10)!==r.day||r.day>=end)continue;
+        if(seen.has(r.day))duplicates.add(r.day);seen.add(r.day);
+        const q=r.periods?.[p],cap=num(r.market_cap_usd),net=num(q?.net_earnings_usd),v=num(q?.p_e_estimate);
+        if(r.market_cap_basis===basis&&cap>0&&net>0&&v>0&&q?.reviewed_days===n&&Math.abs(v-cap/net*n/365)<=Math.max(1e-8,v*1e-6))rows.push({day:r.day,pe:v});
+    }return rows.filter(r=>!duplicates.has(r.day)).sort((a,b)=>a.day.localeCompare(b.day));
+}
+function reviewedPeHistoryPanel(g){
+    const raw=a().reviewed_pe_history?.rows,p=valuationPeriod==='all'?'365d':valuationPeriod,rows=reviewedPeHistoryRows(raw,p,data.observed_at,g.market_cap_basis);
+    return chart('Historical reviewed P/E · '+p,rows,'pe',mul)+'<p class="sub">Date-matched market cap and preceding completed earnings days; unavailable dates are not interpolated.</p>';
+}
 function reviewedEarningsPanel(g=gains()){
-    return panel('Reviewed earnings & P/E','Operator-reviewed estimates only, not independently verified P/E. Revenue is not earnings. Short periods are annualized.',table(['Period','Reviewed days','Net earnings','Estimated P/E','Status'],['1d','7d','30d','365d'],p=>{const r=reviewedEarningsCell(g,p);return [p,r.days,compact(r.net),mul(r.multiple),esc(r.status)];}));
+    return panel('Reviewed earnings & P/E','Operator-reviewed estimates only, not independently verified P/E. Revenue is not earnings. Short periods are annualized.',table(['Period','Reviewed days','Net earnings','Estimated P/E','Status'],['1d','7d','30d','365d'],p=>{const r=reviewedEarningsCell(g,p);return [p,r.days,compact(r.net),mul(r.multiple),esc(r.status)];})+researchDetails('markets/reviewed-pe-history','Historical reviewed P/E',()=>reviewedPeHistoryPanel(g)));
 }
 function allPeriodValuation(){
     const g=gains(),periods=periodOptions.map(([p,label])=>({p,label}));

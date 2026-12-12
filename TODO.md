@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.94: chart date-matched historical reviewed P/E; production validation pending.
+
 - [x] v5.93: display operator-reviewed earnings and P/E separately; production validation pending.
 
 - [x] v5.92: focus GNS Markets overview on CEX, DEX and Silo; relocate aggregate holdings and treasury GNS evidence; production visual validation pending.
