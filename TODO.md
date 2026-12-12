@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.87: Expose indexed traversal and hint review progress without opening diagnostics; production validation pending.
+
 - [x] v5.86: Collapse technical development fund RPC block ranges; production validation pending.
 
 - [x] v5.81: Display local observation timestamps and hourly chart labels while retaining UTC accounting dates; production validation pending.
