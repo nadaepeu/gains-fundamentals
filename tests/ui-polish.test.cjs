@@ -51,3 +51,5 @@ assert.match(run(`spotOverviewComparison({band:2,CEXbuy:{quotes:{EUR:10}},CEXsel
 assert.match(run(`gnsSpotMarketsOverview.toString()`),/historicalVenueDepthPanel\('all'\)/);
 
 assert.match(run(`gnsSpotMarketsOverview.toString()`),/g.utilization_pct/);
+
+assert.deepEqual(JSON.parse(run(`JSON.stringify(spotOverviewVolume("CEX",{},{ticker_rows:[{venue:"X",quote_currency:"EUR",status:"observed",volume_quote:0},{venue:"Y",quote_currency:"USDT",status:"observed",volume_quote:20}]}))`)).groups.map(r=>[r.currency,r.value]),[["EUR",0],["USDT",20]]);
