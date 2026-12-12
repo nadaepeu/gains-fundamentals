@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.68: show network and DEX observed depth shares; production validation pending.
+
 - [x] v6.67: display validated pool liquidity concentration; production validation pending.
 
 - [x] v6.66: display pairwise matched historical liquidity changes; production validation pending.

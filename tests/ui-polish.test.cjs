@@ -165,3 +165,5 @@ assert.match(run(`spotMarketKpis("DEX",{band:2,DEXbuy:{gns:10,count:1,total:2},D
 assert.equal(run(`migrationMatched({before_gns:0,after_gns:5,delta_gns:5,matched_pools:1,before_pools:1,after_pools:2}).delta_gns`),5);assert.equal(run(`migrationMatched({before_gns:0,after_gns:5,delta_gns:9,matched_pools:1,before_pools:1,after_pools:2})`),null);
 
 assert.equal(run(`migrationPoolShareRows({pool_shares:[{band:"2",side:"buy",observed:1,expected:2,total_gns:5,shares:[{chain:"base",pool:migrationCasePool,gns:5,share_pct:100}]}]},"2","buy").length`),1);assert.equal(run(`migrationPoolShareRows({},"2","buy").length`),0);
+
+assert.equal(run(`migrationGroupShare({},"chain","base","2","buy")`),null);assert.equal(run(`(()=>{const g={pools:1,depth:{"2":{buy:{gns:5,observed:1,expected:1,share_pct:100}}}};return migrationGroupShare({cohorts:{all_observed:g},concentration:{chain:{base:g}}},"chain","base","2","buy")})()`),100);
