@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.34: expose individual venue depth and native quote contributions; production validation pending.
+
 - [x] v6.33: show DEX network and venue coverage by trade direction; production validation pending.
 
 - [x] v6.32: identify contributing and unavailable CEX pairs by selected band; production validation pending.

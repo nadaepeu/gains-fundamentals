@@ -97,3 +97,5 @@ assert.match(run(`spotOverviewVolumeText("CEX",{},{ticker_rows:[{venue:"X",quote
 assert.match(run(`spotCoverageLine([{type:"CEX",label:"Binance",depth:(b,s)=>s==="buy"?{g:0}:null},{type:"CEX",label:"MEXC",depth:()=>null}],"CEX",2)`),/Buy: Binance · Sell: None · Neither side: MEXC/);
 
 assert.equal(run(`spotDexCoverage([{type:"DEX",source:{chain:"base",venue:"X"},depth:(b,s)=>s==="sell"?{g:0}:null}],2)[0].sell`),1);
+
+assert.match(run(`spotVenueContributions([{type:"CEX",label:"Example",source:{quote_currency:"EUR"},fresh:true,depth:()=>({g:0,q:0,status:"Returned band"})}],"CEX",2)`),/0 EUR/);

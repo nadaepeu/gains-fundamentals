@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.33';
+const DASHBOARD_VERSION='6.34';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7387,9 +7387,13 @@ function spotDexCoverage(rows,band){
     return [...groups.values()].sort((a,b)=>a.chain.localeCompare(b.chain)||a.venue.localeCompare(b.venue));
 }
 function spotDexCoveragePanel(rows,band){const groups=spotDexCoverage(rows,band);return groups.length?'<h3>DEX coverage by network and venue</h3>'+table(['Network','Venue','Buy pools','Sell pools'],groups,r=>[esc(chain(r.chain)),esc(r.venue),r.buy+'/'+r.total,r.sell+'/'+r.total]):'<p class="sub">No identified DEX pool observations.</p>';}
+function spotVenueContributions(rows,type,band){
+    const group=spotVenueCoverage(rows,type,band),cell=(r,x)=>x?(vaultAmount(x.g,'GNS')+' · '+(type==='CEX'?vaultAmount(x.q,r.source.quote_currency):vaultDollar(x.usd))+' <span class="sub">'+esc(x.status)+'</span>'):'—';
+    return table(['Venue / pair','Buy capacity / cost','Sell capacity / proceeds','Evidence'],group,r=>[esc(r.label)+(type==='DEX'?' '+addressLink(r.source.chain,r.source.address,'Pool'):''),cell(r,r.buy),cell(r,r.sell),esc(r.duplicate?'Duplicate excluded':!r.fresh?'Outside snapshot time or unavailable':r.buy||r.sell?'Observed / modeled':'No eligible depth at selected band')]);
+}
 function spotOverviewComparison(depth,rows=[]){
     const quotes=x=>Object.entries(x.quotes||{}).map(([k,v])=>vaultAmount(v,k)).join(' · ')||'—';
-    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side];return [side==='buy'?'Buy cost · +'+depth.band+'%':'Sale proceeds · −'+depth.band+'%',quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band)+spotDexCoveragePanel(rows,depth.band):''));
+    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side];return [side==='buy'?'Buy cost · +'+depth.band+'%':'Sale proceeds · −'+depth.band+'%',quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band)+spotDexCoveragePanel(rows,depth.band)+researchDetails('distribution/spot-cex-contributions','Individual CEX contributions',()=>spotVenueContributions(rows,'CEX',depth.band))+researchDetails('distribution/spot-dex-contributions','Individual DEX pool contributions',()=>spotVenueContributions(rows,'DEX',depth.band)):''));
 }
 function gnsSpotMarketsOverview(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=arr(d.rows),price=num(audit().valuation?.price_usd),supply=num(audit().four_chain_effective_supply);
