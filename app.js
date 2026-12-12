@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.70';
+const DASHBOARD_VERSION='5.71';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -5324,7 +5324,7 @@ function vaults(view=vaultView){
     if(view==='governance')return heading+pendingVaultRemovalPanel()+vaultTimelockPanel()+`<p class="sub"><a href="#timelocks">Scheduled governance operations →</a></p>`;
     if(view==='mint')return heading+liveVaultPanel('controls')+researchDetails('vault/delisting','GNS recapitalization stress',()=>vaultDelistingRisk())+`<p class="sub"><a href="#history/mint">Vault-attributed mint and burn event history →</a></p>`;
     if(view==='history')return heading+`<p class="sub">Published snapshot ${esc(dt(data.observed_at))}. Historical share returns and contract accounting may reflect epoch updates. <a href="#history">Full event history →</a></p>`+liveVaultPanel('history');
-    return heading+liveVaultPanel('overview')+`<p class="sub"><a href="#vaults/locks">LP withdrawal locks and epoch timing →</a> · <a href="#vaults/governance">Governance removals →</a> · <a href="#vaults/accounting">Detailed accounting →</a></p>`;
+    return heading+liveVaultPanel('overview')+`<p class="sub"><a href="#vaults/locks">LP withdrawal locks and epoch timing →</a> · <a href="#vaults/governance">Governance removals →</a> · <a href="#vaults/accounting">Detailed accounting →</a> · <a href="#vaults/history">Coverage history →</a> · <a href="#vaults/performance">Share returns &amp; historical APY →</a> · <a href="#trading/settlements">Vault settlement P&amp;L →</a></p>`;
 }
 const mintBurnColumns=[
   [
