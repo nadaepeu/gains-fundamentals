@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.61: Lazy render detailed historical distribution tables; production validation pending.
+
 - [x] v5.60: Expose minimum identified POL depth share for every buy and sell band; production validation pending.
 
 - [x] v5.59: Summarize identified POL principal and conservative modeled share; production validation pending.
