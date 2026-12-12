@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.83: show fixed-target recovery throughput and remaining blocks; production validation pending.
+
 - [x] v6.82: display explicitly observed network-specific worker health; production validation pending.
 
 - [x] v6.81: display post-delisting reconciliation and observed market availability; production validation pending.
