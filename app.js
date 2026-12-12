@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.59';
+const DASHBOARD_VERSION='5.60';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2340,7 +2340,7 @@ function polDepthPanel(scope=selectedChain,period=assetsPeriod){
     if(h?.schema!==1||h.methodology!==1||!current||Date.parse(current.observed_at)!==Date.parse(data.observed_at))return panel(title,help,'<p class="sub">No current same-pin POL depth attribution published. Update the Monitor and republish retained evidence.</p>');
     const pins=new Map(),duplicates=new Set();for(const c of arr(data.chains)){if(pins.has(c.chain))duplicates.add(c.chain);pins.set(c.chain,c);}for(const c of duplicates)pins.delete(c);
     const bands=VENUE_DEPTH_BANDS.map(b=>({b,sell:polDepthTotals(polDepthPoolMap(current,b,'sell',scope,pins)),buy:polDepthTotals(polDepthPoolMap(current,b,'buy',scope,pins))})),s=bands.find(r=>r.b===2).sell;
-    const rows=side=>table(['Price move','Identified POL GNS','Total GNS · matched pools','POL share · matched','All modeled CL GNS','Matched / modeled pools'],bands,r=>{const x=r[side];return [esc((side==='sell'?'−':'+')+r.b+'%'),vaultAmount(x.own),vaultAmount(x.total),pct(x.share),vaultAmount(x.measured),esc(x.matched+'/'+x.modeled)];});
+    const rows=side=>table(['Price move','Identified POL GNS','Total GNS · matched pools','POL share · matched','All modeled CL GNS','Minimum identified share','Matched / modeled pools'],bands,r=>{const x=r[side];return [esc((side==='sell'?'−':'+')+r.b+'%'),vaultAmount(x.own),vaultAmount(x.total),pct(x.share),vaultAmount(x.measured),pct(x.minimum),esc(x.matched+'/'+x.modeled)];});
     const historical=()=>{
         const views=[1,2,5,10,25].map(b=>({b,...polDepthHistory(h,b,'sell',scope,period,pins)}));
         return '<p class="sub">Daily evidence for the current matched pool cohort with complete manager enumeration at each band. Missing members or incomplete ownership coverage create gaps; new or removed positions within the same configured owner/pool can change contribution. '+esc(h.pending_days??'—')+' archive days pending. Day/week inventory controls do not turn these daily observations into hourly measurements.</p>'+views.map(v=>'<h3>−'+v.b+'% · '+v.count+' fixed pools</h3>'+chart('Identified POL sell capacity · −'+v.b+'%',v.rows,'own',x=>compactAmountLabel(x)+' GNS')+chart('POL share of matched sell capacity · −'+v.b+'%',v.rows,'share',pct)).join('');
