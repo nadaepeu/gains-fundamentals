@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.36: filter wallet movement news by network and wallet role; production validation pending.
+
 - [x] v6.35: add chronological transaction grouped protocol activity news; production validation pending.
 
 - [x] v6.34: expose individual venue depth and native quote contributions; production validation pending.
