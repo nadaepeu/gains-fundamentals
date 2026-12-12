@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.53: Add lazy per-pool daily and cumulative native fee charts; production validation pending.
+
 - [x] v5.52: Merge same-day fee observations exactly per pool; production validation pending.
 
 - [x] v5.51: Independent explicit Aerodrome fee evidence, native totals, daily details and scan coverage; no USD or recipient inference. Production verification pending.
