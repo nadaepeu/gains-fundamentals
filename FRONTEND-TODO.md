@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.67: display validated pool liquidity concentration; production validation pending.
+
 - [x] v6.66: display pairwise matched historical liquidity changes; production validation pending.
 
 - [x] v6.65: clarify shared market summary methodology; production validation pending.

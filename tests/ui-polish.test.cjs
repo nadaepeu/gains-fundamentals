@@ -163,3 +163,5 @@ assert.match(run(`spotMarketKpis("CEX",{band:2,CEXbuy:{gns:10,count:1,total:2},C
 assert.match(run(`spotMarketKpis("DEX",{band:2,DEXbuy:{gns:10,count:1,total:2},DEXsell:{gns:20,count:1,total:2}})`),/Reported 24h volume[\s\S]*GNS buy capacity[\s\S]*GNS sell capacity/);
 
 assert.equal(run(`migrationMatched({before_gns:0,after_gns:5,delta_gns:5,matched_pools:1,before_pools:1,after_pools:2}).delta_gns`),5);assert.equal(run(`migrationMatched({before_gns:0,after_gns:5,delta_gns:9,matched_pools:1,before_pools:1,after_pools:2})`),null);
+
+assert.equal(run(`migrationPoolShareRows({pool_shares:[{band:"2",side:"buy",observed:1,expected:2,total_gns:5,shares:[{chain:"base",pool:migrationCasePool,gns:5,share_pct:100}]}]},"2","buy").length`),1);assert.equal(run(`migrationPoolShareRows({},"2","buy").length`),0);
