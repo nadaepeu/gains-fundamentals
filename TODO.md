@@ -1,6 +1,8 @@
 # Gains Fundamentals — development backlog
 
 
+- [x] v5.26: Combined CEX/DEX depth graphs and native GNS comparisons for all five bands; coverage, stale/duplicate guards, common reference USD equivalents (not quote amounts).
+
 - [x] v5.25: Standardized CEX/DEX venue depth tables at ±1/2/5/10/25%, native currencies separate, older 2% observations supported; expanded historical band controls and replayed delisting flow coverage. Production verification pending.
 Maintain with each release; distinguish implementation from live verification.
 
@@ -355,3 +357,8 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v5.09: Public founder/development-fund and team compensation disclosures; recurring external payment candidates and monthly transaction evidence (not salary attribution). Fix escaped circulation change markup and clarify vault-attributed versus gross mint/burn.
 - [ ] Recover historic development-fund fee routes, verified compensation execution and former-team payment evidence; distinguish reported amounts, grants, severance, staking and fiat; no inference of personal pay.
+
+- [x] v5.26: Experimental liquidity health index v1 (fixed component weights, disclosed provisional thresholds and observed-subset coverage); historical RPC recovered delisting windows with exact scope repair checks.
+- [ ] Calibrate health targets against longer fixed-cohort history; retain comparable daily index observations.
+
+- [x] v5.26: Prominent exact native USDC and separate USDC.e protocol LP principal, one-sided subset and collectible amounts, with contract and position identity checks.

@@ -17,6 +17,11 @@ vm.runInContext(`(()=>{
  r=series({...w,bitvavo_windows:[{...last,scope_id:'changed'}] ,history:w.history.slice(0,2)});check(r.periods[0].outgoing===50n*unit,'changed scope excludes older data');
  r=series({...w,bitvavo_windows:[{...last,balance_after_gns:'91'}],history:[]});check(r.pin===null&&r.periods[0].outgoing===null,'balance mismatch suppressed');
  r=series(w,{...d,rows:[{...d.rows[0],status:'unavailable'}]});check(r.periods[0].outgoing===null,'current incomplete address read');
+ const repaired={...a,from_block_hash:'0x'+'1'.repeat(64),to_block_hash:'0x'+'2'.repeat(64),balance_before_gns:'100',balance_after_gns:'90',recovery_source:'historical_rpc'},failed={...repaired,status:'unverified',inflow_gns:null,outflow_gns:null,net_gns:null};
+ const recovery={...w,history:[{observed_at:t(10),bitvavo_windows:[failed,b]},{observed_at:t(11),bitvavo_windows:[c]}],venue_flow_rpc_recovery:{bitvavo_windows:[repaired]}};
+ r=series(recovery);check(r.periods[0].outgoing===80n*unit,'same pins repair failed window');
+ r=series({...recovery,venue_flow_rpc_recovery:{bitvavo_windows:[{...repaired,from_block_hash:'different'}]}});check(r.periods[0].outgoing===60n*unit,'conflicting pin excluded');
+ r=series({...recovery,venue_flow_rpc_recovery:{bitvavo_windows:[{...repaired,balance_after_gns:'91'}]}});check(r.periods[0].outgoing===60n*unit,'bad recovered balance excluded');
  check(delistingFlowRaw('0E-18')===0n&&delistingFlowRaw('-0.000000000000000001',true)===-1n&&delistingFlowRaw('0.0000000000000000001')===null,'exact parsing');
  const panels=delistingOutflowPanel('Bitvavo',w,d,now);check(panels.summary.includes('Gross GNS out · 24h')&&panels.summary.includes('80 GNS')&&panels.history.includes('gross GNS outflow')&&!panels.summary.includes('<svg'),'summary separated from charts');
 })()`,ctx);

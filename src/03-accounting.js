@@ -704,6 +704,38 @@ function treasuryLpInventory(d=data,chainFilter='all'){
     }
     return {groups:[...groups.values()].sort((a,b)=>Number(b.isGns)-Number(a.isGns)||a.chain.localeCompare(b.chain)||a.address.localeCompare(b.address)),verified:rows.length,gnsPositions,expected:chainFilter==='all'?g.positionExpected:arr(d.dex_positions).filter(p=>p.chain===chainFilter).length,complete:g.lpComplete};
 }
+// Match exact chain/token identities, never a USDC ticker. All listed contracts use six decimals.
+const POL_USDC_CONTRACTS=Object.freeze({
+    arbitrum:{'0xaf88d065e77c8cc2239327c5edb3a432268e5831':'USDC','0xff970a61a04b1ca14834a43f5de4533ebddb5cc8':'USDC.e'},
+    base:{'0x833589fcd6edb6e08f4c7c32d4f71b54bda02913':'USDC'},
+    polygon:{'0x3c499c542cef5e3811e1192ce70d8cc03d5c3359':'USDC','0x2791bca1f2de4661ed88a30c99a7a9449aa84174':'USDC.e'}
+});
+function polUsdcRaw(v){
+    if(typeof v!=='string'&&typeof v!=='number')return null;
+    if(typeof v==='number'&&!Number.isSafeInteger(v*1e6))return null;
+    const m=/^(\d{1,40})(?:\.(\d{1,6}))?$/.exec(String(v));
+    return m?BigInt(m[1])*1000000n+BigInt((m[2]||'').padEnd(6,'0')):null;
+}
+function polUsdcText(v){return v===null?null:String(v/1000000n)+'.'+String(v%1000000n).padStart(6,'0');}
+function polUsdcInventory(d=data,chainFilter='all'){
+    const g=treasuryGnsLiquidity(d),rows=[];
+    for(const r of g.rows){
+        const p=r.position;if(chainFilter!=='all'&&p.chain!==chainFilter)continue;
+        const token=addressKey(arr(d.chains).find(c=>c.chain===p.chain)?.token),gns=arr(p.tokens).find(t=>addressKey(t.token)===token);
+        if(!gns)continue;
+        for(const t of arr(p.tokens)){
+            const address=addressKey(t.token),variant=POL_USDC_CONTRACTS[p.chain]?.[address];if(!variant)continue;
+            const principal=polUsdcRaw(t.principal),collectible=polUsdcRaw(t.collectible),oneSided=principal!==null&&principal>0n&&r.units===0;
+            rows.push({chain:p.chain,address,variant,position:p,principal,collectible,oneSided,range:r.range||'unknown'});
+        }
+    }
+    const totals=variant=>{const xs=rows.filter(r=>r.variant===variant),sum=(key,filter=()=>true)=>{const a=xs.filter(filter).map(r=>r[key]).filter(v=>v!==null);return a.length?a.reduce((s,v)=>s+v,0n):null;};const known=xs.filter(r=>r.principal!==null),one=known.length?known.filter(r=>r.oneSided).reduce((s,r)=>s+r.principal,0n):null;return {principal:sum('principal'),collectible:sum('collectible'),oneSided:one,positions:xs.length,reads:known.length,claimReads:xs.filter(r=>r.collectible!==null).length};};
+    return {rows,native:totals('USDC'),bridged:totals('USDC.e'),verified:g.positionReads,expected:g.positionExpected,complete:g.lpComplete};
+}
+function polUsdcPanel(chainFilter='all'){
+    const r=polUsdcInventory(data,chainFilter),n=r.native,b=r.bridged,amount=v=>vaultAmount(polUsdcText(v)),coverage=x=>x.reads+'/'+x.positions+' matched positions · observed subtotal';
+    return panel('USDC in protocol-owned liquidity','Native USDC and bridged USDC.e principal in verified treasury-owned GNS LP positions. Includes all measured ranges, including one-sided positions; not whole-pool reserves or wallet balances.',kpis(tokenKpi('USDC LP principal',polUsdcText(n.principal),coverage(n),'Exact native USDC principal in identified GNS LP positions.'),tokenKpi('USDC-only LP principal',polUsdcText(n.oneSided),'Subset of native USDC principal · zero GNS principal','Includes out-of-range positions entirely allocated to USDC.'),tokenKpi('Collectible USDC',polUsdcText(n.collectible),n.claimReads+'/'+n.positions+' position readings · separate from principal'),tokenKpi('USDC.e LP principal',polUsdcText(b.principal),coverage(b),'Bridged USDC, never added to native USDC.'))+`<p class="sub">${r.verified}/${r.expected??'unknown'} identified treasury positions verified across configured chains. ${r.complete?'All reported position identities verified.':'Partial position identity coverage.'} The USDC contract allowlist covers Arbitrum, Base and Polygon; other chains or unrecognized variants are not inferred. A missing subtotal is not zero.</p>`+table(['Chain / asset','NFT','Principal units','Collectible units','Position range','USDC-only'],r.rows,x=>[esc(chain(x.chain))+' · '+assetContractCell(x.chain,x.address,x.variant),nftLink(x.position),amount(x.principal),amount(x.collectible),esc(x.range.replaceAll('_',' ')),x.principal===null?'—':x.oneSided?'Yes':'No']));
+}
 function treasuryLpInventoryPanel(chainFilter='all'){
     const r=treasuryLpInventory(data,chainFilter), groups=r.groups;
     const count=groups.reduce((n,g)=>n+g.positions.length,0), principalReads=groups.reduce((n,g)=>n+g.principalUsdReads,0), claimReads=groups.reduce((n,g)=>n+g.claimUsdReads,0);
