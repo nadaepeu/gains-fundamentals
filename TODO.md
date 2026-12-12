@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.21: Include validated constant-product reserve curves in aggregate and individual cumulative ask/bid charts; share gross reserve integral with target depth, keep reserves out of tick/bin inventory, bound full-range reserve targets and preserve native units when marks are unavailable. Historical recovery and hosted verification remain open.
 - [x] v5.20: Align default DEX workbench with four core chains; retain explicit ApeChain selection. Show actual LP/swap scan envelopes, ±5% and +50% common target presets, fixed-cohort full inventory charts, matched two-sided historical depth ratio and observed LP net/cumulative and swap buy/sell series. Historical backfill and reserve-only cumulative plots remain open.
 - [x] v5.19: Show timelock snapshot timestamp and latest indexed terminal operation batches directly on the active page, distinguish matching terminal events from state-only observations and never infer collateral transfers. Live verification pending.
 - [x] v5.18: Upgrade Pages and Python setup actions to Node 24-compatible majors, explicitly select Node 24 for build/tests, and make official release deduplication and date-window regression independent of live metrics. Hosted deployment verification pending.

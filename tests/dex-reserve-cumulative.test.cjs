@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution/dex'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),near=(a,b)=>assert.ok(Math.abs(a-b)<Math.max(1e-10,Math.abs(b)*1e-10),`${a} != ${b}`);
+ctx.cp={chain:'arbitrum',address:'0x'+'1'.repeat(40),block:1,block_hash:'pin',timestamp:1000,quote_token:'0x'+'2'.repeat(40),quote_currency:'WETH',quote_price_usd:2,quote_price_timestamp:1000,status:'observed_reserves',profile_kind:'constant_product',window_only:false,total_reserve_gns:100,total_reserve_quote:400};
+let d=run('dexCumulativeAmounts([dexReservePart(cp)],16)');near(d.buy.g,50);near(d.buy.q,400);near(d.sell.g,0);near((100-d.buy.g)*(400+d.buy.q),40000);
+d=run('dexCumulativeAmounts([dexReservePart(cp)],1)');near(d.sell.g,100);near(d.sell.q,200);near((100+d.sell.g)*(400-d.sell.q),40000);
+d=run('dexCumulativeAmounts([dexReservePart(cp)],4)');near(d.buy.g+d.buy.q+d.sell.g+d.sell.q,0);
+for(const target of [2,7.99,8.01,18,32]){ctx.target=target;const side=target>8?'buy':'sell';d=run('dexCumulativeAmounts([dexReservePart(cp,true)],target)')[side];const e=run(`dexTargetDepth(cp,target,'${side}')`);near(d.g,e.g);near(d.q,e.usd);}
+for(const bad of ['{total_reserve_gns:0}','{total_reserve_quote:null}','{window_only:true}','{block_hash:null}'])assert.equal(run(`dexReservePart({...cp,...${bad}})`),null);
+assert.equal(run('dexReservePart({...cp,quote_price_timestamp:9999},true)'),null);assert.ok(run('dexReservePart({...cp,quote_price_timestamp:9999})'));
+let a=run('dexInventoryAggregate([cp,cp],"25")');assert.equal(a.pools.length,1);assert.equal(a.cumulativeParts.length,0);assert.equal(a.buckets.length,0);near(a.reserveGns,100);
+assert.match(run('dexCumulativeChart([dexReservePart(cp)],dexReserveChartRange(4,"full"),4,2,"WETH",String)'),/1 constant-product reserve curve/);near(run('dexReserveChartRange(4,"full").min'),.04);near(run('dexReserveChartRange(4,"full").max'),400);
+ctx.fixture={observed_at:'2026-12-12T12:00:00Z',aggregates:{gns_distribution:{rows:[],dex_liquidity_ranges:{rows:[ctx.cp]}}}};
+run('data=fixture;selectedChain="all"');let html=run('dexAggregateInventoryPanel()');assert.match(html,/Reserve curve reference/);assert.match(html,/Cumulative asks &amp; bids/);assert.match(html,/1 constant-product reserve curve/);assert.doesNotMatch(html,/NaN|Infinity|>undefined</);
+html=run('dexPoolLiquidity()');assert.match(html,/Cumulative asks &amp; bids/);assert.match(html,/id="poolLiquidityZoom"/);assert.match(html,/Reserve spot/);
+if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));run('data=validate(snapshot);selectedChain="all"');const ps=run('dexPoolProfiles().filter(p=>dexReservePart(p,true))');assert.ok(ps.length);for(const p of ps){ctx.key=p.chain+'/'+p.address;for(const mode of ['10','25','wide','verywide','20x','50x','100x','full']){ctx.mode=mode;html=run('poolLiquidityChoice=key;poolLiquidityZoom=mode;dexPoolLiquidity()');assert.match(html,/Cumulative asks &amp; bids/);assert.doesNotMatch(html,/NaN|Infinity|>undefined</);html=run('aggregateLiquidityZoom=mode;dexAggregateInventoryPanel()');assert.match(html,/constant-product reserve curve/);assert.doesNotMatch(html,/NaN|Infinity|>undefined</);}}console.log(`${ps.length} archived reserve pools × 8 zooms, individual and aggregate, passed.`);}
+console.log('Reserve invariant, native/USD marks, target parity, reserve-only and aggregate rendering passed.');
