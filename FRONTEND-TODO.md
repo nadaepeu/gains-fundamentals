@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.03: align CEX and DEX overview depth cards; production validation pending.
+
 - [x] v6.02: report fixed-cohort paired market depth coverage; production validation pending.
 
 - [x] v6.01: defer hidden market history charts and evidence tables; production validation pending.

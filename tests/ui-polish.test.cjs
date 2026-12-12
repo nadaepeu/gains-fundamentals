@@ -41,3 +41,5 @@ assert.match(run(`distribution.toString()`),/cex\/custody/);
 assert.match(run(`historicalVenueDepthPanel.toString()`),/\(\)=>summaries\(buy\)\+charts\(buy\)/);
 
 assert.equal(run(`pairedVenueCoverage([{band:2,side:"sell",keys:{CEX:["a"],DEX:["b"]},history:[{CEX:0,DEX:0},{CEX:null,DEX:1}]}])[0].paired`),1);
+
+assert.match(run(`spotOverviewCard("DEX",{band:2,DEXbuy:{gns:0,count:1,total:2},DEXsell:{gns:null,count:0,total:2}})`),/1\/2 pools observed/);

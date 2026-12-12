@@ -1317,14 +1317,23 @@ function identifiedHoldingsEvidencePanel(){
         `<details class="holdings-detail"><summary>Chain breakdown</summary>${table(['Chain','GNS held','Share of supply','Addresses read'],arr(held.chains),r=>[esc(chain(r.key)),vaultAmount(r.gns),pct(p(r.gns)),esc(r.read_count+'/'+r.expected_count)])}</details>`+ (missingRows.length?`<details class="holdings-detail"><summary>Unread addresses and reasons (${missingRows.length})</summary>${table(['Chain / address','Category','Reason'],missingRows,r=>[esc(chain(r.chain))+' · '+addressLink(r.chain,r.address,r.name||r.address),esc(heldNames[r.category]||r.category),esc(arr(d.discovery).some(g=>g.chain===r.chain&&g.fresh===false)?'Stale or missing block':status(r))])}</details>`:'')+custodyProvenance+coverageNotice+registryChanges+researchDetails('distribution/observation-evidence','Observed holdings (coverage evidence)',selector('distributionPeriod',periodOptions,distributionPeriod)+holdingsEvidence));
     return holdingsPanel;
 }
+function spotOverviewDepth(){
+    const books=arr(a().gns_distribution?.exchange_depth?.rows),profiles=dexPoolProfiles(rs=>dexScope(rs,'all'));
+    return crossVenueDepthSummary(crossVenueDepthRows(books,profiles,Date.parse(data.observed_at),Date.parse(data.completed_at||data.observed_at)));
+}
+function spotOverviewCard(type,depth){
+    const buy=depth[type+'buy'],sell=depth[type+'sell'],unit=type==='CEX'?'books':'pools',route=type.toLowerCase();
+    const hint=x=>x.count+'/'+x.total+' '+unit+' observed'+(x.limited?' · '+x.limited+' bounded':'');
+    return panel(type+' markets','Relative to each venue’s own midpoint or pool spot. Before fees; partial observations, not a routed quote.',kpis(tokenKpi('GNS buy capacity · +'+depth.band+'%',buy.gns,hint(buy)),tokenKpi('GNS sell capacity · −'+depth.band+'%',sell.gns,hint(sell)))+`<p class="sub"><a href="#distribution/${route}">Explore ${type} markets →</a></p>`);
+}
 function gnsSpotMarketsOverview(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=arr(d.rows),price=num(audit().valuation?.price_usd),supply=num(audit().four_chain_effective_supply);
     const coreRows=kind=>rows.filter(r=>r.category===kind&&['arbitrum','base','polygon','megaeth'].includes(r.chain));
     const silo=a().lending_markets?.silo_v1?.latest,valid=siloMarketVerified(silo),g=valid?siloGnsAsset(silo):{};
+    const depth=spotOverviewDepth().find(r=>r.band===2);
     const go=(route,label)=>`<p class="sub"><a href="#distribution/${route}">${label} →</a></p>`;
     return head('GNS markets','Spot exchange trading, executable-depth estimates and Silo lending. Custody, staking and protocol ownership are separate accounting concepts.')+distributionSectionTabs('all')+
-        spotActivitySummary(d,w,'all','cex',coreRows('cex'),price,supply,true)+go('cex','Explore CEX markets')+
-        spotActivitySummary(d,w,'all','dex',coreRows('dex'),price,supply,true)+go('dex','Explore DEX markets')+
+        `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth)}${spotOverviewCard('DEX',depth)}</div>`+researchDetails('distribution/spot-volume','Spot volume and market coverage',()=>spotActivitySummary(d,w,'all','cex',coreRows('cex'),price,supply,true)+spotActivitySummary(d,w,'all','dex',coreRows('dex'),price,supply,true))+
         panel('Silo Finance · GNS lending market','Arbitrum · lending balances and rates, not exchange liquidity.',kpis(tokenKpi('GNS deposited',siloNumber(g.total_deposits)),tokenKpi('GNS borrowed',siloNumber(g.borrowed)),tokenKpi('Available GNS liquidity',siloNumber(g.available_liquidity)),kpi('Supply APY',siloRate(g.supply_apy_pct)),kpi('Borrow APY',siloRate(g.borrow_apy_pct)))+(!valid?callout('No verified current Silo market data.'): `<p class="sub">${esc(dt(silo.timestamp))} · ${silo.status==='partial'?'Partial observation':'Observed'}</p>`))+go('lending','Explore Silo lending')+
         researchDetails('distribution/market-discovery','Market listings & missing address coverage',()=>spotDiscoveryPanel(d,'all','all'));
 }
