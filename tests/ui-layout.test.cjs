@@ -234,7 +234,14 @@ assert.match(run('news()'),/v10\.2/);
 assert.doesNotMatch(run('news()'),/recorded items · .*release sections/);
 assert.match(run('newsView="news";news()'),/Official product updates/);
 assert.doesNotMatch(run('news()'),/Historical major releases/);
-assert.equal(run(`officialReleases({official_releases:[{published_date:'2026-12-04',title:'Test'},{published_date:'2026-12-04',title:' test '}]}).length`),1);
+// Use an explicit fixture date and period, independent of the live metrics publication.
+const releaseCheck=run(`(()=>{const old=data.observed_at,previousPeriod=newsPeriod;try{
+ data.observed_at='2026-12-12T12:00:00Z';newsPeriod='7d';
+ const fixture={official_releases:[{published_date:'2026-12-05',title:'Test'},{published_date:'2026-12-05',title:' test ',notes:['Detailed note']},{published_date:'2026-12-04',title:'Too old'},{published_date:'2026-12-12',title:'Today'},{published_date:'2026-12-13',title:'Future'}]};
+ const week=officialReleases(fixture);newsPeriod='all';const all=officialReleases(fixture);newsPeriod='1d';const today=officialReleases(fixture);
+ return JSON.stringify({week:week.map(r=>r.title),notes:week[0]?.notes,all:all.map(r=>r.title),today:today.map(r=>r.title)});
+}finally{data.observed_at=old;newsPeriod=previousPeriod;}})()`);
+assert.deepEqual(JSON.parse(releaseCheck),{week:[' test '],notes:['Detailed note'],all:['Today',' test ','Too old'],today:['Today']});
 // Decode actual retained calls when present, without requiring the same live publication forever.
 assert.equal(run(`(()=>{const o=timelockCalls().find(x=>x.chain==='polygon'&&x.transaction==='0xe82f7935c3b44037ed9b40cb393f6712ba65e4cf1786f042d2c2c4d8ad19a3a5');return !o||decodeFeeOverrideShape(o.calldata)?.length===32})()`),true);
 assert.equal(run(`(()=>{const o=timelockCalls().find(x=>x.chain==='megaeth'&&x.transaction==='0xd9b90cac8ea3bd5db0cd73dfd1a8b9608e985c38fde91f05549e2066026832f4');if(!o)return true;const g=governanceMulticall(o.calldata)?.map(decodeDiamondCut);return g?.length===5&&g.every(Boolean)&&g.flatMap(x=>x.cuts).reduce((n,c)=>n+c.selectors.length,0)===205})()`),true);
@@ -697,7 +704,7 @@ assert.ok(irregular.length>=80&&irregular.some(r=>r.hi===0.17&&r.l===0)&&irregul
 assert.ok(irregular.filter(r=>r.l===0).every(r=>r.gns===0&&r.quote===0));
 assert.equal(run(`liquidityDisplayBins([{lo:0.1,hi:0.4,l:100,quote_in_band:0}],0.2,20)[0].gns`),null);
 const flatHTML=run(`(()=>{const r=a().gns_distribution.dex_liquidity_ranges.rows[0],old={...r};try{r.bands=[{lower_quote_per_gns:'0.1',upper_quote_per_gns:'0.4',liquidity_raw:'100',gns_in_band:'10',quote_in_band:'2'}];r.initialized_ticks_read=0;poolLiquidityDetail='80';return dexPoolLiquidity()}finally{Object.assign(r,old);poolLiquidityDetail='40'}})()`);
-assert.match(flatHTML,/No initialized ticks inside this window/);assert.match(flatHTML,/80 display intervals/);assert.equal(count(flatHTML,/<rect class="liquidity-(?:gns|quote)"/g),240);assert.equal(count(flatHTML,/<svg class="pool-liquidity-chart"/g),2);assert.match(flatHTML,/GNS tokens/);
+assert.match(flatHTML,/No initialized ticks inside this window/);assert.match(flatHTML,/80 display intervals/);assert.equal(count(flatHTML,/<rect class="liquidity-(?:gns|quote)"/g),240);assert.equal(count(flatHTML,/<svg class="pool-liquidity-chart"/g),3);assert.match(flatHTML,/Cumulative asks &amp; bids/);assert.match(flatHTML,/GNS tokens/);
 run(`poolLiquidityMetric='inventory'`);assert.match(run('dexPoolLiquidity()'),/Inventory shown in native units with matching USD marks/);run(`poolLiquidityMetric='active'`);
 run(`poolLiquidityChoice='polygon/0xother'`);
 assert.match(run('dexPoolLiquidity()'),/No validated curve/);

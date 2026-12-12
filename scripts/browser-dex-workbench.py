@@ -35,11 +35,12 @@ with sync_playwright() as pw:
         page.add_style_tag(content=css)
         page.add_script_tag(content=code)
         page.evaluate('raw=>{data=validate(JSON.parse(raw));local=true;restoreViewHash("#distribution/dex");location.hash="#distribution/dex";render();}',json.dumps(snapshot))
-        page.wait_for_selector('#dex-aggregate svg')
-        assert page.locator('#dex-aggregate .dex-bin-chart').count()==1
-        viewbox=page.locator('#dex-aggregate svg').get_attribute('viewBox')
+        page.wait_for_selector('#dex-aggregate .dex-bin-chart:not(.dex-cumulative-chart) svg')
+        assert page.locator('#dex-aggregate .dex-bin-chart:not(.dex-cumulative-chart)').count()==1
+        assert page.locator('#dex-aggregate .dex-cumulative-chart').count()==1
+        viewbox=page.locator('#dex-aggregate .dex-bin-chart:not(.dex-cumulative-chart) svg').get_attribute('viewBox')
         assert viewbox.split()[2]==('420' if width<=760 else '800'),viewbox
-        assert page.locator('#dex-pool .dex-bin-chart').count()>0
+        assert page.locator('#dex-pool .dex-bin-chart:not(.dex-cumulative-chart)').count()>0
         assert page.locator('#dex-depth .depth-target-chart').count()==4
         assert page.locator('#poolLiquidityChoice').count()==1
         assert page.locator('#poolLiquidityMetric').count()<=1
@@ -62,10 +63,14 @@ with sync_playwright() as pw:
         # Zoom and bin readout remain interactive after a rerender.
         page.locator('#aggregateLiquidityZoom').select_option('100x')
         assert page.locator('#aggregateLiquidityZoom').input_value()=='100x'
-        chart=page.locator('#dex-aggregate .dex-bin-chart')
+        chart=page.locator('#dex-aggregate .dex-bin-chart:not(.dex-cumulative-chart)')
         chart.get_by_role('button',name='Next price bin').click()
         assert 'per GNS' in chart.locator('.dex-bin-readout').inner_text()
         assert 'GNS:' in chart.locator('.dex-bin-readout').inner_text()
+        cumulative=page.locator('#dex-aggregate .dex-cumulative-chart')
+        cumulative.get_by_role('button',name='Next price bin').click()
+        assert 'Buy GNS / asks' in cumulative.locator('.dex-bin-readout').inner_text()
+        assert 'Sell GNS / bids' in cumulative.locator('.dex-bin-readout').inner_text()
         # A disclosure must build its table without replacing the graph.
         page.evaluate('window.testDexGraph=document.querySelector("#dex-aggregate svg")')
         detail=page.locator('details[data-pref="dex/aggregate-buckets"]')
@@ -82,15 +87,15 @@ with sync_playwright() as pw:
             if kind=='concentrated_ticks':
                 assert page.locator('#poolLiquidityMetric').count()==1
                 page.locator('#poolLiquidityMetric').select_option('inventory')
-                assert page.locator('#dex-pool .dex-bin-chart').count()==1
+                assert page.locator('#dex-pool .dex-bin-chart:not(.dex-cumulative-chart)').count()==1
                 page.locator('#poolLiquidityMetric').select_option('active')
-                assert page.locator('#dex-pool .dex-bin-chart').count()>=1
+                assert page.locator('#dex-pool .dex-bin-chart:not(.dex-cumulative-chart)').count()>=1
             elif kind=='liquidity_book':
                 assert page.locator('#poolLiquidityMetric').count()==0
-                assert page.locator('#dex-pool .dex-bin-chart').count()==1
+                assert page.locator('#dex-pool .dex-bin-chart:not(.dex-cumulative-chart)').count()==1
             else:
                 assert page.locator('#poolLiquidityZoom').count()==0
-                assert page.locator('#dex-pool .dex-bin-chart').count()==0
+                assert page.locator('#dex-pool .dex-bin-chart:not(.dex-cumulative-chart)').count()==0
         page.locator('#chainFilter').select_option('arbitrum')
         assert page.locator('#chainFilter').input_value()=='arbitrum'
         assert page.evaluate('dexPoolProfiles().every(p=>p.chain==="arbitrum")')

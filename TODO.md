@@ -3,6 +3,8 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.18: Upgrade Pages and Python setup actions to Node 24-compatible majors, explicitly select Node 24 for build/tests, and make official release deduplication and date-window regression independent of live metrics. Hosted deployment verification pending.
+- [x] v5.17: Cumulative observed asks and bids by target price for aggregated priced tick/bin profiles and individual concentrated/Liquidity Book pools, with gross GNS and quote legs, native/marked scales and price inspection. Not executable routing; no inferred gaps, fees or unseen liquidity. Production browser validation pending.
 - [x] v5.16: Display exact monthly retained Polygon fee-candidate summaries beyond receipt detail limit; validate count and visible-row reconciliation, preserve fallback for old snapshots. Arbitrum payment totals remain unavailable.
 - [x] v5.15: Arbitrum legacy development fee research window, storage and trading explorer evidence; no inferred payments or verified upgrade blocks.
 - [x] v5.14: Show governance fee elapsed days since last retained matching claim, collateral ranges and chain detail, plus audit interval duration. No inferred accrual start or missing-history zero.
