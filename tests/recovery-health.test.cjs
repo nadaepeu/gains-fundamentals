@@ -15,3 +15,5 @@ ctx.report.unreadable_journals=2;assert.match(run('recoveryWorkerPanel()'),/Inco
 console.log('Recovery worker report: missing, unfinished, incomplete and inconsistent observations passed.');
 
 ctx.report.unreadable_journals=0;ctx.report.workers=[...rows,...["development_fees","cex_depth_samples","delisting_rpc_recovery","delisting_dex_baseline","dex_fees","capital_migration","financial_refresh","settlement_events"].map(worker=>({...rows[12],worker,reference_attempts_24h:null}))];assert.match(run("recoveryWorkerPanel()"),/CEX depth samples/);assert.match(run("recoveryWorkerPanel()"),/2 \/ 96/);ctx.report.workers.push(ctx.report.workers[0]);assert.match(run("recoveryWorkerPanel()"),/Incomplete journal evidence/);ctx.report.workers.pop();
+
+assert.match(run(`workerScanProgressPanel([{worker:"dex_liquidity",scan_progress:{status:"coverage_observed",rows:[{chain:"base",unit:"pool_blocks",windows:{"7d":{covered:5,requested:10}}}]}}],{dex_liquidity:"DEX liquidity"})`),/50/);
