@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.43';
+const DASHBOARD_VERSION='5.44';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2298,6 +2298,55 @@ function overviewVaultOwnership(){
     const known=positive>0||complete?identified:null;
     return {total:priced?total:null,identified:known,share:safeRatio(known,priced?total:null,100),matched,priced,count:vaults.length,positive,complete,usdmClaim};
 }
+// Publisher-derived same-pin tick attribution. Unknown ownership is never a zero.
+function polDepthPoolMap(row,band,side,scope='all',pins=null){
+    const out=new Map(),seen=new Set(),duplicates=new Set(),at=Date.parse(row?.observed_at);
+    if(row?.methodology!==1||!Number.isFinite(at)||!VENUE_DEPTH_BANDS.includes(band)||!['sell','buy'].includes(side))return out;
+    for(const p of dexScope(row.pools,scope)){
+        const addr=addressKey(p.address),g=addressKey(p.gns_token),q=addressKey(p.quote_token),key=p.chain+'/'+addr;
+        if(!addr)continue;if(seen.has(key)){duplicates.add(key);continue;}seen.add(key);
+        if(!g||!q||g===q||!Number.isSafeInteger(p.block)||p.block<0||!/^0x[0-9a-f]{64}$/i.test(p.block_hash||'')||!Number.isSafeInteger(p.timestamp)||p.timestamp*1000>at+3600000||p.timestamp*1000<at-7200000)continue;
+        if(pins){const c=pins.get(p.chain);if(!c||p.block!==c.block||p.block_hash!==c.block_hash||p.timestamp*1000!==Date.parse(c.utc)||g!==addressKey(c.token))continue;}
+        const b=p.bands?.[String(band)]?.[side],total=num(b?.total_gns),totalQ=num(b?.total_quote),own=num(b?.identified_gns),ownQ=num(b?.identified_quote),owner=addressKey(p.owner),usd=num(b?.total_quote_usd),ownUsd=num(b?.identified_quote_usd);
+        if(!(total>0&&totalQ>0))continue;
+        const valid=p.status==='identified'&&owner&&(!pins||owner===addressKey(pins.get(p.chain)?.configured_treasury))&&Number.isSafeInteger(p.position_count)&&p.position_count>0&&own!==null&&own>=0&&own<=total*(1+1e-10)&&ownQ!==null&&ownQ>=0&&ownQ<=totalQ*(1+1e-10)&&(own===0)===(ownQ===0);
+        const marked=valid&&usd>0&&ownUsd!==null&&ownUsd>=0&&Math.abs(ownUsd/usd-ownQ/totalQ)<=1e-8;
+        out.set(key,{p,total,totalQ,own:valid?own:null,ownQ:valid?ownQ:null,usd:marked?usd:null,ownUsd:marked?ownUsd:null,historyEligible:valid&&p.ownership_complete===true&&/^[a-f0-9]{64}$/.test(p.ownership_scope||''),identity:[key,g,q,owner,p.ownership_scope].join('/')});
+    }
+    for(const k of duplicates)out.delete(k);
+    return out;
+}
+function polDepthTotals(map){
+    const rows=[...map.values()],matched=rows.filter(r=>r.own!==null),sumField=(xs,k)=>xs.length?xs.reduce((s,r)=>s+r[k],0):null;
+    const own=sumField(matched,'own'),total=sumField(matched,'total'),measured=sumField(rows,'total');
+    return {rows,matched:matched.length,modeled:rows.length,own,total,measured,share:total>0?100*own/total:null,minimum:measured>0&&own!==null?100*own/measured:null,ownUsd:matched.every(r=>r.ownUsd!==null)?sumField(matched,'ownUsd'):null};
+}
+function polDepthHistory(h,band,side,scope='all',period='30d',pins=null){
+    const now=Date.parse(h?.current?.observed_at),day=Date.parse(h?.current?.day),days=overviewPeriodDays(period),start=days?day-(days-1)*86400000:-Infinity;
+    const keys=[...polDepthPoolMap(h?.current,band,side,scope,pins).entries()].filter(([,r])=>r.historyEligible).map(([k,r])=>[k,r.identity]);
+    const seen=new Set(),duplicates=new Set(),rows=[];
+    for(const d of arr(h?.days)){
+        const at=Date.parse(d?.observed_at),t=Date.parse(d?.day);
+        if(!Number.isFinite(at)||at>now||!Number.isFinite(t)||new Date(at).toISOString().slice(0,10)!==d.day||t<start)continue;
+        if(seen.has(d.day))duplicates.add(d.day);seen.add(d.day);
+        const m=polDepthPoolMap(d,band,side,scope),matched=keys.map(([k,id])=>{const r=m.get(k);return r?.identity===id&&r.historyEligible?r:null;});
+        const complete=keys.length>0&&matched.every(Boolean),total=complete?matched.reduce((s,r)=>s+r.total,0):null,own=complete?matched.reduce((s,r)=>s+r.own,0):null;
+        rows.push({day:d.day,total,own,share:total>0?100*own/total:null,matched:matched.filter(Boolean).length});
+    }
+    return {count:keys.length,rows:rows.filter(r=>!duplicates.has(r.day)).sort((a,b)=>a.day.localeCompare(b.day))};
+}
+function polDepthPanel(scope=selectedChain,period=assetsPeriod){
+    const h=a().pol_depth,current=h?.current,title='POL contribution to market depth',help='Identified DAO-owned concentrated NFT liquidity, attributed by raw liquidity in each initialized tick interval. Gross pool-relative depth before fees; not an executable route.';
+    if(h?.schema!==1||h.methodology!==1||!current||Date.parse(current.observed_at)!==Date.parse(data.observed_at))return panel(title,help,'<p class="sub">No current same-pin POL depth attribution published. Update the Monitor and republish retained evidence.</p>');
+    const pins=new Map(),duplicates=new Set();for(const c of arr(data.chains)){if(pins.has(c.chain))duplicates.add(c.chain);pins.set(c.chain,c);}for(const c of duplicates)pins.delete(c);
+    const bands=VENUE_DEPTH_BANDS.map(b=>({b,sell:polDepthTotals(polDepthPoolMap(current,b,'sell',scope,pins)),buy:polDepthTotals(polDepthPoolMap(current,b,'buy',scope,pins))})),s=bands.find(r=>r.b===2).sell;
+    const rows=side=>table(['Price move','Identified POL GNS','Total GNS · matched pools','POL share · matched','All modeled CL GNS','Matched / modeled pools'],bands,r=>{const x=r[side];return [esc((side==='sell'?'−':'+')+r.b+'%'),vaultAmount(x.own),vaultAmount(x.total),pct(x.share),vaultAmount(x.measured),esc(x.matched+'/'+x.modeled)];});
+    const historical=()=>{
+        const views=[1,2,5,10,25].map(b=>({b,...polDepthHistory(h,b,'sell',scope,period,pins)}));
+        return '<p class="sub">Daily evidence for the current matched pool cohort with complete manager enumeration at each band. Missing members or incomplete ownership coverage create gaps; new or removed positions within the same configured owner/pool can change contribution. '+esc(h.pending_days??'—')+' archive days pending. Day/week inventory controls do not turn these daily observations into hourly measurements.</p>'+views.map(v=>'<h3>−'+v.b+'% · '+v.count+' fixed pools</h3>'+chart('Identified POL sell capacity · −'+v.b+'%',v.rows,'own',x=>compactAmountLabel(x)+' GNS')+chart('POL share of matched sell capacity · −'+v.b+'%',v.rows,'share',pct)).join('');
+    };
+    return panel(title,help,kpis(tokenKpi('POL sell capacity · −2%',s.own,s.matched+'/'+s.modeled+' matched / modeled CL pools'),tokenKpi('Matched pool sell capacity · −2%',s.total,'Native GNS, same pool-relative band'),kpi('POL share · matched pools',pct(s.share),'Not total DEX market share'),kpi('Identified share · modeled CL subset',pct(s.minimum),'Minimum identified contribution; unknown ownership remains unknown'))+'<p class="sub">'+esc(scope==='all'?'Four core networks':chain(scope))+' · '+esc(dt(current.observed_at))+' · concentrated-liquidity pools only. Uniswap V3 and Camelot V3 NFT ownership supported; other AMM ownership excluded. Native GNS is comparable across the measured pools; quote amounts are not summed across currencies.</p>'+rows('sell')+researchDetails('treasury/pol-depth-buy','Buy-side depth contribution',()=>rows('buy'))+researchDetails('treasury/pol-depth-pools','Pool attribution and active liquidity shares · −2%',()=>table(['Pool','Identified positions','Active L share','Identified sell GNS','Total sell GNS','Quote proceeds · POL','Quote token','Ownership coverage','Status'],s.rows,r=>[esc(chain(r.p.chain)+' · '+r.p.venue)+' · '+assetContractCell(r.p.chain,r.p.address,r.p.address.slice(0,10)+'…'),fmt(r.p.position_count,0),r.own!==null?pct(r.p.identified_active_share_pct):'—',vaultAmount(r.own),vaultAmount(r.total),vaultAmount(r.ownQ),assetContractCell(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,10)+'…'),r.own===null?'—':r.p.ownership_complete===true?'Complete configured managers':'Partial configured managers',esc(r.p.status.replaceAll('_',' '))]))+researchDetails('treasury/pol-depth-history','Historical fixed-cohort POL sell capacity and share',historical));
+}
 function polHealthPanel(){
     const d=overviewDexOwnership(),g=treasuryGnsLiquidity(data),u=polUsdcInventory(data),n=u.native;
     const pos=g.rows.filter(r=>arr(r.position.tokens).some(t=>addressKey(t.token)===addressKey(arr(data.chains).find(c=>c.chain===r.position.chain)?.token))),known=pos.filter(r=>['in_range','below_range','above_range','out_of_range'].includes(r.range)),active=known.filter(r=>r.range==='in_range');
@@ -3319,7 +3368,7 @@ if(treasuryView==='activity')return heading+chooseChain()+dailyMovementPanel('tr
 if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',()=>delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',()=>protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel());
 if(treasuryView==='history')return heading+assetHistory()+financialHistoryPanel(assetsPeriod)+panel('Wallet &amp; LP history network','Applies to the following wallet, LP and valuation attribution panels.',chooseChain())+treasuryCompositionPanel(assetsPeriod)+treasuryLpHistoryPanel(assetsPeriod)+treasuryEffectsPanel(treasuryCompositionRows(data,assetsPeriod),treasuryLpRows(data,assetsPeriod))+treasuryMovementsPanel()+treasuryInventoryPanel()+operatingHistoryPanel();
 if(treasuryView==='fees')return heading+chooseChain()+governanceFeesByCollateralPanel()+panel('Pending fee evidence','Balances at pinned blocks',table(['Chain / vault','Pending units','USD','Last observed claim','Elapsed days','Diamond balance','Coverage','Treasury','Diamond','Token'],filtered(data.governance_fees),r=>{const age=governanceFeeClaimAge(r,data.chains,dailyGovernance,governanceReport);return [esc(chain(r.chain)+' / '+r.vault),vaultAmount(r.pending),usd(r.usd),age?esc(dt(new Date(age.timestamp*1000).toISOString()))+' '+txLink(r.chain,age.transaction):'—',esc(governanceFeeClaimAgeText(age)),vaultAmount(r.diamond_balance),yes(r.balance_at_least_pending),link(r.configured_treasury,'Wallet'),link(r.diamond,'Diamond'),assetContractCell(r.chain,r.token,arr(data.vaults).find(v=>v.chain===r.chain&&addressKey(v.asset)===addressKey(r.token))?.asset_symbol||'Token')];}))+governanceMovementPanel();
-if(treasuryView==='liquidity')return heading+polHealthPanel()+panel('POL history controls','The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions));
+if(treasuryView==='liquidity')return heading+polHealthPanel()+panel('POL history controls','The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+polDepthPanel(selectedChain,assetsPeriod)+polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions));
 return heading+protocolAssetsPanel()+protocolVaultAssetsPanel()+apeCustodyPanel()+protocolVaultFlows()+chooseChain()+panel('Vault share positions','Treasury-held gUSDm is attributed to the protocol; withdrawal restrictions remain unverified.',table(['Chain / vault','Shares','Share','Underlying','USD','Wallet','Ownership'],filtered(data.vault_holdings),r=>[vaultLink(r),vaultAmount(r.shares),pct(r.share_pct),vaultAmount(r.underlying),usd(r.usd),link(r.wallet,'Wallet'),maintainerOwnedUsdmShares(r)?'Protocol '+info(usdmAttribution):'Unverified']))+operatingWalletPanel()+treasuryChainBalancesPanel()+treasuryTokenBalancesPanel();}
 function burnAddressDetails(){
     const chains=arr(data.chains),rows=chains.flatMap(c=>arr(c.supply?.sinks).map(r=>({...r,chain:c.chain,block:c.block??c.block_number}))),covered=chains.filter(c=>arr(c.supply?.sinks).length&&arr(c.supply.sinks).every(r=>num(r.balance)!==null));
@@ -7828,13 +7877,13 @@ let splitMetricsCache=null,overviewMetricsCache=null;
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history']);
+const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth']);
 // Page-wide (all tabs, filters and details) dependencies. Unknown fields and
 // root fields remain eager. Sources is deliberately a full audit view.
 const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history']);
 const ROUTE_REQUIRED_FIELDS={
     overview:[...ROUTE_SPLIT_FIELDS].filter(k=>!OVERVIEW_DEFERRED_FIELDS.has(k)),
-    treasury:['timelocks','gns_distribution','delisting_watch','treasury_composition_history','treasury_lp_history'],
+    treasury:['timelocks','gns_distribution','delisting_watch','treasury_composition_history','treasury_lp_history','pol_depth'],
     supply:['legacy_nfts','gns_distribution','timelocks','supply_boundary_history'],
     distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
     vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage'],
@@ -7847,7 +7896,7 @@ const ROUTE_REQUIRED_FIELDS={
 };
 // Selected tab profiles only narrow known dependencies; unclassified tabs use the page profile.
 const TAB_REQUIRED_FIELDS={
-    'treasury/liquidity':['gns_distribution','treasury_lp_history'], 'treasury/fees':[], 'treasury/balances':['gns_distribution'],
+    'treasury/liquidity':['gns_distribution','treasury_lp_history','pol_depth'], 'treasury/fees':[], 'treasury/balances':['gns_distribution'],
     'treasury/swaps':['gns_distribution','delisting_watch'], 'treasury/activity':['gns_distribution','delisting_watch'], 'treasury/previous-team':['gns_distribution','delisting_watch'],
     'trading/settlements':['gns_distribution','position_risk'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
     'trading/history':['gns_distribution','position_risk','market_history','free_volume_history'],

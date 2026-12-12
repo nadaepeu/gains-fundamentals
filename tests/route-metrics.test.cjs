@@ -9,6 +9,8 @@ vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
 (async()=>{
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"treasury_lp_history"},"treasury/liquidity",{})'),false,'POL history must be loaded on the POL tab even when the baseline lacks history');
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"pol_depth"},"treasury/liquidity",{})'),false,'POL depth attribution must load on its own tab');
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"pol_depth"},"overview",{})'),true,'POL depth is deferred on overview');
  const raw=await run('readCompleteMetrics(false,"news")'),partial=JSON.parse(raw),spec=partial.aggregates._publication_parts;
  assert.ok(spec.fields.length>0);assert.ok(!spec.fields.some(f=>f.key==='news'));assert.ok(spec.fields.some(f=>f.key==='position_risk'));
  for(const f of spec.fields)for(const p of f.parts)assert.ok(!loads.includes(p.file),p.file);

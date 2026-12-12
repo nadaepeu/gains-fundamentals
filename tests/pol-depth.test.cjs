@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/liquidity'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+vm.runInContext(`(()=>{
+const check=(v,m)=>{if(!v)throw Error(m)},addr=n=>'0x'+String(n).repeat(40),hash='0x'+'a'.repeat(64),ts=1797066000,at=new Date(ts*1000).toISOString();
+const p=(i,own,owner=addr(5),t=ts)=>({chain:'base',address:addr(i),gns_token:addr(8),quote_token:addr(9),owner,venue:'Uniswap',block:10,block_hash:hash,timestamp:t,position_count:own===null?0:1,ownership_complete:true,ownership_scope:'b'.repeat(64),status:own===null?'no_identified_position':'identified',identified_active_share_pct:50,bands:{2:{sell:{total_gns:100,total_quote:20,identified_gns:own,identified_quote:own===null?null:own/5,total_quote_usd:20,identified_quote_usd:own===null?null:own/5}}}});
+const day=(ps,t=ts)=>({methodology:1,observed_at:new Date(t*1000).toISOString(),day:new Date(t*1000).toISOString().slice(0,10),pools:ps});
+const current=day([p(1,40),p(2,null),p(3,0)]),m=polDepthTotals(polDepthPoolMap(current,2,'sell'));
+check(m.own===40&&m.total===200&&m.measured===300&&m.matched===2&&m.modeled===3&&m.share===20,'matched vs all modeled');
+check(Math.abs(m.minimum-100*40/300)<1e-10,'minimum identified share');
+check(polDepthTotals(polDepthPoolMap(day([p(1,null)]),2,'sell')).own===null,'unknown not zero');
+check(polDepthTotals(polDepthPoolMap(day([p(1,0)]),2,'sell')).own===0,'known zero');
+check(polDepthPoolMap(day([p(1,40),p(1,50)]),2,'sell').size===0,'duplicate rejection');
+check(polDepthTotals(polDepthPoolMap(day([p(1,101)]),2,'sell')).own===null,'oversized attribution rejected');
+const before=day([p(1,30,addr(5),ts-86400),p(3,5,addr(5),ts-86400),p(4,99,addr(5),ts-86400)],ts-86400);
+const h={schema:1,methodology:1,current,days:[before,current],pending_days:0};
+let history=polDepthHistory(h,2,'sell','all','30d');check(history.count===2&&history.rows[0].own===35&&history.rows[1].own===40,'fixed current cohort');
+before.pools[0].owner=addr(6);history=polDepthHistory(h,2,'sell');check(history.rows[0].own===null,'changed ownership identity creates gap');
+before.pools[0].owner=addr(5);before.pools[0].ownership_complete=false;check(polDepthHistory(h,2,'sell').rows[0].own===null,'partial enumeration creates gap');
+const pin={chain:'base',token:addr(8),configured_treasury:addr(5),block:10,block_hash:hash,utc:at};
+data={observed_at:at,chains:[pin],aggregates:{pol_depth:h}};
+check(polDepthPanel('all','30d').includes('POL share · matched pools'),'render');
+pin.block=11;check(polDepthTotals(polDepthPoolMap(current,2,'sell','all',new Map([['base',pin]]))).own===null,'current pin mismatch');
+data.observed_at=new Date((ts+3600)*1000).toISOString();check(polDepthPanel().includes('No current same-pin'),'stale snapshot');
+})()`,ctx);
+console.log('POL depth matched denominator, unknown vs zero, conflicts, fixed-cohort history, pinned validation and rendering passed.');
