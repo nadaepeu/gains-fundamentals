@@ -155,8 +155,11 @@ assert.doesNotMatch(run('overviewVaultCoverage()'),/data-overview-coverage|Cash 
 assert.match(run('overview()'),/Open positions/);
 assert.equal(count(run('liveVaultPanel()'),/id="vaultHistoryChoice"/g),1);assert.equal(count(run('vaultCharts()'),/class="panel chart-card"/g),1);
 assert.ok(!run('newsView="news";news()').includes('<h2>Governance operation history</h2>'));
-assert.ok(run('newsView="news";news()').includes('<h1>Changelog</h1>'));
+assert.ok(run('newsView="news";news()').includes('<h1>News &amp; releases</h1>'));
 assert.ok(!run('news()').includes('<h2>Active governance operations</h2>'));
+assert.match(run('newsView="news";news()'),/Today&#39;s fund movements/);
+assert.match(run('newsView="funds";news()'),/Today&#39;s fund movements/);
+assert.doesNotMatch(run('newsView="funds";news()'),/Official product updates/);
 assert.ok(run('newsView="pairs";news()').includes('Pair registry changes'));
 assert.ok(run('timelocks()').includes('<h2>Active governance operations</h2>'));
 assert.match(run('timelocks()'),/On-chain state at collection, not live/);

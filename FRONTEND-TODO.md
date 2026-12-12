@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.18: update layout regression for renamed news heading and funds tab; production validation pending.
+
 - [x] v6.17: exercise fund news navigation and shared market overview in browser smoke; production validation pending.
 
 - [x] v6.16: add dedicated fund movements news tab alongside daily product news; production validation pending.
