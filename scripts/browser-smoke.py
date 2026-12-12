@@ -64,7 +64,9 @@ def main():
                         expect(page.locator('#content')).to_contain_text('GNS price')
                     if section == 'distribution':
                         page.locator('[data-distribution-view="cex"]').click()
-                        expect(page.locator('#content')).to_contain_text('Centralized exchanges')
+                        expect(page.get_by_role('heading', name='CEX spot order-book liquidity', exact=True)).to_be_visible()
+                        expect(page.locator('details[data-pref="cex/custody"]')).to_be_visible()
+                        expect(page.locator('details[data-pref="cex/custody"]')).not_to_have_attribute('open', '')
                         expect(page.get_by_text('Four-chain holdings summary', exact=False)).to_have_count(0)
                         page.locator('[data-distribution-view="all"]').click()
                         expect(page.locator('#distributionHistoryChoice')).to_have_count(0)

@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.13: align browser smoke assertions with visible CEX trading content; production validation pending.
+
 - [x] v6.12: prioritize DEX trading metrics and collapse custody evidence; production validation pending.
 
 - [x] v6.11: chart fixed cohort historical depth shares without inferring transfers; production validation pending.
