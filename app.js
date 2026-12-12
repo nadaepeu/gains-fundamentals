@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.46';
+const DASHBOARD_VERSION='5.47';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2243,7 +2243,7 @@ function overviewPeriodFinancialPanel(g,p,f){
         kpi('Protocol revenue · '+label,display('revenue'),missing('revenue',basis+' · DeFiLlama')),
         kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':f.revenue===null?'Unavailable · revenue window incomplete'+overviewPreviousMultiple(g,p,availability):'Annualized · provider reported','Not P/E.'))+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
-        overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)+overviewOwnRevenuePanel(p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
+        (availability.length?researchDetails('overview/revenue-coverage','Financial coverage & previous complete periods',()=>overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)):'')+overviewOwnRevenuePanel(p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
@@ -2414,8 +2414,20 @@ function overview(){
         kpi('GNS price',num(priceMark())===null?'—':'$'+fmt(priceMark(),6),'Arbitrum price mark')
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults. <a href="#sources/history">Historical retrieval statistics →</a></p>`);
     const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(vaultCashTotal()),'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Treasury gUSDm attributed to protocol by maintainer; other holdings and withdrawal restrictions unverified.'))+overviewChainFees(vp);
-    return head('Protocol overview','Financial snapshot')+legacySecurityBanner()+legacyConversionBanner()+delistingBanner()+overviewReportingControl(vp)+
-        `<div class="overview-dashboard">${overviewPeriodFinancialPanel(g,vp,f)}${summary}${protocolWalletDirectory()}${researchDetails('overview/financial-history','Treasury, price & market-cap history',()=>financialHistoryPanel(vp,'overview'))}${overviewOwnershipPanel()}${apeCustodyPanel()}${overviewOwnershipHistory(vp)}${overviewVaultRisk()}${traderPnlPanel(true,vp)}${overviewTradingSummary()}${overviewVaultCoverage(vp)}${traderRealizedPnlHistoryPreviewPanel('overview')}${overviewHoldingsHistory(vp)}${researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence)}</div>`;
+    const quickLinks=()=>'<nav class="overview-shortcuts" aria-label="Protocol research shortcuts">'+[
+        ['treasury/balances','Treasury'],['treasury/liquidity','POL'],['vaults','Vault health'],['distribution/staking','Staking'],['distribution/delisting','Delisting Watch'],['supply','Token supply'],['trading','Trading activity'],['markets/financials','Financial accounting']
+    ].map(([route,label])=>`<a href="#${route}">${esc(label)} <span aria-hidden="true">→</span></a>`).join('')+'</nav>';
+    const detailGroups=()=>panel('Detailed evidence & history','Expand a group to view its existing metrics and charts. The reporting period still applies where indicated.',
+        researchDetails('overview/financial-history','Treasury, price & market-cap history',()=>financialHistoryPanel(vp,'overview'))+
+        researchDetails('overview/ownership-evidence','Liquidity ownership & ownership history',()=>overviewOwnershipPanel()+apeCustodyPanel()+overviewOwnershipHistory(vp))+
+        researchDetails('overview/vault-detail','Vault collateralization & historical yields',()=>overviewVaultCoverage(vp))+
+        researchDetails('overview/trading-detail','Trader settlement P&L & history',()=>traderPnlPanel(true,vp)+traderRealizedPnlHistoryPreviewPanel('overview'))+
+        researchDetails('overview/holdings-detail','GNS holdings history',()=>overviewHoldingsHistory(vp))+
+        researchDetails('overview/wallet-directory','Protocol wallets & registry',()=>protocolWalletDirectory())+
+        researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence));
+    return head('Protocol overview','Current health and selected-period financials')+
+        `<div class="overview-notices">${delistingBanner()}${legacySecurityBanner()}${legacyConversionBanner()}</div>`+quickLinks()+
+        `<div class="overview-dashboard">${summary}${overviewReportingControl(vp)}${overviewPeriodFinancialPanel(g,vp,f)}${overviewVaultRisk()}${overviewTradingSummary()}${detailGroups()}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.

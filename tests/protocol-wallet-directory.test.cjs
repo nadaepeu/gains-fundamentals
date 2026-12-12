@@ -13,7 +13,7 @@ const pin={inventory_status:'fresh_complete',block:123,block_hash:'0x'+'1'.repea
 ctx.au={apechain:pin,valuation:{price_usd:0.2,price_timestamp:pin.timestamp},ape_safe:{...pin,address:ape,status:'safe_interface_observed',threshold:1,owners:[treasury],native_ape:'0',wrapped_ape:{token:wape,decimals:18,amount:'12.34'}}};
 assert.equal(run('apeGnsMarked(au,au.apechain.token,"10")'),'$2');assert.equal(run('apeGnsMarked(au,au.ape_safe.wrapped_ape.token,"10")'),'—');assert.equal(run('apeGnsMarked(au,au.apechain.token,null)'),'—');assert.match(run('apeSafeDetails(au)'),/12\.34/);assert.match(run('apeSafeDetails(au)'),/Wrapped APE/);
 ctx.au.valuation.price_timestamp=pin.timestamp-7201;assert.equal(run('apeGnsMarked(au,au.apechain.token,"10")'),'—');ctx.au.ape_safe.block=122;assert.doesNotMatch(run('apeSafeDetails(au)'),/12\.34/);ctx.au.ape_safe.block=123;ctx.au.ape_safe.wrapped_ape.decimals=6;assert.doesNotMatch(run('apeSafeDetails(au)'),/12\.34/);
-assert.match(src,/\$\{summary\}\$\{protocolWalletDirectory\(\)\}/);
+assert.match(src,/researchDetails\('overview\/wallet-directory','Protocol wallets & registry',\(\)=>protocolWalletDirectory\(\)\)/);
 if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2]));run('data=validate(snapshot)');assert.equal(run('protocolWalletDirectoryRows().length'),9);assert.match(run('protocolWalletDirectory()'),/0xc07eed/);console.log('Uploaded snapshot: 9 network-specific wallet entries.');}
 console.log('Overview wallet directory, direct explorer and copy controls, deduplication, provisional roles, WAPE and time-aligned GNS marks passed.');
 

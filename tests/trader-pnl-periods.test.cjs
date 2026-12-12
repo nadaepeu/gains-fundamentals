@@ -12,7 +12,7 @@ const detail=run('data=fixture;traderPnlBreakdown()');assert.match(detail,/Base 
 
 assert.match(run('data=fixture;traderPnlPanel(true)'),/href="#trading\/settlements"/);
 assert.doesNotMatch(run('traderPnlPanel()'),/href="#trading\/settlements"/);
-assert.match(src,/overviewPeriodFinancialPanel\(g,vp,f\).*traderPnlPanel\(true,vp\)/);
+assert.match(src,/researchDetails\('overview\/trading-detail','Trader settlement P&L & history',\(\)=>traderPnlPanel\(true,vp\)/);
 
 ctx.fixture.observed_at='2026-12-09T12:00:00Z';
 const boundary=Date.parse('2026-12-09T00:00:00Z')/1000;
@@ -55,7 +55,7 @@ ctx.fixture.aggregates.trader_pnl_periods.open_history.rows.push(ctx.fixture.agg
 assert.match(run('dailyOpenPnlPanel()'),/1 \/ 30/);
 console.log('Open PnL history: signed values, valid zero, partial network and position coverage, duplicate dates passed.');
 
-assert.match(run('data=fixture;traderRealizedPnlHistoryPreviewPanel()'),/Recent trader realized P&amp;L history/);assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/1 \/ 30/);assert.match(run("traderRealizedPnlHistoryPreviewPanel('trading')"),/Chain selection does not apply/);assert.match(src,/traderRealizedPnlHistoryPreviewPanel\('trading'\)/);assert.match(src,/overviewTradingSummary\(\).*overviewVaultCoverage\(vp\).*traderRealizedPnlHistoryPreviewPanel\('overview'\)/);
+assert.match(run('data=fixture;traderRealizedPnlHistoryPreviewPanel()'),/Recent trader realized P&amp;L history/);assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/1 \/ 30/);assert.match(run("traderRealizedPnlHistoryPreviewPanel('trading')"),/Chain selection does not apply/);assert.match(src,/traderRealizedPnlHistoryPreviewPanel\('trading'\)/);assert.match(src,/traderPnlPanel\(true,vp\)\+traderRealizedPnlHistoryPreviewPanel\('overview'\)/);
 
 assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/Latest fully priced day/);
 assert.match(run('traderRealizedPnlHistoryPreviewPanel()'),/pnl-zero-line/);

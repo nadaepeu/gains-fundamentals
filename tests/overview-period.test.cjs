@@ -28,7 +28,7 @@ for(const [p,label] of [['1d','Day'],['7d','Week'],['30d','Month (30 days)'],['3
   assert.match(html,/Unchanged:<\/strong> current balances/);
   assert.match(html,/Current snapshot · independent of reporting period/);
   assert.ok(html.includes('Historical APY follows '+label));
-  assert.ok(html.includes(riskHtml));assert.ok(html.indexOf('Protocol financials')<html.indexOf('Protocol balance sheet &amp; market'));assert.ok(html.indexOf('Protocol balance sheet &amp; market')<html.indexOf('Vault risk watch'));assert.ok(html.indexOf('Vault risk watch')<html.indexOf('Trader P&amp;L · vault settlement proxy'));
+  assert.ok(html.includes(riskHtml));assert.ok(html.indexOf('Protocol balance sheet &amp; market')<html.indexOf('Protocol financials'));assert.ok(html.indexOf('Protocol balance sheet &amp; market')<html.indexOf('Vault risk watch'));assert.ok(html.indexOf('Vault risk watch')<html.indexOf('Trader P&amp;L · vault settlement proxy'));
   assert.ok(html.includes('Trader P&amp;L · vault settlement proxy · '+label));
   assert.match(html,/Fixed 30 completed UTC days · independent of reporting period|Historical trader settlement data unavailable/);
   assert.equal((html.match(/overview-selected-period/g)||[]).length,1);

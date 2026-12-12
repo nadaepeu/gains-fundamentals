@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.47: Compact Overview: current balance sheet, period financials, vault risk and trading first; lazy evidence groups retain histories, wallet directory and financial coverage.
+
 - [x] v5.46: OC-funded team transition research: deduplicate receipt and wallet evidence, disclose unallocated later protocol-wallet outflows; no inferred compensation.
 
 - [x] v5.45: Native GNS and USDC LP flow history by exact quote contract; matching LP and swap block scope, collections separated; no inferred fresh capital.

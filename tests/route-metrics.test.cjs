@@ -52,6 +52,18 @@ const run=s=>vm.runInContext(s,ctx);
  run('uiPrefs.set("test/key",true)');assert.match(run('researchDetails("test/key","Evidence",testResearch)'),/<p>Evidence<\/p>/);assert.equal(run('researchCalls'),2);
  run('uiPrefs.clear();lazyResearchBodies.clear();lazyResearchActive=false');const eager=run('overview()');
  const lazy=run('lazyResearchActive=true;overview()');assert.ok(lazy.length<eager.length);assert.match(lazy,/data-lazy-research="overview\/financial-detail"/);assert.equal(run('lazyResearchBodies.get("overview/financial-detail").snapshot===data'),true);
+ // Overview keeps high-level health visible and all secondary evidence available on demand.
+ assert.ok(lazy.indexOf('Protocol balance sheet &amp; market')<lazy.indexOf('Protocol financials'));
+ assert.match(lazy,/Vault risk watch/);assert.match(lazy,/Trading activity/);
+ assert.match(lazy,/href="#distribution\/delisting"/);
+ for(const key of ['financial-history','ownership-evidence','vault-detail','trading-detail','holdings-detail','wallet-directory','financial-detail']){
+   const k='overview/'+key;ctx.detailKey=k;
+   assert.ok(lazy.includes('data-lazy-research="'+k+'"'),k);
+   const html=run('lazyResearchBodies.get(detailKey).body()');assert.ok(html.length>0,k);
+   run('uiPrefs.set(detailKey,true)');assert.ok(!run('overview()').includes('data-lazy-research="'+k+'"'),k);
+   run('uiPrefs.delete(detailKey)');
+ }
+ console.log('Overview initial markup: '+Buffer.byteLength(lazy)+' bytes; fully rendered evidence: '+Buffer.byteLength(eager)+' bytes.');
  run('lazyResearchActive=false;lazyResearchBodies.clear()');
  // Current publisher provides compact Overview projections. Validate every
  // reporting period, both holdings units, and on-demand hydration from a page
