@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.72: give News and Releases its own navigation group; production validation pending.
+
 - [x] v6.71: add dedicated Delisting Watch tabs; production validation pending.
 
 - [x] v6.70: display matched CEX baseline depth comparisons; production validation pending.
