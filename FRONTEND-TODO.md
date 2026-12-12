@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.67: Compare first and last observed coverage by accounting basis and show bucket coverage; production validation pending.
+
 - [x] v5.66: Add direct previous-team costs navigation across treasury views; production validation pending.
 
 - [x] v5.65: Show treasury component arithmetic residual only for comparable complete marks; production validation pending.

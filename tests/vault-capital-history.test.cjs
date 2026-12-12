@@ -18,3 +18,5 @@ ctx.snapshot={observed_at:'2026-12-07T13:00:00Z',aggregates:{vault_coverage_hist
 const html=run('data=snapshot;vaultCapitalPeriod="7d";vaultCapitalHistoryPanel([v],true)');
 assert.match(html,/Staked vault capital history/);assert.match(html,/Staked collateral/);assert.match(html,/Physical backing history/);assert.match(html,/USDC/);assert.doesNotMatch(html,/Logarithmic|100%/);
 console.log('Native capital history: exact pin, missing vs zero, conflicts, future dates, hourly and daily, linear charts passed.');
+
+assert.equal(run(`vaultCoverageComparison([{value:100},{value:102}],30).delta`),2);assert.equal(run(`vaultCoverageComparison([{value:100}],30).delta`),null);assert.equal(run(`vaultCoverageComparison([],30).observed`),0);
