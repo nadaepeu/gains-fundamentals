@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+
+- [x] v5.25: Standardized CEX/DEX venue depth tables at ±1/2/5/10/25%, native currencies separate, older 2% observations supported; expanded historical band controls and replayed delisting flow coverage. Production verification pending.
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability

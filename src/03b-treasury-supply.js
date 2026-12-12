@@ -967,13 +967,13 @@ function dexHistoricalLiquidityPanel(){
     const days=dexHistoryDays();if(!days.length)return panel('Historical liquidity','Daily pinned observations · comparable pool profiles only.','<p class="empty">No retained historical liquidity summaries yet. Publish with Monitor 0.7.99 or later.</p>');
     const retention=a().dex_liquidity_history?.retention_days;
     const coverage=`${days.length} retained daily observations · ${esc(days[0].day)} to ${esc(days.at(-1).day)}${Number.isSafeInteger(retention)&&retention>0?' · '+retention+'-day retention limit':''}. Observation count does not establish complete pool coverage.`;
-    const from=days.find(r=>r.day===dexHistoryFrom)||days[0],to=days.find(r=>r.day===dexHistoryTo)||days.at(-1),start=dexHistoryMap(from),end=dexHistoryMap(to),band=['5','10','25'].includes(dexHistoryBand)?dexHistoryBand:'10';
+    const from=days.find(r=>r.day===dexHistoryFrom)||days[0],to=days.find(r=>r.day===dexHistoryTo)||days.at(-1),start=dexHistoryMap(from),end=dexHistoryMap(to),band=['1','2','5','10','25'].includes(dexHistoryBand)?dexHistoryBand:'10';
     const opts=(id,label,chosen,values)=>`<label for="${id}">${label}</label><select id="${id}">${values.map(([k,t])=>`<option value="${esc(k)}" ${chosen===k?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
-    const controls=`<div class="filters">${opts('dexHistoryFrom','From',from.day,days.map(r=>[r.day,r.day]))}${opts('dexHistoryTo','To',to.day,days.map(r=>[r.day,r.day]))}${opts('dexHistoryBand','Around each pool spot',band,['5','10','25'].map(b=>[b,'±'+b+'%']))}</div>`;
+    const controls=`<div class="filters">${opts('dexHistoryFrom','From',from.day,days.map(r=>[r.day,r.day]))}${opts('dexHistoryTo','To',to.day,days.map(r=>[r.day,r.day]))}${opts('dexHistoryBand','Around each pool spot',band,['1','2','5','10','25'].map(b=>[b,'±'+b+'%']))}</div>`;
     const value=(r,key)=>dexHistoryValue(r,key,band),pairs=[...start].filter(([k,r])=>end.has(k)&&['gns','quote_usd'].every(f=>value(r,f)!==null&&value(end.get(k),f)!==null)),keys=pairs.map(([k])=>k);
     const total=(map,field)=>keys.length&&keys.every(k=>value(map.get(k),field)!==null)?keys.reduce((s,k)=>s+value(map.get(k),field),0):null;
     const history=days.filter(r=>r.day>=from.day&&r.day<=to.day).map(r=>{const m=dexHistoryMap(r);return {day:r.day,gns:total(m,'gns'),quote:total(m,'quote_usd')};});
-    const currentRows=[...end.values()].filter(r=>r.bands),concentration=['5','10','25'].map(b=>{const good=currentRows.filter(r=>['gns','quote_usd'].every(f=>dexHistoryValue(r,f,b)!==null&&num(r[f])!==null&&num(r[f])>=0));const sum=(f)=>good.length?good.reduce((s,r)=>s+dexHistoryValue(r,f,b),0):null;const g=sum('gns'),q=sum('quote_usd'),gt=good.reduce((s,r)=>s+Number(r.gns),0),qt=good.reduce((s,r)=>s+Number(r.quote_usd),0);return {b,g,q,gs:gt>0?100*g/gt:null,qs:qt>0?100*q/qt:null,n:good.length};});
+    const currentRows=[...end.values()].filter(r=>r.bands),concentration=['1','2','5','10','25'].map(b=>{const good=currentRows.filter(r=>['gns','quote_usd'].every(f=>dexHistoryValue(r,f,b)!==null&&num(r[f])!==null&&num(r[f])>=0));const sum=(f)=>good.length?good.reduce((s,r)=>s+dexHistoryValue(r,f,b),0):null;const g=sum('gns'),q=sum('quote_usd'),gt=good.reduce((s,r)=>s+Number(r.gns),0),qt=good.reduce((s,r)=>s+Number(r.quote_usd),0);return {b,g,q,gs:gt>0?100*g/gt:null,qs:qt>0?100*q/qt:null,n:good.length};});
     const conc=table(['Relative range','GNS inventory','GNS share','Quote inventory USD','Quote share','Pools priced'],concentration,r=>['±'+r.b+'%',vaultAmount(r.g),r.gs===null?'—':pct(r.gs),vaultDollar(r.q),r.qs===null?'—':pct(r.qs),r.n+'/'+currentRows.length]);
     const change=(x,y,k)=>{const a=value(x,k),b=value(y,k);return a===null||b===null?null:b-a;};
     const comparison=from.day>to.day?'<p class="empty">Select an earlier start date.</p>':`<p class="sub">${keys.length} comparable priced pools · ${start.size} starting / ${end.size} ending full profiles. Relative ranges follow each pool’s observed spot; price movements can change principal without deposits or withdrawals. Concentration shares use full principal of the same priced pools.</p>${chartGroup(chart('GNS inventory within ±'+band+'%',history,'gns',compactAmountLabel),chart('Quote inventory within ±'+band+'% · USD',history,'quote'))}${table(['Pool','GNS start','GNS end','GNS change','Quote USD start','Quote USD end','Quote USD change'],pairs,([k,x])=>{const y=end.get(k);return [esc(chain(x.chain))+' · '+addressLink(x.chain,x.address,x.address.slice(0,8)+'…'+x.address.slice(-4)),vaultAmount(value(x,'gns')),vaultAmount(value(y,'gns')),vaultAmount(change(x,y,'gns')),vaultDollar(value(x,'quote_usd')),vaultDollar(value(y,'quote_usd')),vaultDollar(change(x,y,'quote_usd'))];})}`;
@@ -1117,10 +1117,34 @@ function dexSwapHistoryPanel(){
         researchDetails('dex/swap-coverage','Swap scan coverage',()=>dexEventCoverageTable(pools,poolLabel)+dexEventExclusions('dex_swap_history')));
 }
 
+// Common relative price bands, not a common execution price. CEX quotes remain native.
+const VENUE_DEPTH_BANDS=[1,2,5,10,25];
+function cexStandardDepth(book,width,side){
+    if(book?.status!=='observed'||!VENUE_DEPTH_BANDS.includes(width)||!['buy','sell'].includes(side))return null;
+    const b=book.depth_bands?.[String(width)]??(width===2?book:null);
+    if(!b)return null;
+    const g=num(b[side+'_gns']),q=num(b[side+'_quote']??(book.quote_currency==='USDT'?b[side+'_usdt']:null));
+    if(g===null||q===null||g<0||q<0||(g===0)!==(q===0))return null;
+    return {g,q,status:b[side+'_band_covered']===true?'Returned band':'Bounded'};
+}
+function dexStandardDepth(pool,width,side){
+    const mark=dexQuoteMark(pool),p=pool.profile_kind==='constant_product'?num(pool.total_reserve_quote)/num(pool.total_reserve_gns):num(pool.spot_quote_per_gns);
+    if(!(mark>0&&p>0&&Number.isFinite(p))||!VENUE_DEPTH_BANDS.includes(width)||!['buy','sell'].includes(side))return null;
+    const r=dexTargetDepth(pool,p*mark*(1+(side==='buy'?1:-1)*width/100),side);
+    return r.status==='Modeled'?{...r,status:pool.profile_kind==='liquidity_book'?'Lower bound':'Modeled'}:null;
+}
+function standardDepthPanel(books=[],profiles=[]){
+    const rows=[];
+    for(const b of books)rows.push({label:(b.venue||'CEX')+' · '+(b.pair||'GNS'),currency:b.quote_currency||'—',ref:num(b.midpoint),method:'CEX book',stamp:dt(b.observed_at),depth:(w,s)=>cexStandardDepth(b,w,s)});
+    for(const p of profiles){const mark=dexQuoteMark(p),spot=p.profile_kind==='constant_product'?num(p.total_reserve_quote)/num(p.total_reserve_gns):num(p.spot_quote_per_gns);rows.push({label:chain(p.chain)+' · '+(p.venue||'DEX')+' · '+(p.pair||p.address),currency:dexQuoteAsset(p),pool:p,ref:mark>0&&spot>0?spot*mark:null,method:'DEX model',stamp:Number.isInteger(p.block)?'Block '+p.block:'No pin',depth:(w,s)=>dexStandardDepth(p,w,s)});}
+    if(!rows.length)return '';
+    const cell=(r,w)=>['buy','sell'].map(side=>{const x=r.depth(w,side);if(!x)return `<div class="sub">${side==='buy'?'Ask':'Bid'}: —</div>`;return `<div>${side==='buy'?'Ask':'Bid'}: ${vaultAmount(x.g,'GNS')} · ${r.method==='DEX model'?vaultDollar(x.usd)+' · '+vaultAmount(x.q,r.currency):vaultAmount(x.q,r.currency)}</div><div class="sub">${esc(x.status)}</div>`;}).join('');
+    return panel('Standardized venue depth · ±1%, ±2%, ±5%, ±10%, ±25%','Each venue uses its own midpoint (CEX) or pool spot (DEX). Ask = GNS bought and quote spent; bid = GNS sold and quote received. CEX values are native EUR/USDT; DEX values show USD marks and native quote units. Do not sum unlike currencies. Before fees; bounded books and Liquidity Book lower bounds are incomplete. Missing means unavailable, not zero.',table(['Venue / pair','Reference / evidence',...VENUE_DEPTH_BANDS.map(w=>'±'+w+'%')],rows,r=>[esc(r.label)+(r.pool?' '+addressLink(r.pool.chain,r.pool.address,'Pool'):''),`${r.ref>0?esc(dexPriceText(r.ref)+' '+(r.method==='DEX model'?'USD':r.currency)):'—'}<div class="sub">${esc(r.method+' · '+r.stamp)}</div>`,...VENUE_DEPTH_BANDS.map(w=>cell(r,w))]));
+}
 function dexTargetDepthPanel(){
     const profiles=dexPoolProfiles(),r=dexInventoryAggregate(profiles,'25'),ref=r.reference;
     if(!(ref>0))return '';
-    const targets=[.5,.75,.9,.95,1.05,1.1,1.25,1.5,2,5].map(x=>ref*x).concat([.15,.20,.25,.50]).sort((a,b)=>a-b).filter((x,i,a)=>!i||Math.abs(x/a[i-1]-1)>1e-8);
+    const targets=[.5,.75,.9,.95,.98,.99,1.01,1.02,1.05,1.1,1.25,1.5,2,5].map(x=>ref*x).concat([.15,.20,.25,.50]).sort((a,b)=>a-b).filter((x,i,a)=>!i||Math.abs(x/a[i-1]-1)>1e-8);
     const custody=dexCustodyCoverage(profiles,r);
     const results=targets.map(target=>{const side=target>ref?'buy':'sell',depth=dexTargetDepthSummary(profiles,target,side);return {target,side,...depth,custody:dexTargetCustodyCoverage(depth.rows,custody)};});
     const fmt=v=>'$'+dexPriceText(v),label=x=>esc(chain(x.chain)+' · '+(x.venue||'DEX')+' · '+(x.pair||x.address));
