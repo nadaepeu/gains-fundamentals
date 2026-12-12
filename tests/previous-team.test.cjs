@@ -95,3 +95,5 @@ arb.indexed_discovery={schema:1,start:10,end:100,next_block:50,requests:3,hints:
 assert.equal(run(`developmentReceiptMonths([{month:"2021-10"},{month:"2022-02"}]).expected`),5);assert.equal(run(`developmentReceiptMonths([]).expected`),0);
 
 arb.rows[0].block=10;assert.match(run("developmentFeeClaimsPanel(\"arbitrum\")"),/Monthly receipt chart/);
+
+assert.equal(run(`JSON.stringify(developmentReceiptGapRanges([{month:"2021-10"},{month:"2022-02"}]))`),JSON.stringify([{first:"2021-11",last:"2022-01",count:3}]));assert.equal(run(`developmentReceiptGapRanges([{month:"2021-12"},{month:"2022-01"}]).length`),0);

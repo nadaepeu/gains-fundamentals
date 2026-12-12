@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.90: Identify missing receipt months without assuming zero payments; production validation pending.
+
 - [x] v5.89: Add native DAI monthly receipt bar comparison; production validation pending.
 
 - [x] v5.88: Prioritize receipt totals and expose observed monthly span; production validation pending.
