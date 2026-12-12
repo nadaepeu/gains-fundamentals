@@ -8,7 +8,7 @@ function validateGovernanceReport(report){
 }
 const auditAddr=(c,v)=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?addressLink(c,v,v):'—';
 // Day-bucketed transfer evidence is independent of the latest interval report.
-let dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
+let recentFundGovernance=null,dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
 async function loadDailyGovernance(background=false,inspectOnly=false,useCache=true){
     if(background&&local)return false;
     const before=dailyGovernance, beforeMessage=dailyGovernanceMessage, oldLatest=dailyLatestInterval, oldMonth=dailyMovementMonth;
@@ -25,10 +25,10 @@ async function loadDailyGovernance(background=false,inspectOnly=false,useCache=t
         const latest=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;
         if(background&&dailyLatestInterval&&(!latest||Date.parse(latest)<Date.parse(dailyLatestInterval)))throw Error('Older archive received');
         if(inspectOnly||background&&!autoRefresh)return JSON.stringify(before)!==JSON.stringify(v)||oldLatest!==latest;
-        dailyGovernance=v;dailyLatestInterval=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;dailyArchiveMonths=months;dailyMovementMonth=chosen;dailyGovernanceMessage='';
+        recentFundGovernance=recent;dailyGovernance=v;dailyLatestInterval=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;dailyArchiveMonths=months;dailyMovementMonth=chosen;dailyGovernanceMessage='';
     }catch(e){if(request!==dailyMovementRequest||background&&local||inspectOnly)return false;dailyGovernanceMessage=dailyGovernance?'Previous archive retained; requested load failed.':'No published daily movement archive yet. Run the updated Monitor audit.';dailyMovementMonth=dailyGovernance?.archive_month||'recent';}
     const changed=JSON.stringify(before)!==JSON.stringify(dailyGovernance)||beforeMessage!==dailyGovernanceMessage||oldLatest!==dailyLatestInterval||oldMonth!==dailyMovementMonth;
-    if(changed&&!background&&data&&['#treasury','#distribution','#sources','#trading','#history'].includes('#'+currentRoute()))render();
+    if(changed&&!background&&data&&['#treasury','#distribution','#sources','#trading','#history','#news'].includes('#'+currentRoute()))render();
     return changed;
 }
 

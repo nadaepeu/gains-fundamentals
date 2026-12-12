@@ -16,7 +16,7 @@ const run=s=>vm.runInContext(s,ctx);
  for(const f of spec.fields)for(const p of f.parts)assert.ok(!loads.includes(p.file),p.file);
  const newsLoads=loads.slice();ctx.raw=raw;run('acceptMetrics(raw,true,"news");autoRefresh=false');
  assert.equal(run('routeMetricsReady("news")'),true);assert.equal(run('routeMetricsReady("treasury")'),false);
- assert.equal(run('routeMetricsReady("trading")'),false);assert.equal(run('routeNeedsArchive("news")'),false);
+ assert.equal(run('routeMetricsReady("trading")'),false);assert.equal(run('routeNeedsArchive("news")'),true);
  // The route guard must not paint missing required fields as absent data.
  run('location.hash="#treasury";render()');assert.match(get('notice').textContent,/Loading required metrics/);
  run('showUpdate=()=>{};render=()=>{if(!routeMetricsReady(currentRoute()))throw Error("Partial render")};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;checkUpdates=async()=>{}');

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.13';
+const DASHBOARD_VERSION='6.14';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2453,7 +2453,7 @@ function validateGovernanceReport(report){
 }
 const auditAddr=(c,v)=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?addressLink(c,v,v):'—';
 // Day-bucketed transfer evidence is independent of the latest interval report.
-let dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
+let recentFundGovernance=null,dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
 async function loadDailyGovernance(background=false,inspectOnly=false,useCache=true){
     if(background&&local)return false;
     const before=dailyGovernance, beforeMessage=dailyGovernanceMessage, oldLatest=dailyLatestInterval, oldMonth=dailyMovementMonth;
@@ -2470,10 +2470,10 @@ async function loadDailyGovernance(background=false,inspectOnly=false,useCache=t
         const latest=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;
         if(background&&dailyLatestInterval&&(!latest||Date.parse(latest)<Date.parse(dailyLatestInterval)))throw Error('Older archive received');
         if(inspectOnly||background&&!autoRefresh)return JSON.stringify(before)!==JSON.stringify(v)||oldLatest!==latest;
-        dailyGovernance=v;dailyLatestInterval=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;dailyArchiveMonths=months;dailyMovementMonth=chosen;dailyGovernanceMessage='';
+        recentFundGovernance=recent;dailyGovernance=v;dailyLatestInterval=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;dailyArchiveMonths=months;dailyMovementMonth=chosen;dailyGovernanceMessage='';
     }catch(e){if(request!==dailyMovementRequest||background&&local||inspectOnly)return false;dailyGovernanceMessage=dailyGovernance?'Previous archive retained; requested load failed.':'No published daily movement archive yet. Run the updated Monitor audit.';dailyMovementMonth=dailyGovernance?.archive_month||'recent';}
     const changed=JSON.stringify(before)!==JSON.stringify(dailyGovernance)||beforeMessage!==dailyGovernanceMessage||oldLatest!==dailyLatestInterval||oldMonth!==dailyMovementMonth;
-    if(changed&&!background&&data&&['#treasury','#distribution','#sources','#trading','#history'].includes('#'+currentRoute()))render();
+    if(changed&&!background&&data&&['#treasury','#distribution','#sources','#trading','#history','#news'].includes('#'+currentRoute()))render();
     return changed;
 }
 
@@ -6605,6 +6605,21 @@ function contestGovernanceCandidates(){
     const rs=['snapshot','forum'].flatMap(k=>arr(g[k]?.rows).filter(r=>/\b(contest|competition|tradeathon)\b/i.test(r.title||'')).map(r=>({...r,kind:k})));
     return '<details><summary>Governance campaign discovery ('+rs.length+' retained matches)</summary><p class="sub">'+esc(publicGovernanceStatus(g.snapshot))+' · '+esc(publicGovernanceStatus(g.forum))+'; title matches are leads, not confirmed contests.</p>'+table(['Title','Source','Observed'],rs,r=>[link(publicGovernanceLink(r.kind,r.id),r.title),esc(r.kind),esc(dt(r.observed_at))])+'</details>';
 }
+function fundNewsToday(rows,now=Date.now(),observedAt=data?.observed_at){
+    const end=Math.min(now,Date.parse(observedAt)),day=localTimestamp(now).slice(0,10);
+    if(!Number.isFinite(end))return [];
+    return rows.filter(r=>Number.isSafeInteger(r.timestamp)&&r.timestamp>0&&r.timestamp*1000<=end&&localTimestamp(r.timestamp*1000).slice(0,10)===day);
+}
+function fundNewsWalletRows(report){
+    return protocolFlowRows(report,'all').filter(r=>walletKnownToken(r)&&Number.isInteger(r.decimals)&&[r.source,r.recipient].some(x=>['DAO treasury','Operating wallet'].includes(x)));
+}
+function dailyFundNewsPanel(){
+    const report=recentFundGovernance, rows=fundNewsToday(fundNewsWalletRows(report));
+    const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
+    return panel("Today's fund movements",'Observed supported-token transfers involving identified DAO treasury or operating wallets, using your local calendar day. Transfers are not automatically expenses.',
+        `<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
+        (rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for today. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
+}
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
     const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['releases','Major releases'],['pairs','Pairs'],['governance','Governance']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
@@ -6614,7 +6629,7 @@ function news(){
     if(newsView==='releases')return heading+majorReleasePanel();
     if(newsView==='pairs')return heading+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
     const retained=arr(n.official_releases).map(r=>r.published_date).filter(t=>Number.isFinite(Date.parse(t))).sort();
-    return heading+legacySecurityBanner()+delistingBanner()+panel('Official product updates','All retained release notes grouped by UTC publication day. Older heading-only sections may be incomplete. Major releases and pair changes have separate tabs.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.reduce((sum,r)=>sum+newsItemCount(r),0)} recorded items · ${releases.length} release sections</strong><span>${retained.length?'Retained: '+esc(newsDate(retained[0]))+' – '+esc(newsDate(retained.at(-1))):'No dated entries retained'}</span></div>`+newsTimeline(releases.map(r=>({date:r.published_date,kind:'Product update',title:r.title,notes:r.notes,notes_retrieved_at:r.notes_retrieved_at,source:r.source||url})))+coverage);
+    return heading+dailyFundNewsPanel()+legacySecurityBanner()+delistingBanner()+panel('Official product updates','All retained release notes grouped by UTC publication day. Older heading-only sections may be incomplete. Major releases and pair changes have separate tabs.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.reduce((sum,r)=>sum+newsItemCount(r),0)} recorded items · ${releases.length} release sections</strong><span>${retained.length?'Retained: '+esc(newsDate(retained[0]))+' – '+esc(newsDate(retained.at(-1))):'No dated entries retained'}</span></div>`+newsTimeline(releases.map(r=>({date:r.published_date,kind:'Product update',title:r.title,notes:r.notes,notes_retrieved_at:r.notes_retrieved_at,source:r.source||url})))+coverage);
 }
 
 function sourceAgeState(stamp, now=Date.now()){
@@ -8316,7 +8331,7 @@ function mayDeferMetrics(f,profile,core){
 let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedProjectionFields=new Set();
 function metricsCoreFor(raw,profile){const cache=profile?overviewMetricsCache:splitMetricsCache;return cache?.full===raw?cache.core:raw;}
 function routeMetricsReady(route){if(route===currentRoute())route=metricsProfile(route);return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(route!=='overview'||!overviewProjection(f)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
-const routeNeedsArchive=route=>route==='sources'||route==='treasury'&&['fees','activity','previous-team','swaps','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
+const routeNeedsArchive=route=>route==='news'||route==='sources'||route==='treasury'&&['fees','activity','previous-team','swaps','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
 function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&(!dailyGovernance||!governanceReport))void load(false,false,currentRoute());}
 
 // Hash routes work on static hosting and retain old section-only anchors.
@@ -8382,7 +8397,7 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     const full=rawObjectText(rootFields);if(overviewOnly)overviewMetricsCache={core:raw,full,profile:overviewOnly};else splitMetricsCache={core:raw,full};return full;
 }
 
-function shouldRenderArchiveChange(route,view){return ['treasury','distribution','sources','trading','history','vaults'].includes(route)||route==='timelocks'&&view==='contests';}
+function shouldRenderArchiveChange(route,view){return ['treasury','distribution','sources','trading','history','vaults','news'].includes(route)||route==='timelocks'&&view==='contests';}
 function renderPreservingView(){
     const active=document.activeElement, inContent=$('content').contains(active);if(document.querySelector('dialog[open]')||inContent&&active.matches('input,textarea,select,[contenteditable=true]')){pendingRender=true;return;}
     const focused=inContent&&active.id?active.id:null;const y=window.scrollY, details=[...$('content').querySelectorAll('details:not(.holdings-detail)')].map(d=>({label:d.querySelector('summary')?.textContent,open:d.open}));

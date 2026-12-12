@@ -581,7 +581,7 @@ function mayDeferMetrics(f,profile,core){
 let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedProjectionFields=new Set();
 function metricsCoreFor(raw,profile){const cache=profile?overviewMetricsCache:splitMetricsCache;return cache?.full===raw?cache.core:raw;}
 function routeMetricsReady(route){if(route===currentRoute())route=metricsProfile(route);return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(route!=='overview'||!overviewProjection(f)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
-const routeNeedsArchive=route=>route==='sources'||route==='treasury'&&['fees','activity','previous-team','swaps','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
+const routeNeedsArchive=route=>route==='news'||route==='sources'||route==='treasury'&&['fees','activity','previous-team','swaps','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
 function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&(!dailyGovernance||!governanceReport))void load(false,false,currentRoute());}
 
 // Hash routes work on static hosting and retain old section-only anchors.
@@ -647,7 +647,7 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     const full=rawObjectText(rootFields);if(overviewOnly)overviewMetricsCache={core:raw,full,profile:overviewOnly};else splitMetricsCache={core:raw,full};return full;
 }
 
-function shouldRenderArchiveChange(route,view){return ['treasury','distribution','sources','trading','history','vaults'].includes(route)||route==='timelocks'&&view==='contests';}
+function shouldRenderArchiveChange(route,view){return ['treasury','distribution','sources','trading','history','vaults','news'].includes(route)||route==='timelocks'&&view==='contests';}
 function renderPreservingView(){
     const active=document.activeElement, inContent=$('content').contains(active);if(document.querySelector('dialog[open]')||inContent&&active.matches('input,textarea,select,[contenteditable=true]')){pendingRender=true;return;}
     const focused=inContent&&active.id?active.id:null;const y=window.scrollY, details=[...$('content').querySelectorAll('details:not(.holdings-detail)')].map(d=>({label:d.querySelector('summary')?.textContent,open:d.open}));

@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.14: publish local-day treasury and operating wallet movement news from recent archive; production validation pending.
+
 - [x] v6.13: align browser smoke assertions with visible CEX trading content; production validation pending.
 
 - [x] v6.12: prioritize DEX trading metrics and collapse custody evidence; production validation pending.

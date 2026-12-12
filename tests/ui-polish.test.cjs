@@ -61,3 +61,7 @@ assert.equal(run(`spotObservedShare(null,10)`),null);assert.equal(run(`spotObser
 assert.deepEqual(JSON.parse(run(`JSON.stringify(historicalObservedShare([{history:[{CEX:10,DEX:30},{CEX:null,DEX:20},{CEX:0,DEX:0}]}])[0].history.map(r=>r.cexShare))`)),[25,null,null]);
 
 assert.match(run(`dexMarketPage.toString()`),/price,four,true/);assert.match(run(`dexMarketPage.toString()`),/Pool custody by network/);
+
+assert.equal(run(`fundNewsToday([{timestamp:1797076800},{timestamp:1796990400}],1797080400000,"2026-12-12T13:00:00Z").length`),1);
+
+assert.equal(run(`fundNewsToday([{timestamp:1797076800}],1797080400000,"2026-12-12T11:00:00Z").length`),0);
