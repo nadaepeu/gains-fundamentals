@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.84';
+const DASHBOARD_VERSION='5.85';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7161,9 +7161,12 @@ function traderStakeHistoryPanel(scope='all'){
     const rows=history.map(r=>{const m=arr(r.chains).find(x=>x.chain===scope);return {...r, value:scope==='all'?num(r.complete_gns):m?.status==='complete_cohort'?num(m.gns):null};});
     const valid=rows.filter(r=>r.value!==null), latest=valid.at(-1), first=valid[0];
     const detail=history.slice(-30).reverse().flatMap(r=>arr(r.chains).filter(m=>scope==='all'||m.chain===scope).map(m=>({...m,day:r.day})));
+    const partialRows=history.map(r=>{const marks=arr(r.chains).filter(m=>scope==='all'||m.chain===scope), usable=marks.length>0&&marks.every(m=>num(m.gns)!==null&&num(m.gns)>=0)&&new Set(marks.map(m=>m.observed_at)).size===1;return {...r,observed:usable?marks.reduce((total,m)=>total+Number(m.gns),0):null};});
+    const partialChart=partialRows.some(r=>r.observed!==null&&num(r.complete_gns)===null)||scope!=='all'&&history.some(r=>arr(r.chains).some(m=>m.chain===scope&&m.status==='partial_cohort'));
     return panel('Historical GNS staked by traders','Daily snapshots of wallets with returned open positions. Cohorts change as traders open and close positions; changes are not staking deposits or withdrawals. Ordinary and vested GNS are included; gGNS discount deposits are excluded.',
         kpis(kpi('Latest complete observation',vaultAmount(latest?.value),latest?.day||'Not available'),kpi('Complete observation days',fmt(valid.length,0),scope==='all'?'Four networks at a common snapshot':chain(scope)),kpi('Observed change (GNS)',valid.length>1?fmt(latest.value-first.value,2):'—',valid.length>1?first.day+' → '+latest.day:'At least two complete days required'))+
         chart('Trader GNS stake · '+(scope==='all'?'Four core chains':chain(scope)),rows,'value',v=>fmt(v,2))+
+        (partialChart?researchDetails('trader-stake-observed/'+scope,'Observed wallet subset (coverage varies)',()=>'<p class="sub">Amounts include partial wallet or network coverage. Not comparable as total stake or a fixed cohort; never extrapolated.</p>'+chart('Observed trader stake subset',partialRows,'observed',v=>fmt(v,2))):'')+
         researchDetails('trader-stake-history/'+scope,'Daily network evidence · last 30 observed dates',()=>table(['Date','Chain','Observed GNS','Ordinary GNS','Vested GNS','Wallets checked','Coverage'],detail,m=>[esc(m.day),esc(chain(m.chain)),vaultAmount(m.gns),vaultAmount(m.regular_gns),vaultAmount(m.vested_gns),esc(fmt(m.wallets_read,0)+' / '+fmt(m.cohort_wallets,0)),esc(m.status==='complete_cohort'?'Complete returned cohort':'Partial cohort')]))+
         (!history.length?'<p class="sub">No retained trader stake history yet. Publish a snapshot with Monitor v0.7.203 or later.</p>':''));
 }

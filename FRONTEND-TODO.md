@@ -184,3 +184,5 @@
 - [x] v5.83: display historical trader staking with complete-cohort charts and partial evidence.
 
 - [x] v5.84: link trader staking from trading overview and include history in trading history.
+
+- [x] v5.85: separate observed trader subset history from complete-cohort history.
