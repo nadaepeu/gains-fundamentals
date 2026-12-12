@@ -45,3 +45,5 @@ assert.equal(run(`pairedVenueCoverage([{band:2,side:"sell",keys:{CEX:["a"],DEX:[
 assert.match(run(`spotOverviewCard("DEX",{band:2,DEXbuy:{gns:0,count:1,total:2},DEXsell:{gns:null,count:0,total:2}})`),/1\/2 pools observed/);
 
 assert.match(run(`gnsSpotMarketsOverview.toString()`),/spotOverviewBand/);
+
+assert.match(run(`spotOverviewComparison({band:2,CEXbuy:{quotes:{EUR:10}},CEXsell:{quotes:{}},DEXbuy:{usd:null,priced:0,count:0},DEXsell:{usd:0,priced:1,count:1}})`),/EUR/);
