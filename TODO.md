@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.75: display synchronized CEX and DEX comparisons; production validation pending.
+
 - [x] v6.74: chart fixed cohort depth and observed concentration; production validation pending.
 
 - [x] v6.73: add Liquidity news and Product updates tabs; production validation pending.
