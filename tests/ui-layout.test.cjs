@@ -10,7 +10,7 @@ vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 vm.runInContext('data=validate(JSON.parse(JSON.stringify(snapshot)))',ctx);
 const run=s=>vm.runInContext(s,ctx), count=(s,r)=>(s.match(r)||[]).length;
 const indexMarkup=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-assert.equal(count(indexMarkup,/class="nav-group"/g),4);assert.match(indexMarkup,/id="navToggle" aria-controls="nav" aria-expanded="false"/);
+assert.equal(count(indexMarkup,/class="nav-group"/g),5);assert.match(indexMarkup,/aria-label="News and releases"[^>]*><p[^>]*>News<\/p><a href="#news">News &amp; Releases<\/a>/);assert.match(indexMarkup,/id="navToggle" aria-controls="nav" aria-expanded="false"/);
 assert.equal(count(indexMarkup,/<a href="#(?:overview|treasury|supply|distribution|vaults|trading|markets|history|news|timelocks|sources)">/g),11);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS')`),/data-point="2026-12-07 · 12 GNS"/);
 assert.ok(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`).includes(`data-point="${run(`localTimestamp("2026-12-07T17:00:00Z")`)} · 12 GNS"`));
@@ -781,7 +781,10 @@ for(const [hash,active,title,tab,excluded] of [
  ['#distribution/staking','#distribution/staking','Staking','data-distribution-view="staking"','data-distribution-view="dex"'],
  ['#distribution/vault','#distribution/staking','Staking','data-distribution-view="vault"','data-distribution-view="cex"'],
  ['#distribution/dex','#distribution','GNS markets','data-distribution-view="dex"','data-distribution-view="staking"'],
- ['#distribution/delisting','#distribution/delisting','Delisting Watch',null,'data-distribution-view="vault"'],
+ ['#distribution/delisting','#distribution/delisting','Delisting Watch','data-distribution-view="capital-migration"','data-distribution-view="vault"'],
+ ['#distribution/delisting-cex','#distribution/delisting','Delisting Watch','data-distribution-view="delisting-cex"','data-distribution-view="vault"'],
+ ['#distribution/delisting-dex','#distribution/delisting','Delisting Watch','data-distribution-view="delisting-dex"','data-distribution-view="vault"'],
+ ['#distribution/capital-migration','#distribution/delisting','Post-Delisting Capital Migration','data-distribution-view="capital-migration"','data-distribution-view="vault"'],
  ['#distribution/hourly','#distribution','GNS markets','data-distribution-view="all"','data-distribution-view="staking"']
 ]){
  ctx.testHash=hash;run('restoreViewHash(testHash)');const route=hash.split('/')[0].slice(1);
