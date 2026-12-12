@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.34: Equal-input sell execution with distinct fee and conversion scope; independent partial revenue coverage beside provider valuation, previous complete reference in KPI. No proxy valuation or executable routing.
+
 - [x] v5.33: Independent five-minute CEX median depth and coverage at all five bands; daily trends with minimum 75% per-band coverage; distinguish original from reconstructed baseline pools. Production data pending.
 - [x] v5.29: Opt-in content-addressed gzip transport, worker decompression, exact legacy JSON reconstruction, publication diagnostics, route-specific archive loading, compact CI staging and POL history route dependency. Production rollout pending.
 

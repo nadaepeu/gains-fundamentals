@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.33';
+const DASHBOARD_VERSION='5.34';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2187,6 +2187,27 @@ function revenueWindowReference(g,p){
     const ref=r.reference, ratio=ref?.value>0?cap/(ref.value*365/days):null;
     return '<p class="sub"><strong>P / revenue unavailable for selected period.</strong> '+esc(r.count===null?'Revenue coverage unknown':r.count+'/'+days+' revenue days')+(r.latest?' · last retained '+esc(r.latest):'')+(r.missingDates.length?' · missing '+esc(r.missingDates.slice(0,7).join(', ')+(r.missingDates.length>7?' +'+(r.missingDates.length-7)+' more':'')):'')+'.'+(ratio!==null&&Number.isFinite(ratio)?' <strong>Previous complete '+days+'-day reference: '+esc(mul(ratio))+'</strong> ('+esc(ref.from+' – '+ref.to)+', current market cap / annualized historical revenue; not the selected period).':'')+'</p>';
 }
+function overviewOwnRevenue(p){
+    const days=overviewPeriodDays(p),key=({'1d':'day','7d':'week','30d':'month','365d':'year'})[p],r=a().independent_revenue;
+    const end=Date.parse(String(data.observed_at||'').slice(0,10)+'T00:00:00Z');
+    if(!days||!Number.isFinite(end)||r?.status!=='observed_only'||r.day_utc!==new Date(end-86400000).toISOString().slice(0,10))return null;
+    const q=r.reference_periods?.periods?.[key],c=q?.component_coverage;
+    if(q?.status!=='observed_proxy_only'||q.protocol_revenue_complete!==false||q.protocol_revenue_usd!==null||q.calendar_days!==days||q.from_utc!==new Date(end-days*86400000).toISOString().slice(0,10)||q.to_exclusive_utc!==new Date(end).toISOString().slice(0,10)||c?.expected_chain_days!==days*4)return null;
+    const count=q.revenue_days_observed,feeCount=q.fee_days_observed;
+    const validCount=n=>Number.isSafeInteger(n)&&n>=0&&n<=days;
+    if(!validCount(count)||!validCount(feeCount))return null;
+    const coverage=k=>{const x=c.components?.[k],v=x?.chain_days_with_amount,n=x?.chain_days_complete_signatures;return Number.isSafeInteger(v)&&Number.isSafeInteger(n)&&0<=n&&n<=v&&v<=days*4?{v,n}:null;};
+    return {days,count,feeCount,revenue:count?observedFeeAmount(q.revenue):null,fees:feeCount?observedFeeAmount(q.fees):null,governance:coverage('governance'),otc:coverage('gns_otc'),expected:days*4};
+}
+function overviewOwnRevenuePanel(p){
+    const w=overviewOwnRevenue(p);if(!w)return '';
+    const describe=x=>x?x.v+'/'+w.expected+' chain-days with amounts; '+x.n+'/'+w.expected+' fully valued supported signatures':'Coverage unavailable';
+    return '<div class="overview-financial-availability"><p><strong>Independent on-chain accounting · '+esc(overviewPeriodLabel(p))+'</strong></p>'+kpis(kpi('Observed revenue proxy',compact(w.revenue),w.count+'/'+w.days+' days observed · partial'),kpi('Observed fee proxy',compact(w.fees),w.feeCount+'/'+w.days+' days observed · partial'),kpi('Verified protocol revenue','—','Allocation and completeness unverified'))+'<p class="sub">Governance: '+esc(describe(w.governance))+' · GNS OTC: '+esc(describe(w.otc))+'. Four core chains; observed charge events, not verified economic allocation. Excluded from P / revenue and peer rankings. <a href="#markets/financials">Independent accounting evidence →</a></p></div>';
+}
+function overviewPreviousMultiple(g,p,availability){
+    const days=overviewPeriodDays(p),cap=num(g.market_cap),ref=availability.find(x=>x.key==='revenue')?.reference;
+    return days&&cap>0&&g.valuation_scope_eligible!==false&&!revenueMultipleUnderReview(g,p)&&ref?.value>0?' · Previous '+mul(cap/(ref.value*365/days))+' ('+ref.from+' – '+ref.to+')': '';
+}
 function overviewPeriodFinancialPanel(g,p,f){
     const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', multiple=overviewRevenueMultiple(g,p),availability=overviewFinancialAvailability(g,p,f);
     const missing=(key,normal)=>{const r=availability.find(x=>x.key===key);return r?((r.partial?'Partial subtotal · ':'')+(r.count===null?'Coverage unavailable':r.count+'/'+r.days+' days')+' · '+r.source):normal;};
@@ -2195,9 +2216,9 @@ function overviewPeriodFinancialPanel(g,p,f){
         kpi('Trading volume · '+label,display('volume'),missing('volume',f.volumeSource)),
         kpi('Trading fees · '+label,display('fees'),missing('fees',basis+' · DeFiLlama')),
         kpi('Protocol revenue · '+label,display('revenue'),missing('revenue',basis+' · DeFiLlama')),
-        kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':f.revenue===null?'Unavailable · revenue window incomplete':'Annualized · provider reported','Not P/E.'))+
+        kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':f.revenue===null?'Unavailable · revenue window incomplete'+overviewPreviousMultiple(g,p,availability):'Annualized · provider reported','Not P/E.'))+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
-        overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
+        overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)+overviewOwnRevenuePanel(p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
@@ -6730,6 +6751,40 @@ function ggnsCapitalHistory(vault,dist,period){
     const series=ggnsCapitalSeries(vault,dist,a().vault_coverage_history?.daily,period,data.completed_at||data.observed_at),unit=v=>fmt(v,2)+' GNS';
     return panel('gGNS staked capital history','Current redemption claims are the LPs’ underlying GNS entitlement, not original deposited principal. Physical backing includes vault capital outside those claims. Latest daily observations; missing days are not zero.',chartGroup(chart('Staked GNS · LP redemption claims',series.claims,'value',unit),chart('GNS backing gGNS history',series.backing,'value',unit)));
 }
+const FIXED_SELL_TARGETS=[1000,5000,10000,25000,50000];
+function fixedSellComparison(d,observed){
+    const c=d.exchange_depth||{},dex=d.dex_quotes||{},ref=dex.sell_comparison_reference??c.sell_comparison_reference;
+    const now=Date.parse(observed)/1000,price=observedFeeAmount(ref?.price_usd),stamp=ref?.timestamp;
+    if(ref?.schema!==1||!(price>0)||!Number.isSafeInteger(stamp)||!Number.isFinite(now)||Math.abs(stamp-now)>3600||!Array.isArray(ref.sizes)||ref.sizes.length!==5)return null;
+    if(c.sell_comparison_reference&&dex.sell_comparison_reference&&JSON.stringify(c.sell_comparison_reference)!==JSON.stringify(dex.sell_comparison_reference))return null;
+    const sizes=ref.sizes;
+    if(sizes.some((s,i)=>s.target_usd!==FIXED_SELL_TARGETS[i]||!Number.isSafeInteger(s.gns)||s.gns<=0||Math.abs(s.gns-Math.floor(s.target_usd/price))>1)||new Set(sizes.map(s=>s.gns)).size!==5)return null;
+    const rows=[],seen=new Set(),dupes=new Set();
+    const put=(r,type)=>{
+        const key=type==='CEX'?r.venue+'/'+r.pair:r.chain+'/'+addressKey(r.address),t=type==='CEX'?Date.parse(r.observed_at)/1000:r.timestamp;
+        if(!key||!Number.isFinite(t)||Math.abs(t-stamp)>3600||Math.abs(t-now)>3600)return;
+        if(type==='CEX'&&(!r.venue||!['EUR','USDT'].includes(r.quote_currency)||r.pair!=='GNS/'+r.quote_currency||r.status!=='observed'))return;
+        if(type==='DEX'&&(!addressKey(r.address)||!addressKey(r.quote_token)||!Number.isSafeInteger(r.block)||r.block<1||!/^0x[0-9a-f]{64}$/i.test(r.block_hash||'')||r.status!=='simulated'))return;
+        const k=type+'/'+key;if(seen.has(k)){dupes.add(k);return;}seen.add(k);
+        const fx=type==='CEX'?ref.quote_marks?.[r.quote_currency]:{usd:r.quote_price_usd,timestamp:r.quote_price_timestamp};
+        const mark=observedFeeAmount(fx?.usd),usdMark=mark>0&&Number.isSafeInteger(fx?.timestamp)&&Math.abs(fx.timestamp-t)<=3600&&Math.abs(fx.timestamp-stamp)<=3600?mark:null;
+        const cells=sizes.map(s=>{const matches=arr(r.fixed_sell_quotes).filter(x=>x.target_usd===s.target_usd&&x.gns===s.gns);if(matches.length!==1)return {status:'unavailable'};const x=matches[0],q=observedFeeAmount(x.quote_out),full=type==='CEX'?x.status==='quoted'&&observedFeeAmount(x.filled_gns)===s.gns:x.status==='simulated';
+            if(!full||!(q>0))return {status:['insufficient_returned_depth','insufficient_liquidity'].includes(x.status)?x.status:'unavailable'};
+            const out=usdMark===null?null:q*usdMark,shortfall=out===null?null:100*(1-out/(s.gns*price));
+            return {status:'full',q,out:Number.isFinite(out)?out:null,shortfall:Number.isFinite(shortfall)?shortfall:null};});
+        rows.push({k,type,label:type==='CEX'?r.venue:chain(r.chain)+' · '+(r.venue||'DEX')+' · '+(r.pair||r.address.slice(0,10)),currency:r.quote_currency||r.quote_token,cells});
+    };
+    for(const r of arr(c.rows))put(r,'CEX');for(const r of arr(dex.rows))put(r,'DEX');
+    const valid=rows.filter(r=>!dupes.has(r.k)),best=sizes.map((s,i)=>valid.filter(r=>r.type==='DEX'&&r.cells[i].out!==null&&Number.isFinite(r.cells[i].out)).sort((a,b)=>b.cells[i].out-a.cells[i].out)[0]||null);
+    return {sizes,price,rows:valid,best};
+}
+function fixedSellComparisonPanel(d){
+    const v=fixedSellComparison(d,data.observed_at);
+    if(!v)return panel('Equal-input sell execution','Same GNS input across venues; existing native quote-target estimates remain separate.',callout('No fresh fixed-input comparison in this publication. Run the updated Monitor.'));
+    const cell=(x,r)=>x?.status==='full'?esc(fmt(x.q,4)+' '+(addressKey(r.currency)?r.currency.slice(0,8)+'…':r.currency||'counter-token'))+(x.out===null?' · USD mark unavailable':'<br><strong>'+esc(usd(x.out))+'</strong> · '+esc(signed(x.shortfall,2))+'% shortfall'):esc(x?.status==='insufficient_returned_depth'?'Not filled by returned book':x?.status==='insufficient_liquidity'?'Insufficient pool liquidity':'Unavailable');
+    const best=v.best.map((r,i)=>r?cell(r.cells[i],r)+'<br>'+esc(r.label):'—');
+    return panel('Equal-input sell execution','Same whole-GNS input derived from the Arbitrum GNS USD mark. Shortfall = 1 − marked USD proceeds / reference input value; includes market price divergence, not pure price impact. DEX pool fees included; CEX account fees and gas excluded. USD conversion uses matching observed marks only, not assumed stablecoin parity. Not executable routing.',table(['Venue / pool',...v.sizes.map(s=>usd(s.target_usd,0)+' · '+fmt(s.gns,0)+' GNS')],v.rows,r=>[esc(r.label+' · '+r.type),...r.cells.map(x=>cell(x,r))])+table(['Single-pool comparison',...v.sizes.map(s=>usd(s.target_usd,0))],[best],r=>['Best observed modeled DEX pool (not a route)',...r]));
+}
 function dexRawQuotePanel(d){
     const dq=d.dex_quotes||{}, qr=dexScope(dq.rows), excluded=dexScope(dq.excluded), simulated=qr.filter(r=>r.status==='simulated');
     return panel('DEX swap quotes','Verified single-pool simulations at the pinned block. Buy = exact GNS output; sell = exact GNS input. Amounts are in each pool’s counter-token, not USD. Pool fee included; gas and multi-hop routing excluded.',
@@ -6750,7 +6805,7 @@ function dexMarketPage(){
     (d.status!=='collected'?callout('No staking or exchange observations in this snapshot. Run the updated collector to populate this page.'):'')+
     `<div class="dex-workbench"><div class="dex-workbench-top">${selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain)}<nav class="dex-workbench-nav" aria-label="DEX liquidity sections">${jump.map(([id,label])=>`<button type="button" data-dex-jump="${id}">${label}</button>`).join('')}</nav></div>`+
     `<div class="dex-market-summary">${spotActivitySummary(d,a().delisting_watch||{},selectedChain,'dex',rowsFor('dex'),price,four)}</div>`+
-    section('dex-aggregate',aggregate.inventory)+section('dex-pool',dexPoolLiquidity())+section('dex-depth',crossVenueDepthPanel(arr(d.exchange_depth?.rows),dexPoolProfiles(),selectedChain==='all'?'Four core chains':chain(selectedChain))+researchDetails('dex/depth-venues','Per-pool depth and coverage',()=>standardDepthPanel([],dexPoolProfiles()))+(dexTargetDepthPanel()||panel('Modeled cumulative depth to target price','', '<p class="empty">No comparable pool price reference for target-depth estimates.</p>')))+
+    section('dex-aggregate',aggregate.inventory)+section('dex-pool',dexPoolLiquidity())+section('dex-depth',fixedSellComparisonPanel(d)+crossVenueDepthPanel(arr(d.exchange_depth?.rows),dexPoolProfiles(),selectedChain==='all'?'Four core chains':chain(selectedChain))+researchDetails('dex/depth-venues','Per-pool depth and coverage',()=>standardDepthPanel([],dexPoolProfiles()))+(dexTargetDepthPanel()||panel('Modeled cumulative depth to target price','', '<p class="empty">No comparable pool price reference for target-depth estimates.</p>')))+
     section('dex-history',dexHistoricalLiquidityPanel())+section('dex-events',dexLiquidityEventsPanel())+section('dex-turnover',dexSwapHistoryPanel())+section('dex-ownership',dexOwnershipPanel())+
     section('dex-markets',panel('Decentralized exchanges','Identified GNS balances by network. Pool custody is not executable liquidity or LP principal. Treasury-owned LP positions are already inside these balances.',chainDex()+`<p class="sub"><a href="#treasury/liquidity">Protocol-owned liquidity positions →</a></p>`+
       researchDetails('dex/venue','Venue breakdown',()=>dexVenueValueTable(dexPoolProfiles()))+
@@ -6838,7 +6893,7 @@ function distribution(){
     (distributionView==='all'?'<p class="sub">Holdings history: <a href="#overview">Daily charts in Overview</a> · <a href="#distribution/hourly">Detailed hourly history</a></p>'+holdingsPanel+treasuryGnsLiquidityPanel()+legacyOverview+traderPanel:'')+
     (distributionView==='all'?'':selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain))+(['cex','dex'].includes(distributionView)?spotActivitySummary(d,a().delisting_watch||{},selectedChain,distributionView,rowsFor(distributionView),price,four):'')+(distributionView==='vault'?selector('distributionPeriod',periodOptions,distributionPeriod):'')+visible('staking',panel('Official staking contracts','The accounting counter gnsBalance is shown only when the token is verified and the counter is backed by the pinned token balance. Used for ordinary and vested staking, not exclusively traders. Fee-funded rewards are paused. Withdrawal timing depends on position type and deployed cooldown. A per-wallet unlock time has not been verified.',stakeSummary()+`<p class="sub"><strong>Trading discounts:</strong> GNS and gGNS can be staked for fee discounts (24h cooldown per Gains documentation). The separate trader widget measures observed trader wallets. Underlying GNS in gGNS is already included in vault balances. ${link('https://docs.gains.trade/liquidity-farming-pools/gns-staking','Staking rules')}</p>`+table(['Chain / contract','Staked GNS','GNS held in contracts','Staked value (USD)','When can I unstake?','Status','Details'],rowsFor('staking'),r=>[esc(chain(r.chain)+' · '+r.name),fmt(r.staked_gns,4),vaultAmount(r.balance_gns),usd(val(r.staked_gns)),esc(withdrawalText(r)),esc(status(r)),detailsButton([[r.name,addressLink(r.chain,r.address,r.address)],['Unreconciled GNS',esc(fmt(num(r.balance_gns)!==null&&num(r.staked_gns)!==null?Number(r.balance_gns)-Number(r.staked_gns):null,4))],['Registry',link(r.source,'Source')],['Withdrawal rules',link(r.withdrawal_policy?.source||stakingDoc,'Technical docs')],['Staking FAQ',link(r.withdrawal_policy?.faq_source||'https://docs.gains.trade/liquidity-farming-pools/gns-staking','FAQ')]])]))+
     '')+visible('vault',ggnsPanel)+visible('staking',panel('Legacy staking','Older staking contracts. Their token balances do not establish active rewards or current individual staking balances.',kpis(kpi('GNS held in legacy contracts',fmt(amountFor('legacy_staking','balance_gns'),4)))+table(['Chain / contract','GNS held','USD value','When can I unstake?','Status','Details'],rowsFor('legacy_staking'),r=>{let cells=baseRow(r);cells.splice(3,0,esc(withdrawalText(r)));return cells}))+traderPanel+products)+
-    visible('cex',(distributionView==='cex'?crossVenueDepthPanel(books,dexPoolProfiles(),selectedChain==='all'?'Four core chains':chain(selectedChain)):'')+standardDepthPanel(books)+depthPanel+panel('Centralized exchanges','Publicly attributed addresses are a lower-bound observation, not proof of reserves or total customer balances.',groupTable('cex')+`<details class="holdings-detail"><summary>Wallet breakdown</summary>${table(['Chain / wallet label','GNS balance','USD mark','Status','Details'],rowsFor('cex'),baseRow)}</details>`)+exchangeFlowsPanel(d,selectedChain))+
+    visible('cex',(distributionView==='cex'?fixedSellComparisonPanel(d)+crossVenueDepthPanel(books,dexPoolProfiles(),selectedChain==='all'?'Four core chains':chain(selectedChain)):'')+standardDepthPanel(books)+depthPanel+panel('Centralized exchanges','Publicly attributed addresses are a lower-bound observation, not proof of reserves or total customer balances.',groupTable('cex')+`<details class="holdings-detail"><summary>Wallet breakdown</summary>${table(['Chain / wallet label','GNS balance','USD mark','Status','Details'],rowsFor('cex'),baseRow)}</details>`)+exchangeFlowsPanel(d,selectedChain))+
 
     (['all','cex','dex'].includes(distributionView)?researchDetails('distribution/market-discovery','Market listings & missing address coverage',()=>spotDiscoveryPanel(d,distributionView,selectedChain)):'')+
     researchDetails('distribution/discovery','ApeChain & DEX discovery evidence',()=>panel('ApeChain observations','ApeChain is separate from the four-chain figures. Stale blocks are not used.',totals.some(r=>r.scope==='apechain'&&r.expected_count)?table(['Category','Known GNS','Reads'],totals.filter(r=>r.scope==='apechain'&&r.expected_count),r=>[esc(names[r.category]),vaultAmount(r.gns),esc(cov(r))]):'<p class="sub">No eligible ApeChain holdings observations in this snapshot. See <a href="#supply">supply reconciliation</a> for block and backing status.</p>')+
@@ -7107,10 +7162,10 @@ function delistingImpactReport(){
         '<p class="sub">LP additions/removals are scanned-window event legs, not fresh external capital or complete periods. Swap inventory changes, range repositioning, valuation changes and beneficial ownership require separate reconciliation. No missing day is zero-filled.</p>');
 }
 function delistingWatch(){
-    const w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
+    const d=a().gns_distribution||{},w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
     const alternatives=panel('Alternative GNS spot venues','Observed books and rolling 24h volumes. USDT and EUR values are not interchangeable. DEX pool volumes are not global coverage.',table(['Venue','Currency','Bid depth ±2%','Ask depth ±2%','Spread','24h quote volume','Book observation'],books.filter(b=>!['Binance','Bitvavo'].includes(b.venue)),b=>[esc(b.venue),esc(b.quote_currency),fmt(q(b,'sell_quote')),fmt(q(b,'buy_quote')),pct(q(b,'spread_pct')),fmt(q(tickers.find(t=>t.venue===b.venue&&t.quote_currency===b.quote_currency),'volume_quote')),esc(b.status==='observed'?dt(b.observed_at):b.status)])+researchDetails('delisting/dex-volume','Observed DEX pool volumes',table(['DEX pool','Reported 24h volume (USD)'],pools,p=>[esc(chain(p.chain)+' · '+p.pair)+' '+addressLink(p.chain,p.address,'Pool'),usd(p.reported_volume_24h_usd)])));
     const bit=delistingVenueWatch('Bitvavo'),bin=delistingVenueWatch('Binance');
-    return bit.outflows.summary+bin.outflows.summary+delistingImpactReport()+cexSamplePanel(w,Date.parse(data.observed_at))+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+crossVenueDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+researchDetails('delisting/depth-venues','Individual venue depth and coverage',()=>standardDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all'))))+bit.market+bin.market+bit.trends+bin.trends+researchDetails('delisting/bitvavo/watch','Bitvavo details & execution',bit.details)+researchDetails('delisting/binance/watch','Binance details & execution',bin.details)+dexExecutionPrices(w.dex_notional_quotes)+alternatives+delistingHistoryCoverage()+`<p class="sub">Related: <a href="#treasury">Treasury</a> · <a href="#vaults">Vaults</a> · <a href="#timelocks">Governance</a>.</p>`;
+    return bit.outflows.summary+bin.outflows.summary+delistingImpactReport()+cexSamplePanel(w,Date.parse(data.observed_at))+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+crossVenueDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+researchDetails('delisting/depth-venues','Individual venue depth and coverage',()=>standardDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all'))))+bit.market+bin.market+bit.trends+bin.trends+researchDetails('delisting/bitvavo/watch','Bitvavo details & execution',bit.details)+researchDetails('delisting/binance/watch','Binance details & execution',bin.details)+fixedSellComparisonPanel(d)+dexExecutionPrices(w.dex_notional_quotes)+alternatives+delistingHistoryCoverage()+`<p class="sub">Related: <a href="#treasury">Treasury</a> · <a href="#vaults">Vaults</a> · <a href="#timelocks">Governance</a>.</p>`;
 }
 function vaultDelistingRisk(){
     const w=a().delisting_watch||{},v=arr(w.vaults),p=num(w.reference_price_usd),scenarios=[0.25,0.20,0.15,0.10,0.05],sends=w.collateral_send_summary||{};
@@ -7693,8 +7748,8 @@ function metricsProfile(route=currentRoute()){
     const key=route+'/'+(viewState(route)?.[0]||'');
     return Object.hasOwn(TAB_REQUIRED_FIELDS,key)?key:route;
 }
-const OVERVIEW_PROJECTED_FIELDS=new Set(['root:financials','aggregates:gns_distribution','aggregates:market_history','aggregates:free_volume_history','aggregates:address_aliases','aggregates:daily_history']);
-const OVERVIEW_UNUSED_FIELDS=new Set(['root:benchmarks','root:history','root:legacy_tokens','aggregates:news','aggregates:delisting_watch','aggregates:quality_report','aggregates:data_quality','aggregates:independent_revenue','aggregates:granular_volume','aggregates:directional_execution','aggregates:execution_fees','aggregates:vault_mint_burn','aggregates:vault_mint_burn_totals','aggregates:collection_runtime','aggregates:treasury_inventory_history','aggregates:operating_wallet_history']);
+const OVERVIEW_PROJECTED_FIELDS=new Set(['root:financials','aggregates:gns_distribution','aggregates:market_history','aggregates:free_volume_history','aggregates:address_aliases','aggregates:daily_history','aggregates:independent_revenue']);
+const OVERVIEW_UNUSED_FIELDS=new Set(['root:benchmarks','root:history','root:legacy_tokens','aggregates:news','aggregates:delisting_watch','aggregates:quality_report','aggregates:data_quality','aggregates:granular_volume','aggregates:directional_execution','aggregates:execution_fees','aggregates:vault_mint_burn','aggregates:vault_mint_burn_totals','aggregates:collection_runtime','aggregates:treasury_inventory_history','aggregates:operating_wallet_history']);
 function overviewProjection(f){
     if(!OVERVIEW_PROJECTED_FIELDS.has(f.scope+':'+f.key)||!Object.hasOwn(f,'overview_v1'))return false;
     const v=f.overview_v1;
