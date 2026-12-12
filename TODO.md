@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.69: Expose per-vault daily settlement reconciliation coverage percentage; production validation pending.
+
 - [x] v5.68: Distinguish selected APY availability, retained fallback and direct RPC observations; production validation pending.
 
 - [x] v5.67: Compare first and last observed coverage by accounting basis and show bucket coverage; production validation pending.

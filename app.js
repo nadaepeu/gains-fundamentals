@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.68';
+const DASHBOARD_VERSION='5.69';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1716,7 +1716,7 @@ function settlementReconciliationPanel(){
     }
     return panel('Native settlement reconciliation','Daily native counter changes compared with period endpoint changes; not independent event accounting or verified trader P&L.',groups.length?groups.map(({days,rows})=>{
         const matched=rows.filter(r=>r.status.startsWith('matched_')).length, recovered=rows.filter(r=>r.status==='matched_recovered').length;
-        return '<h3>'+days+' days · '+matched+'/'+rows.length+' vaults matched · '+recovered+' recovered</h3>'+table(['Vault','Daily pairs','USD marks','Recovered pairs','Matched native change','Status'],rows,r=>[esc(chain(r.chain)+' / '+r.vault),r.observed_days+'/'+days,r.priced_days+'/'+days,r.recovered_days+'/'+days,r.matched_native_delta===null?'—':esc((Number(r.matched_native_delta)>0?'+':'')+fmt(Number(r.matched_native_delta),6)),esc(statusLabels[r.status])])+
+        return '<h3>'+days+' days · '+matched+'/'+rows.length+' vaults matched · '+recovered+' recovered</h3>'+table(['Vault','Daily pairs','USD marks','Recovered pairs','Daily coverage','Matched native change','Status'],rows,r=>[esc(chain(r.chain)+' / '+r.vault),r.observed_days+'/'+days,r.priced_days+'/'+days,r.recovered_days+'/'+days,pct(100*r.observed_days/days),r.matched_native_delta===null?'—':esc((Number(r.matched_native_delta)>0?'+':'')+fmt(Number(r.matched_native_delta),6)),esc(statusLabels[r.status])])+
             researchDetails('trading/native-settlement-'+days,'Dates requiring evidence · '+days+'d',()=>table(['Vault','Date','Reason'],rows.flatMap(r=>r.gaps.map(g=>({...g,chain:r.chain,vault:r.vault}))).reverse(),g=>[esc(chain(g.chain)+' / '+g.vault),esc(g.day),esc(reasonLabels[g.reason])]));
     }).join('')+'<p class="sub">Matching arithmetic uses the same native collateral and shared block pins. It does not exclude unobserved counter resets or establish fee treatment. Native amounts are not summed across vaults; USD marks are not compared across dates.</p>':'<p class="sub">Native settlement reconciliation unavailable. Update Monitor and republish.</p>');
 }
