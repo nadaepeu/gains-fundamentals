@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.80: Batch sorted table DOM insertion and avoid repeated sort-value lookup; production validation pending.
+
 - [x] v5.79: Centralize archive-dependent redraw policy and include vault governance evidence; production validation pending.
 
 - [x] v5.78: Expose verified persistent cache read and pending write diagnostics; production validation pending.

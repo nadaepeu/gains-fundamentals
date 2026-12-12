@@ -14,10 +14,10 @@ function row(id,text) {
   return {id,cells:[cell(text)],classList:{contains:v=>classes.has(v),add:v=>classes.add(v)},querySelector(){return null;}};
 }
 const rows = [row('low','2'),row('high','10'),row('tie','2'),row('unknown','—'),row('total','Total')];
-const body = {rows:[...rows],append(r){this.rows.splice(this.rows.indexOf(r),1);this.rows.push(r);}};
+const body = {rows:[...rows],append(r){if(r.fragment){for(const child of r.children)this.append(child);return;}this.rows.splice(this.rows.indexOf(r),1);this.rows.push(r);}};
 const header = {textContent:'Amount',attrs:{},setAttribute(k,v){this.attrs[k]=v;},append(b){this.button=b;}};
 const root = {querySelectorAll(){return [{tHead:{rows:[{cells:[header]}]},tBodies:[body]}];}};
-const document = {createElement(){return {setAttribute(){},addEventListener(_,fn){this.click=fn;}};}};
+const document = {createDocumentFragment(){return {fragment:true,children:[],append(r){this.children.push(r);}};},createElement(){return {setAttribute(){},addEventListener(_,fn){this.click=fn;}};}};
 const ctx = vm.createContext({root,document});
 vm.runInContext(source.slice(start,end),ctx);
 vm.runInContext(`let reads=0; const realSortValue=sortValue; sortValue=(...args)=>{reads++;return realSortValue(...args);}; sortPrefs.set('test/table/0/Amount',{col:0,dir:1}); sortableTables(root,'test');`,ctx);

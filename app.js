@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.79';
+const DASHBOARD_VERSION='5.80';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7680,10 +7680,10 @@ function sortableTables(root,route){
             const keys=new Map(rows.map(r=>[r,{total:r.classList.contains('total'),value:sortValue(r.cells[col])}]));
             headers.forEach((h,i)=>h.setAttribute('aria-sort',i===col?(dir===1?'ascending':'descending'):'none'));
             rows.sort((a,b)=>{const ka=keys.get(a),kb=keys.get(b);if(ka.total!==kb.total)return ka.total?1:-1;if(ka.total)return original.get(a)-original.get(b);let x=ka.value,y=kb.value;if(!x||!y)return x? -1:y?1:original.get(a)-original.get(b);let cmp=x.type!==y.type?x.type-y.type:x.type===0?x.value-y.value:collator.compare(x.value,y.value);return dir*cmp||original.get(a)-original.get(b);});
-            for(const r of rows)body.append(r);
+            const fragment=document.createDocumentFragment();for(const r of rows)fragment.append(r);body.append(fragment);
             sortPrefs.set(key,{col,dir});
         }
-        headers.forEach((h,col)=>{if(h.dataset?.noSort==='true')return;const label=h.textContent.trim();h.textContent='';h.setAttribute('aria-sort','none');const b=document.createElement('button');b.type='button';b.className='sort-column';b.textContent=label;b.setAttribute('aria-label','Sort by '+label);h.append(b);b.addEventListener('click',()=>{let prev=sortPrefs.get(key);let v=sortValue(rows.find(r=>sortValue(r.cells[col]))?.cells[col]);apply(col,prev?.col===col?-prev.dir:v?.type===0?-1:1);});});
+        headers.forEach((h,col)=>{if(h.dataset?.noSort==='true')return;const label=h.textContent.trim();h.textContent='';h.setAttribute('aria-sort','none');const b=document.createElement('button');b.type='button';b.className='sort-column';b.textContent=label;b.setAttribute('aria-label','Sort by '+label);h.append(b);b.addEventListener('click',()=>{let prev=sortPrefs.get(key);let v=null;for(const row of rows){v=sortValue(row.cells[col]);if(v)break;}apply(col,prev?.col===col?-prev.dir:v?.type===0?-1:1);});});
         let pref=sortPrefs.get(key);if(pref&&pref.col<headers.length&&headers[pref.col].dataset?.noSort!=='true')apply(pref.col,pref.dir);
     });
 }
