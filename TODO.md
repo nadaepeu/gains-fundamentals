@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.49: Operational cost wallet scan coverage, unioned native block intervals and missing ranges; reserve-only QuickSwap V2/Aerodrome profiles use existing renderer. No compensation inference.
+
 - [x] v5.48: Browser smoke follows Overview lazy holdings disclosure; checks the controls remain usable after render and collapse; recognize verified Base Uniswap V3 alias in quote and fee displays.
 
 - [x] v5.47: Compact Overview: current balance sheet, period financials, vault risk and trading first; lazy evidence groups retain histories, wallet directory and financial coverage.

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.48';
+const DASHBOARD_VERSION='5.49';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2976,7 +2976,7 @@ function dailyMovementPanel(role,view='legacy'){
         const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
         const selected=outgoing.filter(choose);
         if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+ocTeamFundingPanel(report,selected,r=>inRange(r)&&choose(r)&&(!report.archive_month||r.day.startsWith(report.archive_month)))+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
-        return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?protocolFlowPanel(report,selected,day,true):walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
+        return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?operationalCoveragePanel(report)+protocolFlowPanel(report,selected,day,true):walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
     }
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup);
     const events=report.events.filter(r=>scope(r)&&inRange(r)&&choose(r)).slice(0,200);
@@ -2996,6 +2996,26 @@ function dailyMovementPanel(role,view='legacy'){
         (!staking&&dailyRows.length&&(report.usd_scope||dailyRows.some(r=>num(r.price_usd)!==null))?dailyUsdFlows(dailyRows,report,dailyMovementGroup,periodLabel):'')+
         `<details class="holdings-detail"><summary>Transaction evidence (${events.length} shown, newest first; up to 200)</summary>${table(['time','Chain / wallet','Token','Amount','From','To / recipient','Classification','Transaction'],events,r=>[esc(dt(new Date(r.timestamp*1000).toISOString())),esc(chain(r.chain)+' / '+roleLabel(r)),tokenLabel(r),eventAmount(r),auditAddr(r.chain,r.from),auditAddr(r.chain,r.to||r.recipient),esc(r.kind==='claim'?'Claim':r.movement_scope==='treasury_operating'?'Treasury ↔ operating':'Other transfer'),txLink(r.chain,r.transaction)])}</details>`+
         `<details class="holdings-detail"><summary>Archive scan coverage (${scans.length} intervals; latest 100)</summary><p class="sub">Wallet-wide ERC-20 log queries are bounded and may fail. Native transfers, older unobserved tokens and DeFi positions are not covered by this archive. Intervals may overlap or leave gaps.</p>${table(['Chain / wallet','Snapshot interval','Incoming scan','Outgoing scan','Errors'],scans.slice(0,100),r=>[esc(chain(r.chain))+' '+auditAddr(r.chain,r.wallet),esc(dt(r.before_utc)+' → '+dt(r.after_utc)),esc(r.incoming_complete===true?'Complete as reported':'Incomplete'),esc(r.outgoing_complete===true?'Complete as reported':'Incomplete'),esc(arr(r.errors).join('; ')||'—')])}<p class="sub">Undated or unidentified claim/transfer rows excluded across archive: ${esc(report.undated_or_unidentified_rows??'—')}. Invalid reports: ${esc(report.invalid_reports??'—')}.</p></details>`);
+}
+function operationalCoverageRows(report){
+    const groups=new Map();
+    for(const r of arr(report?.intervals)){
+        const wallet=addressKey(r.wallet),b=arr(r.blocks);
+        if(!wallet||!['treasury','operating'].includes(r.role)||(selectedChain!=='all'&&r.chain!==selectedChain)||b.length!==2||!b.every(Number.isSafeInteger)||b[0]<0||b[1]<b[0])continue;
+        const key=JSON.stringify([r.chain,r.role,wallet]);
+        if(!groups.has(key))groups.set(key,{chain:r.chain,role:r.role,wallet,all:[],out:[],both:[],from:null,to:null});
+        const g=groups.get(key),span=[b[0],b[1]];g.all.push(span);
+        if(r.outgoing_complete===true)g.out.push(span);
+        if(r.outgoing_complete===true&&r.incoming_complete===true)g.both.push(span);
+        if(typeof r.before_utc==='string'&&(!g.from||r.before_utc<g.from))g.from=r.before_utc;
+        if(typeof r.after_utc==='string'&&(!g.to||r.after_utc>g.to))g.to=r.after_utc;
+    }
+    function covered(spans){let total=0,end=-1;for(const [a,b] of spans.sort((x,y)=>x[0]-y[0])){total+=Math.max(0,b-Math.max(end,a-1));end=Math.max(end,b);}return total;}
+    return [...groups.values()].map(g=>{const span=Math.max(...g.all.map(b=>b[1]))-Math.min(...g.all.map(b=>b[0]))+1,recorded=covered(g.all),out=covered(g.out),both=covered(g.both);return {...g,span,recorded,out,both,gap:span-recorded};});
+}
+function operationalCoveragePanel(report){
+    const rows=operationalCoverageRows(report);
+    return '<details class="holdings-detail" open><summary>Operational-cost scan coverage</summary><p class="sub">Whole selected archive and network, independent of the payment date filter. Recorded inclusive scan ranges are unioned per wallet. Only retained reported-complete ERC-20 scans count. Gaps outside the first/last retained interval, native transfers, unknown wallets, off-chain costs and token pricing are not covered.</p>'+ (rows.length?table(['Network / wallet','Retained interval','Recorded blocks','Outgoing complete','Both directions complete','Unscanned blocks inside span'],rows,r=>[esc(chain(r.chain)+' / '+r.role)+' '+auditAddr(r.chain,r.wallet),esc(dt(r.from)+' → '+dt(r.to)),fmt(r.recorded,0)+' / '+fmt(r.span,0),fmt(r.out,0)+' / '+fmt(r.span,0),fmt(r.both,0)+' / '+fmt(r.span,0),fmt(r.gap,0)]):callout('No eligible wallet scan intervals retained; operational coverage unknown.'))+'<p class="sub">Complete log scans are not proof of complete compensation accounting.</p></details>';
 }
 function dailyUsdFlows(rows,report,mode='day',periodLabel='day'){
     const groups=new Map();
