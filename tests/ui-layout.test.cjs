@@ -111,9 +111,10 @@ for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Go
 assert.equal(run(`vaultCollateralUnit({asset_symbol:'gns'})`),'GNS');
 assert.equal(run(`displayTokenSymbol('gGNS')`),'gGNS');
 const stakingOverview=run(`distributionView='all';distribution()`);
-assert.match(stakingOverview,/<h2>Total identified GNS holdings/);
+assert.doesNotMatch(stakingOverview,/<h2>Total identified GNS holdings|GNS deployed in LPs|GNS inventory value/);
+for(const title of ['CEX summary','DEX summary','Silo Finance · GNS lending market'])assert.ok(stakingOverview.includes('<h2>'+title+'</h2>'),title);
 assert.doesNotMatch(stakingOverview,/<h2>(Legacy staking|GNS staked by traders)/);
-assert.match(stakingOverview,/Trader and legacy staking/);
+assert.match(stakingOverview,/href="#distribution\/lending">Explore Silo lending/);
 const stakingDetail=run(`distributionView='staking';distribution()`);
 assert.match(stakingDetail,/<h2>Legacy staking/);
 assert.match(stakingDetail,/<h2>GNS staked by traders/);
@@ -505,16 +506,18 @@ for(const view of ['all','staking','vault','cex','dex','delisting']){
 // Hourly history is an optional drill-down, not a primary tab. Old links still resolve.
 run('restoreViewHash("#distribution/all")');
 assert.doesNotMatch(run('distribution()'),/data-distribution-view="hourly"/);
-assert.match(run('distribution()'),/href="#distribution\/hourly">Detailed hourly history/);
+assert.doesNotMatch(run('distribution()'),/href="#distribution\/hourly"/);
 run('restoreViewHash("#distribution/hourly")');
 assert.equal(run('distributionView'),'hourly');
 assert.equal(run('shareViewHash("distribution")'),'#distribution/hourly');
 assert.match(run('distribution()'),/Hourly GNS history/);
+assert.match(run('identifiedHoldingsEvidencePanel()'),/<h2>Total identified GNS holdings<\/h2>/);
+assert.match(run('distribution()'),/Identified holdings and registry evidence/);
 assert.match(run('distribution()'),/href="#distribution\/all">Back to GNS markets/);
 
 run('restoreViewHash("#distribution/all")');
 const holdingsOverview=run('overview()');assert.match(holdingsOverview,/<h2>GNS holdings history<\/h2>/);assert.match(holdingsOverview,/id="distributionHistoryChoice"/);assert.match(holdingsOverview,/Week change %/);assert.doesNotMatch(holdingsOverview,/id="distributionPeriod"/);
-assert.doesNotMatch(run(`distributionView='all';distribution()`),/<h2>Official staking contracts<\/h2>/);assert.match(run(`distributionView='cex';distribution()`),/<h2>Centralized exchanges<\/h2>/);assert.match(run(`distributionView='dex';distribution()`),/<h2>Decentralized exchanges<\/h2>/);assert.match(run(`distributionView='all';distribution()`),/DEX discovery coverage/);
+assert.doesNotMatch(run(`distributionView='all';distribution()`),/<h2>Official staking contracts<\/h2>/);assert.match(run(`distributionView='cex';distribution()`),/<h2>Centralized exchanges<\/h2>/);assert.match(run(`distributionView='dex';distribution()`),/<h2>Decentralized exchanges<\/h2>/);assert.match(run(`distributionView='all';distribution()`),/Market listings &amp; missing address coverage/);
 // Aggregate-first CEX/DEX layout and quote-currency isolation.
 for(const [view,title,next] of [['cex','CEX summary','CEX spot order-book liquidity'],['dex','DEX summary','Pool-wide liquidity by price']]){
  const html=run(`distributionView='${view}';distribution()`);

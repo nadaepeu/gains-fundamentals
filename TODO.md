@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.92: focus GNS Markets overview on CEX, DEX and Silo; relocate aggregate holdings and treasury GNS evidence; production visual validation pending.
+
 - [x] v5.90: Identify missing receipt months without assuming zero payments; production validation pending.
 
 - [x] v5.89: Add native DAI monthly receipt bar comparison; production validation pending.

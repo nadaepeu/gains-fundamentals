@@ -12,7 +12,9 @@ assert.match(run("a().lending_markets={};distribution()"),/No verified current S
 run(`a().lending_markets={silo_v1:{latest:{market_identity_verified:true,chain_id:42161,address:SILO_MARKET_ADDRESS,status:'ok',block:531476134,timestamp:data.observed_at,gns_held:'1200000.123456789',assets:[{address:SILO_GNS_ADDRESS,symbol:'GNS',held:'1200000.123456789',total_deposits:'1500000',protected_deposits:'100000',borrowed:'300000',available_liquidity:'1200000',supply_apy_pct:'0.001',borrow_apy_pct:'3.4',utilization_pct:'20',max_ltv_pct:'50',liquidation_threshold_pct:'60',restriction:'active'},{address:'0x'+'1'.repeat(40),symbol:'USDC.e',borrowed:'12000',held:null}]},history:[]}};`);
 run(`a().gns_distribution={identified_holdings:{gns:'2000000',categories:[{key:'lending',gns:'1200000.123456789',expected_count:1,read_count:1}],complete_identified:true,read_count:1,expected_count:1},rows:[{category:'lending',chain:'arbitrum',address:SILO_MARKET_ADDRESS,status:'balance_read',balance_gns:'1200000.123456789'}],totals:[{scope:'four_chains',category:'lending',gns:'1200000.123456789'}]}`);
 let html=run('distribution()');assert.match(html,/Matches published custody balance/);assert.match(html,/title="1200000.123456789"/);assert.match(html,/1.2M/);assert.match(html,/USDC.e/);assert.match(html,/0.001%/);
-assert.match(run("distributionView='all';distribution()"),/Total identified GNS holdings/);
+assert.doesNotMatch(run("distributionView='all';distribution()"),/Total identified GNS holdings/);
+assert.match(run("distribution()"),/Silo Finance · GNS lending market/);
+assert.match(run("distribution()"),/1.5M/);
 assert.match(run('overviewHoldingsHistory()'),/value="lending"/);
 assert.equal(run('a().gns_distribution.identified_holdings.gns'),'2000000');
 run("distributionView='lending';a().lending_markets.silo_v1.latest.market_identity_verified=false");assert.match(run('distribution()'),/No verified current Silo market data/);
