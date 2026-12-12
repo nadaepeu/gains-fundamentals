@@ -9,3 +9,5 @@ assert.equal(run(`mobileSectionLabel(" Vault health ")`),"Sections · Vault heal
 assert.match(fs.readFileSync(require("node:path").join(__dirname,"../style.css"),"utf8"),/scrollbar-color:var\(--muted\) var\(--bg\)/);
 
 assert.equal(run(`compactChartAxis(1234567,usd)`),"$1.23M");assert.equal(run(`compactChartAxis(-1234567,usd)`),"−$1.23M");assert.equal(run(`compactChartAxis(12,usd)`),"$12");
+
+assert.equal(run(`compactQuantityValue("12,345.678 POL","Collateral balance")`),"12.35K POL");assert.equal(run(`compactQuantityValue("12,345.678 WBTC","Price")`),null);

@@ -66,7 +66,7 @@ function sortValue(cell){
     if(!raw||/^(—|–|-|N\/A|Unavailable|Not collected|Unknown)$/i.test(raw))return null;
     if(/^\d{4}-\d{2}-\d{2}(?:$|[ T])/.test(raw)){let n=Date.parse(raw);if(Number.isFinite(n))return {type:0,value:n};}
     let plain=raw.replace(/,/g,'').replace(/−/g,'-').replace(/\u00a0/g,' ');
-    let m=plain.match(/^([+-]?)\$?([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*([KMBT]))?\s*(?:%|×|x|GNS|USD|WETH|ETH|USDC(?:\.e)?|USDT0?|DAI|BTCUSD|USDm|GFARM2|gGNS|bps|d|h)?$/i);
+    let m=plain.match(/^([+-]?)\$?([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*([KMBT]))?\s*(?:%|×|x|GNS|USD|WETH|ETH|USDC(?:\.e)?|USDT0?|DAI|BTCUSD|USDm|GFARM2|gGNS|POL|WPOL|WBTC|WBNB|BNB|bps|d|h)?$/i);
     if(m){let n=Number((m[1]||'')+m[2])*({K:1e3,M:1e6,B:1e9,T:1e12}[m[3]?.toUpperCase()]||1);if(Number.isFinite(n))return {type:0,value:n};}
     if(/^\d+\s*\/\s*\d+(?: reads)?$/.test(plain)){let [a,b]=plain.match(/\d+/g).map(Number);return b?{type:0,value:a/b}:null;}
     if(raw==='Details'&&cell.querySelector('[data-details]')){let m=cell.querySelector('[data-details]').dataset.details.match(/0x[0-9a-f]{40}/i);if(m)raw=m[0];}
@@ -76,7 +76,7 @@ function sortValue(cell){
 function compactQuantityValue(raw,heading){
     // Do not abbreviate identifiers, rates, audit residuals or per-unit values.
     if(/price|residual|return|ratio|%|rate|address|token id|block|\/ nft|rank|\bcount\b|events|days|leverage|raw ABI|timestamp|fee bps|per share|assets\/share/i.test(heading))return null;
-    const m=String(raw).match(/^([−+-]?)(\$?)(\d[\d,]*(?:\.\d+)?)(?: (GNS|WETH|ETH|USDC(?:\.e)?|USDT0?|DAI|BTCUSD|USDm|GFARM2|gGNS))?$/i);
+    const m=String(raw).match(/^([−+-]?)(\$?)(\d[\d,]*(?:\.\d+)?)(?: (GNS|WETH|ETH|USDC(?:\.e)?|USDT0?|DAI|BTCUSD|USDm|GFARM2|gGNS|POL|WPOL|WBTC|WBNB|BNB))?$/i);
     if(!m)return null;
     const [,sign,currency,digits,unit]=m;
     if(!currency&&!unit&&!/\b(?:gns|balance|supply|units|amount|collateral|principal|collectible|mint(?:ed)?|burn(?:ed)?|refill|depletion|counter|claimed|shares|bought|sold|in|out|underlying|total|volume|revenue|fees|assets|notional|pnl|liquidity|reserve|net|deposited|borrowed|protected|held|debt|available)\b/i.test(heading))return null;
