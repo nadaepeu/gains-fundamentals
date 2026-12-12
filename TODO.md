@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.21: publish governance and legacy development claim evidence in fund news; production validation pending.
+
 - [x] v6.20: summarize exact daily wallet inflows and outflows by native asset; production validation pending.
 
 - [x] v6.19: select retained local dates independently in fund movement news; production validation pending.

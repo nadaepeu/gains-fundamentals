@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.20';
+const DASHBOARD_VERSION='6.21';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6648,12 +6648,19 @@ function dailyFundNewsPanel(){
         controls+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
         fundNewsTotalsPanel(rows)+(rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
 }
+function fundNewsClaimPanel(){
+    const selected=newsView==='funds'?fundNewsDate:'today',filter=rows=>fundNewsToday(rows,Date.now(),data.observed_at,selected);
+    const claims=filter(arr(recentFundGovernance?.events).filter(r=>r.kind==='claim'&&r.role==='governance_claim'));
+    const legacy=['polygon','arbitrum'].flatMap(network=>arr(developmentFeeEvidence(network).rows).map(r=>({...r,chain:network})));
+    const dev=filter(legacy);
+    return panel('Fee claim news','Retained claim evidence, separate from wallet transfer totals. Legacy development claims are candidates, not verified payroll.',(claims.length?table(['Time','Network','Collateral','Claimed units','Transaction'],claims,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),esc(r.vault||'Collateral '+r.collateral_index),vaultAmount(r.claimed_units),txLink(r.chain,r.transaction)]):'<p class="sub">No retained governance claims for this date; coverage may be incomplete.</p>')+(dev.length?table(['Time','Network','Development DAI','Governance DAI','Transaction'],dev,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),esc(signedWalletRawUnits(r.development_dai_raw,18)),esc(signedWalletRawUnits(r.governance_dai_raw,18)),txLink(r.chain,r.transaction)]):'<p class="sub">No retained legacy claim candidates for this date.</p>'));
+}
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
     const tabs=`<div class="market-tabs" role="group" aria-label="Changelog section">${[['news','Product updates'],['funds','Fund movements'],['releases','Major releases'],['pairs','Pairs'],['governance','Governance']].map(([v,label])=>`<button type="button" data-news-view="${v}" aria-pressed="${newsView===v}">${label}</button>`).join('')}</div>`;
     const coverage=`<details class="holdings-detail" data-pref="news/coverage"><summary>Sources &amp; coverage</summary><p class="sub">Changelog: ${n.docs_refresh_ok===true?'refreshed':'not confirmed current'} · Last successful fetch: ${dt(n.official_releases_retrieved_at)} · Pair registry: ${n.pairs_refresh_ok===true?'refreshed':'not confirmed current'} · Listed statuses: ${n.pair_status?.refresh_ok===true?'refreshed':'not confirmed current'}. Pair changes are first observations, not necessarily effective dates.</p><p>${link(n.changelog_source||url,'Official changelog')} · ${link(n.pair_status?.source||'https://docs.gains.trade/gtrade-leveraged-trading/pair-list','Official pair list')} · ${link(n.pair_registry_source,'Pair registry API')}</p></details>`;
     const heading=head('News & releases','Observed fund movements, product updates, major upgrades and market changes.')+`<p class="sub">Governance: ${link('https://gov.gains.trade/','Discussion forum')} · ${link('https://snapshot.box/#/s:gains-network.eth','Snapshot voting')} · ${link('https://gov.gains.trade/t/proposal-process-framework/133','Proposal process')}</p>`+tabs;
-    if(newsView==='funds')return heading+dailyFundNewsPanel();
+    if(newsView==='funds')return heading+dailyFundNewsPanel()+fundNewsClaimPanel();
     if(newsView==='governance')return heading+publicGovernancePanel();
     if(newsView==='releases')return heading+majorReleasePanel();
     if(newsView==='pairs')return heading+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
