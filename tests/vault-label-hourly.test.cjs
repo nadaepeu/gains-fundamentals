@@ -19,3 +19,5 @@ ctx.rows.push(entry(h(9),mark(h(9),10,1.015)));assert.equal(run('vaultHourlyShar
 assert.equal(run('vaultHourlyShareSeries(data.vaults[1],"24h",rows,data.observed_at).length'),0);
 if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));run('data=validate(snapshot);selectedChain="all";vaultSharePeriod="7d-hourly"');let html=run('vaultShareHistoryPanel()');assert.match(html,/hourly share return/);let summary=run('data.vaults.map(v=>({network:v.chain,vault:v.vault,observations:vaultHourlyShareSeries(v,"7d-hourly").length,returns:vaultHourlyShareSeries(v,"7d-hourly").filter(r=>r.return_pct!==null).length}))');assert.ok(summary.every(r=>r.observations>0));console.log(JSON.stringify(summary));html=run('pendingVaultRemovalPanel()');assert.match(html,/Arbitrum \/ gDAI/);assert.match(html,/Polygon \/ gDAI/);}
 console.log('Vault display identity, alias rendering, hourly gaps, conflicts and pin checks passed.');
+
+assert.equal(run(`vaultYieldAvailability([],"7d").available`),0);assert.equal(run(`vaultYieldAvailability(data.vaults,"7d").unavailable`),run("data.vaults.length"));
