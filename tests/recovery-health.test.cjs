@@ -8,7 +8,7 @@ const names=['hourly','revenue','revenue_enrichment','vault_boundaries','history
 const rows=names.map((worker,i)=>({worker,reference_interval_hours:i===0?1:i===1?2:i===12?null:4,reference_attempts_24h:i===0?24:i===1?12:i===12?null:6,attempts_24h:i===0?2:0,outcomes_24h:{success:i===0?1:0,failed:0,skipped_lock:0,unfinished:i===0?1:0},latest_status:i===0?'unfinished':'not_observed',cadence:i===0?'recent_attempt':'not_observed',latest_started_at:i===0?'2026-12-10T12:00:00Z':null,last_success_at:i===0?'2026-12-10T11:02:00Z':null,last_success_age_seconds:i===0?3600:null}));
 ctx.report={schema:1,observed_at:'2026-12-10T12:02:00Z',directory_status:'available',unreadable_journals:0,omitted_journals:0,workers:rows};
 let html=run('data.aggregates.recovery_health=report;recoveryWorkerPanel()');assert.match(html,/2 \/ 96/);assert.match(html,/Unfinished/);assert.match(html,/Not observed/);assert.match(html,/not the installed crontab/);assert.match(html,/Successful attempts do not establish recovered blocks/);assert.match(html,/Hourly collection/);
-assert.match(run('sourceView="collection";sources()'),/Recovery workers/);
+assert.match(run('sourceView="monitoring";sources()'),/Recovery workers/);assert.match(run('sourceView="collection";sources()'),/sources\/monitoring/);assert.ok(run(`viewState("sources")[1].includes("monitoring")`));
 ctx.report.directory_status='unavailable';html=run('recoveryWorkerPanel()');assert.match(html,/Incomplete journal evidence/);assert.doesNotMatch(html,/2 \/ 96/);
 ctx.report.directory_status='available';rows[0].outcomes_24h.failed=10;assert.doesNotMatch(run('recoveryWorkerPanel()'),/2 \/ 96/);rows[0].outcomes_24h.failed=0;
 ctx.report.unreadable_journals=2;assert.match(run('recoveryWorkerPanel()'),/Incomplete journal evidence/);
