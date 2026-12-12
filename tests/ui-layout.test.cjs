@@ -1,3 +1,4 @@
+const {localStamp}=require("./local-time-fixture.cjs");
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
 const {readMetricsFixture}=require('./metrics-fixture.cjs');
@@ -44,7 +45,7 @@ assert.match(run('distributionView="delisting";distribution()'),/Delisting Watch
 const missingDelistingHTML=run(`(()=>{const state=a(),old=state.delisting_watch,had=Object.prototype.hasOwnProperty.call(state,'delisting_watch');try{delete state.delisting_watch;return delistingWatch();}finally{if(had)state.delisting_watch=old;else delete state.delisting_watch;}})()`);
 assert.match(missingDelistingHTML,/New Monitor collection required/);
 const observedDelistingHTML=run(`(()=>{const state=a(),old=state.delisting_watch,had=Object.prototype.hasOwnProperty.call(state,'delisting_watch');try{state.delisting_watch={observed_at:'2026-12-08T08:26:00Z'};return delistingWatch();}finally{if(had)state.delisting_watch=old;else delete state.delisting_watch;}})()`);
-assert.match(observedDelistingHTML,/Snapshot: 2026-12-08 08:26/);
+assert.ok(observedDelistingHTML.includes("Snapshot: "+localStamp("2026-12-08T08:26:00Z")));
 assert.doesNotMatch(observedDelistingHTML,/New Monitor collection required/);
 assert.doesNotMatch(observedDelistingHTML,/Market-making capital &amp; buyback scenarios|Public market-maker statements/);
 assert.doesNotMatch(run(`treasuryView='balances';treasury()`),/Market-making inventory and recovery scenarios/);
@@ -55,7 +56,7 @@ assert.match(batchHTML,/Deposit credit ends/);assert.match(batchHTML,/TRADING/);
 
 
 const trendHTML=run(`(()=>{const state=a(),oldW=state.delisting_watch,oldD=state.gns_distribution,oldTime=data.observed_at;try{data.observed_at='2026-12-08T09:00:00Z';const b=(v,status='observed')=>({venue:'Binance',quote_currency:'USDT',status,sell_quote:v,buy_quote:v,spread_pct:'1',sell_band_covered:true,buy_band_covered:true});const mark=(at,v,status)=>({observed_at:at,books:[b(v,status)],ticker_rows:[{venue:'Binance',quote_currency:'USDT',status:'observed',volume_quote:'50'}]});state.delisting_watch={...mark(data.observed_at,50),history:[mark('2026-12-08T07:00:00Z',100),mark('2026-12-08T07:30:00Z',999999999,'unavailable'),mark('2026-12-08T08:00:00Z',0)],pre_announcement_baseline:mark('2026-12-08T02:00:00Z',100)};state.gns_distribution={custody_cohorts:[{id:'venue:cex:binance',coverage_key:'same',complete_configured:true,gns:'123',read_count:2,expected_count:2}],hourly_history:[{observed_at:'2026-12-08T08:00:00Z',cohorts:{'venue:cex:binance':{coverage_key:'other',gns:999999999}}},{observed_at:data.observed_at,cohorts:{'venue:cex:binance':{coverage_key:'same',gns:123}}}]};return delistingWatch();}finally{state.delisting_watch=oldW;state.gns_distribution=oldD;data.observed_at=oldTime;}})()`);
-assert.match(trendHTML,/Binance bid depth/);assert.match(trendHTML,/Identified Binance GNS balances/);assert.match(trendHTML,/Binance rolling 24h volume/);assert.match(trendHTML,/-50%/);assert.match(trendHTML,/2026-12-08 08:00 · 0/);assert.doesNotMatch(trendHTML,/999,999,999/);
+assert.match(trendHTML,/Binance bid depth/);assert.match(trendHTML,/Identified Binance GNS balances/);assert.match(trendHTML,/Binance rolling 24h volume/);assert.match(trendHTML,/-50%/);assert.ok(trendHTML.includes(localStamp("2026-12-08T08:00:00Z")+" · 0"));assert.doesNotMatch(trendHTML,/999,999,999/);
 const marks=run(`delistingMarks([{observed_at:'2026-12-08T07:00:00Z',v:1},{observed_at:'2026-12-08T07:30:00Z',v:null},{observed_at:'2026-12-08T10:00:00Z',v:4}],true,'2026-12-08T09:00:00Z')`);assert.equal(marks.length,1);assert.equal(marks[0].v,null);
 
 run('distributionView="all"');

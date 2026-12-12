@@ -1,3 +1,4 @@
+const {localStamp}=require("./local-time-fixture.cjs");
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const {readMetricsFixture}=require('./metrics-fixture.cjs');
 (async()=>{
@@ -5,7 +6,7 @@ const snapshot=process.env.METRICS_FIXTURE?JSON.parse(fs.readFileSync(process.en
 const code=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution'},snapshot});
 vm.runInContext(code.slice(0,code.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);run('data=validate(JSON.parse(JSON.stringify(snapshot)))');
-const actual=run(`delistingWatch()`);assert.match(actual,/Bitvavo GNS\/EUR/);assert.match(actual,/2026-12-14 13:00/);assert.match(actual,/2026-12-21/);assert.match(actual,/Binance GNS\/USDT/);
+const actual=run(`delistingWatch()`);assert.match(actual,/Bitvavo GNS\/EUR/);assert.ok(actual.includes(localStamp("2026-12-14T13:00:00Z")));assert.match(actual,/2026-12-21/);assert.match(actual,/Binance GNS\/USDT/);
 const lazy=run(`(()=>{lazyResearchActive=true;try{return delistingWatch()}finally{lazyResearchActive=false}})()`);
 assert.match(lazy,/data-lazy-research="delisting\/bitvavo\/watch"/);assert.match(lazy,/data-lazy-research="delisting\/binance\/watch"/);assert.match(lazy,/Bitvavo on-chain GNS movements/);assert.match(lazy,/Binance on-chain GNS movements/);assert.match(lazy,/Delisting trends · Bitvavo/);assert.match(lazy,/Delisting trends · Binance/);assert.doesNotMatch(lazy,/Bitvavo transfer windows/);assert.doesNotMatch(lazy,/Binance transfer windows/);assert.match(lazy,/Bitvavo midpoint \(EUR\)/);assert.match(lazy,/Binance midpoint \(USDT\)/);
 // A chart title alone is insufficient: real retained data must produce SVGs
