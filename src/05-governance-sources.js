@@ -1385,10 +1385,11 @@ function identifiedHoldingsEvidencePanel(){
         `<details class="holdings-detail"><summary>Chain breakdown</summary>${table(['Chain','GNS held','Share of supply','Addresses read'],arr(held.chains),r=>[esc(chain(r.key)),vaultAmount(r.gns),pct(p(r.gns)),esc(r.read_count+'/'+r.expected_count)])}</details>`+ (missingRows.length?`<details class="holdings-detail"><summary>Unread addresses and reasons (${missingRows.length})</summary>${table(['Chain / address','Category','Reason'],missingRows,r=>[esc(chain(r.chain))+' · '+addressLink(r.chain,r.address,r.name||r.address),esc(heldNames[r.category]||r.category),esc(arr(d.discovery).some(g=>g.chain===r.chain&&g.fresh===false)?'Stale or missing block':status(r))])}</details>`:'')+custodyProvenance+coverageNotice+registryChanges+researchDetails('distribution/observation-evidence','Observed holdings (coverage evidence)',selector('distributionPeriod',periodOptions,distributionPeriod)+holdingsEvidence));
     return holdingsPanel;
 }
-function spotOverviewDepth(){
+function spotOverviewRows(){
     const books=arr(a().gns_distribution?.exchange_depth?.rows),profiles=dexPoolProfiles(rs=>dexScope(rs,'all'));
-    return crossVenueDepthSummary(crossVenueDepthRows(books,profiles,Date.parse(data.observed_at),Date.parse(data.completed_at||data.observed_at)));
+    return crossVenueDepthRows(books,profiles,Date.parse(data.observed_at),Date.parse(data.completed_at||data.observed_at));
 }
+function spotOverviewDepth(){return crossVenueDepthSummary(spotOverviewRows());}
 function spotOverviewVolume(type,d,w){
     const core=r=>['arbitrum','base','polygon','megaeth'].includes(r.chain),key=r=>r.chain&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null;
     if(type==='CEX'){
@@ -1415,18 +1416,25 @@ function spotObservedShare(c,d){
 function spotOverviewShare(depth){
     return panel('Share of observed GNS depth','Available subtotals only; bounded or missing observations can distort shares. Not global market share.',table(['Side','CEX share','DEX share','Books / pools observed'],['sell','buy'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side],share=spotObservedShare(c.gns,d.gns);return [side==='buy'?'Buy +'+depth.band+'%':'Sell −'+depth.band+'%',pct(share),pct(share===null?null:100-share),c.count+'/'+c.total+' · '+d.count+'/'+d.total];}));
 }
-function spotOverviewComparison(depth){
+function spotVenueCoverage(rows,type,band){
+    return rows.filter(r=>r.type===type).map(r=>({...r,buy:r.depth(band,'buy'),sell:r.depth(band,'sell')}));
+}
+function spotCoverageLine(rows,type,band){
+    const group=spotVenueCoverage(rows,type,band),labels=side=>group.filter(r=>r[side]).map(r=>r.label).join(', ')||'None',missing=group.filter(r=>!r.buy&&!r.sell).map(r=>r.label).join(', ')||'None';
+    return `<p class="sub"><strong>${esc(type)} coverage:</strong> Buy: ${esc(labels('buy'))} · Sell: ${esc(labels('sell'))} · Neither side: ${esc(missing)}.</p>`;
+}
+function spotOverviewComparison(depth,rows=[]){
     const quotes=x=>Object.entries(x.quotes||{}).map(([k,v])=>vaultAmount(v,k)).join(' · ')||'—';
-    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side];return [side==='buy'?'Buy cost · +'+depth.band+'%':'Sale proceeds · −'+depth.band+'%',quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];}));
+    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side];return [side==='buy'?'Buy cost · +'+depth.band+'%':'Sale proceeds · −'+depth.band+'%',quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band):''));
 }
 function gnsSpotMarketsOverview(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=arr(d.rows),price=num(audit().valuation?.price_usd),supply=num(audit().four_chain_effective_supply);
     const coreRows=kind=>rows.filter(r=>r.category===kind&&['arbitrum','base','polygon','megaeth'].includes(r.chain));
     const silo=a().lending_markets?.silo_v1?.latest,valid=siloMarketVerified(silo),g=valid?siloGnsAsset(silo):{};
-    const depth=spotOverviewDepth().find(r=>r.band===Number(spotOverviewBand));
+    const venueRows=spotOverviewRows(),depth=crossVenueDepthSummary(venueRows).find(r=>r.band===Number(spotOverviewBand));
     const go=(route,label)=>`<p class="sub"><a href="#distribution/${route}">${label} →</a></p>`;
     return head('GNS markets','Spot exchange trading, executable-depth estimates and Silo lending. Custody, staking and protocol ownership are separate accounting concepts.')+distributionSectionTabs('all')+
-        selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+`<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewComparison(depth)+spotOverviewShare(depth)+researchDetails('distribution/spot-volume','Spot volume and market coverage',()=>spotActivitySummary(d,w,'all','cex',coreRows('cex'),price,supply,true)+spotActivitySummary(d,w,'all','dex',coreRows('dex'),price,supply,true))+
+        selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+`<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewComparison(depth,venueRows)+spotOverviewShare(depth)+researchDetails('distribution/spot-volume','Spot volume and market coverage',()=>spotActivitySummary(d,w,'all','cex',coreRows('cex'),price,supply,true)+spotActivitySummary(d,w,'all','dex',coreRows('dex'),price,supply,true))+
         panel('Silo Finance · GNS lending market','Arbitrum · lending balances and rates, not exchange liquidity.',kpis(tokenKpi('Available GNS liquidity',siloNumber(g.available_liquidity)),tokenKpi('GNS deposited',siloNumber(g.total_deposits)),tokenKpi('GNS borrowed',siloNumber(g.borrowed)),kpi('Supply APY',siloRate(g.supply_apy_pct)),kpi('Borrow APY',siloRate(g.borrow_apy_pct)),kpi('Utilization',siloRate(g.utilization_pct)))+(!valid?callout('No verified current Silo market data.'): `<p class="sub">${esc(dt(silo.timestamp))} · ${silo.status==='partial'?'Partial observation':'Observed'}</p>`))+go('lending','Explore Silo lending')+
         researchDetails('distribution/spot-history','Historical CEX and DEX liquidity comparison',()=>historicalVenueDepthPanel('all'))+researchDetails('distribution/market-discovery','Market listings & missing address coverage',()=>spotDiscoveryPanel(d,'all','all'));
 }
