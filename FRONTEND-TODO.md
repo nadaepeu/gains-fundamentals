@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.62: Expose matched-date coverage percentage separately from revenue amounts; production validation pending.
+
 - [x] v5.61: Lazy render detailed historical distribution tables; production validation pending.
 
 - [x] v5.60: Expose minimum identified POL depth share for every buy and sell band; production validation pending.
