@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.47';
+const DASHBOARD_VERSION='5.48';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -3884,7 +3884,7 @@ function dexTargetFixedFee(p,quotes){
     if(rows.length!==1)return null;
     const r=rows[0],fee=r.fee_pips,venue=String(p.venue||'').toLowerCase();
     if(r.block!==p.block||r.block_hash!==p.block_hash||r.timestamp!==p.timestamp||addressKey(r.gns_token)!==g||addressKey(r.quote_token)!==q||!addressKey(r.factory)||!['simulated','quote_unavailable'].includes(r.status)||String(r.venue||'').toLowerCase()!==venue||!Number.isInteger(fee)||fee<0||fee>=1000000)return null;
-    if(venue==='uniswap'&&p.profile_kind==='concentrated_ticks'&&addressKey(r.quoter))return fee/1000000;
+    if((venue==='uniswap'||(p.chain==='base'&&venue==='uniswap-v3-base'))&&p.profile_kind==='concentrated_ticks'&&addressKey(r.quoter))return fee/1000000;
     if(venue==='traderjoe'&&p.profile_kind==='constant_product'&&r.pool_version==='joe_v1'&&r.quote_method==='constant_product_reserve_math'&&r.reserve_status==='observed'&&fee===3000&&String(r.total_reserve_gns)===String(p.total_reserve_gns)&&String(r.total_reserve_quote)===String(p.total_reserve_quote))return fee/1000000;
     return null;
 }
@@ -7464,7 +7464,7 @@ function vaultDelistingRisk(){
 function dexExecutionPrices(rows){
     const entries=arr(rows).flatMap(r=>arr(r.notional_quotes).map(q=>({...r,...q})));
     if(!entries.length)return panel('DEX execution prices','Single-pool simulated average execution prices.',callout('No notional simulations in this snapshot.'));
-    const avg=(r,side)=>{const units=num(r.quote_units)??(String(r.venue).toLowerCase()==='uniswap'&&r.notional_basis!=='historical_usd_mark'&&['USDC','USDC.e','USDT','DAI'].includes(r.quote_currency)?num(r.quote_target):null),gns=num(r[side+'_gns']);return r[side+'_status']==='simulated'&&units>0&&gns>0?units/gns:null;};
+    const avg=(r,side)=>{const units=num(r.quote_units)??((String(r.venue).toLowerCase()==='uniswap'||(r.chain==='base'&&String(r.venue).toLowerCase()==='uniswap-v3-base'))&&r.notional_basis!=='historical_usd_mark'&&['USDC','USDC.e','USDT','DAI'].includes(r.quote_currency)?num(r.quote_target):null),gns=num(r[side+'_gns']);return r[side+'_status']==='simulated'&&units>0&&gns>0?units/gns:null;};
     const price=(r,side)=>{const p=avg(r,side),mark=num(r.quote_price_usd);return p===null?'—':dexPriceText(r.notional_basis==='historical_usd_mark'&&mark>0?p*mark:p);};
     return panel('DEX execution prices','Average single-pool buy/sell price per GNS for the requested notional. Stablecoin amounts are nominal quote-token units; WETH USD prices use the retained reference mark. Pool fees included; gas and multi-hop routing excluded. Unavailable is not zero liquidity.',
       table(['Chain / pool','Target','Price unit','GNS bought','Avg buy / GNS','GNS sold','Avg sell / GNS','Block'],entries,r=>[esc(chain(r.chain)+' · '+r.venue+' '+r.pair)+' '+addressLink(r.chain,r.address,'Pool'),fmt(r.quote_target,0),esc(r.notional_basis==='historical_usd_mark'&&num(r.quote_price_usd)>0?'USD (marked)':r.quote_currency||'—'),fmt(r.buy_status==='simulated'?r.buy_gns:null,2),price(r,'buy'),fmt(r.sell_status==='simulated'?r.sell_gns:null,2),price(r,'sell'),fmt(r.block,0)]));

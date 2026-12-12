@@ -58,6 +58,9 @@ f=feeRun('fpool',2,'sell','[fquote]');near(f.g,50/.997);near(f.q,100);near(f.fee
 for(const bad of ['{block:124}','{block_hash:"other"}','{timestamp:999}','{gns_token:"0x"+"e".repeat(40)}','{quote_token:null}','{fee_pips:null}','{fee_pips:1000000}','{fee_pips:1.5}','{status:"verification_unavailable"}','{factory:null}','{quoter:null}','{venue:"Camelot"}'])assert.equal(feeRun('fpool',18,'buy',`[{...fquote,...${bad}}]`).g,null);
 assert.equal(feeRun('fpool',18,'buy','[fquote,fquote]').g,null);assert.equal(feeRun('fpool',18,'buy','[]').usd,null);
 assert.equal(feeRun('{...fpool,venue:"Camelot"}',18,'buy','[{...fquote,venue:"Camelot"}]').usd,null);
+const basePool='{...fpool,chain:"base",venue:"uniswap-v3-base"}',baseQuote='[{...fquote,chain:"base",venue:"uniswap-v3-base"}]';
+assert.equal(feeRun(basePool,18,'buy',baseQuote).status,'Fixed fee modeled');
+assert.equal(feeRun('{...fpool,venue:"uniswap-v3-base"}',18,'buy','[{...fquote,venue:"uniswap-v3-base"}]').usd,null);
 assert.equal(feeRun('fpool',8,'buy','[fquote]').g,null);
 f=feeRun('fpool',18,'buy','[{...fquote,fee_pips:0}]');near(f.q,100);assert.equal(f.fee,0);
 // Joe V1 fees remain in the reserves; grossing up the frictionless input alone
