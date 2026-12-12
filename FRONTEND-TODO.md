@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.07: prioritize Silo available lending liquidity and utilization; production validation pending.
+
 - [x] v6.06: expose paired historical spot liquidity on overview; production validation pending.
 
 - [x] v6.05: compare native quote costs and modeled DEX proceeds; production validation pending.

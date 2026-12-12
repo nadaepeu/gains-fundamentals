@@ -49,3 +49,5 @@ assert.match(run(`gnsSpotMarketsOverview.toString()`),/spotOverviewBand/);
 assert.match(run(`spotOverviewComparison({band:2,CEXbuy:{quotes:{EUR:10}},CEXsell:{quotes:{}},DEXbuy:{usd:null,priced:0,count:0},DEXsell:{usd:0,priced:1,count:1}})`),/EUR/);
 
 assert.match(run(`gnsSpotMarketsOverview.toString()`),/historicalVenueDepthPanel\('all'\)/);
+
+assert.match(run(`gnsSpotMarketsOverview.toString()`),/g.utilization_pct/);
