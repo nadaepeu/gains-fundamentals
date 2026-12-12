@@ -113,3 +113,5 @@ assert.equal(run(`fundNewsTimelineRows([{chain:"base",transaction:"0x"+"a".repea
 assert.match(run(`fundNewsFilterSummary([1,2,3],[1])`),/Showing 1 of 3 retained movements/);
 
 assert.equal(run(`fundNewsUsd({timestamp:1797033600,raw:"1500000",decimals:6,usd_estimate:"3.000000",usd_mark:{basis:"same_utc_day_snapshot_not_transaction_time",price_timestamp:1797033600,price_usd:"2"}})`),3);assert.equal(run(`fundNewsUsd({usd_estimate:"3"})`),null);
+
+assert.equal(run(`fundNewsDepletion({log_index:2,vault_depletion_evidence:{log_index:1,basis:"Receipt-matched vault depletion event; OC purpose unverified"}})`),true);assert.equal(run(`fundNewsDepletion({vault:{}})`),false);

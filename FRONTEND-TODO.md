@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.42: highlight receipt-matched depletion without asserting OC purpose; production validation pending.
+
 - [x] v6.41: display qualified historical same-day transfer USD estimates; production validation pending.
 
 - [x] v6.40: show filtered and total movement counts with explicit filter scope; production validation pending.
