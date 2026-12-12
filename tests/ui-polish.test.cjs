@@ -69,3 +69,5 @@ assert.equal(run(`fundNewsToday([{timestamp:1797076800}],1797080400000,"2026-12-
 assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1,raw:"2"}],[{chain:"base",transaction:"x",log_index:1,raw:"2",receipt:true}]).length`),1);
 
 assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1,raw:"2"}],[{chain:"base",transaction:"x",log_index:1,raw:"3"}]).length`),0);
+
+assert.match(run(`news.toString()`),/newsView==='funds'/);
