@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.24: Retained post-announcement gross/net outflow totals and cumulative per-chain charts; separate Bitvavo post-day cutoff, validated immediate destination categories, unavailable legacy classification and scope coverage. Production verification pending.
 - [x] v5.23: Prioritize Bitvavo/Binance GNS balances, gross outflow, signed net flow, comparable balance changes, 24h/7d coverage and hourly history; retain market and evidence sections below. Exact native flow sums reject overlapping, conflicting and changed scopes.
 - [x] v5.22: Historical DEX native event totals and daily flow charts use compact all-retained summaries when validated; retain legacy detail fallback and explicit fee/detail scope.
 - [x] v5.21: Include validated constant-product reserve curves in aggregate and individual cumulative ask/bid charts; share gross reserve integral with target depth, keep reserves out of tick/bin inventory, bound full-range reserve targets and preserve native units when marks are unavailable. Historical recovery and hosted verification remain open.
