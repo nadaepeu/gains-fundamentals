@@ -7,6 +7,9 @@ const code=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf
 vm.runInContext(code.slice(0,code.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);run('data=validate(JSON.parse(JSON.stringify(snapshot)))');
 const actual=run(`delistingWatch()`);assert.match(actual,/Bitvavo GNS\/EUR/);assert.ok(actual.includes(localStamp("2026-12-14T13:00:00Z")));assert.match(actual,/2026-12-21/);assert.match(actual,/Binance GNS\/USDT/);
+const cexRoute=run(`(()=>{const old=distributionView;try{distributionView='delisting-cex';return delistingWatch()}finally{distributionView=old}})()`);
+for(const venue of ['Bitvavo','Binance']){assert.ok(cexRoute.includes(venue+' transfer windows'));assert.ok(cexRoute.includes(venue+' execution estimates'));assert.ok(cexRoute.includes(venue+' · since announcement'));}
+assert.doesNotMatch(cexRoute,/const baseline=panel|const flows=panel|return flows\+timeline/);
 const lazy=run(`(()=>{lazyResearchActive=true;try{return delistingWatch()}finally{lazyResearchActive=false}})()`);
 assert.match(lazy,/data-lazy-research="delisting\/bitvavo\/watch"/);assert.match(lazy,/data-lazy-research="delisting\/binance\/watch"/);assert.match(lazy,/Bitvavo on-chain GNS movements/);assert.match(lazy,/Binance on-chain GNS movements/);assert.match(lazy,/Delisting trends · Bitvavo/);assert.match(lazy,/Delisting trends · Binance/);assert.doesNotMatch(lazy,/Bitvavo transfer windows/);assert.doesNotMatch(lazy,/Binance transfer windows/);assert.match(lazy,/Bitvavo midpoint \(EUR\)/);assert.match(lazy,/Binance midpoint \(USDT\)/);
 assert.ok(lazy.indexOf('Bitvavo GNS/EUR')<lazy.indexOf('Bitvavo on-chain GNS movements'));
