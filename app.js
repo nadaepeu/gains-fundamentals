@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.25';
+const DASHBOARD_VERSION='6.26';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6625,6 +6625,13 @@ function fundNewsMerge(walletRows,receiptRows){
     }
     return [...rows].filter(([k])=>!conflicts.has(k)).map(([,r])=>r).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
 }
+function fundNewsReceiptRecipient(r){
+    const c=arr(data?.chains).find(c=>c.chain===r.chain),to=addressKey(r.to);
+    if(!to)return null;
+    if(r.role==='treasury'||to===addressKey(c?.configured_treasury))return 'DAO treasury';
+    if(r.role==='operating'||to===addressKey(data?.aggregates?.operating_wallet?.address))return 'Operating wallet';
+    return null;
+}
 function fundNewsTotals(rows){
     const totals=new Map();
     for(const r of rows){if(!/^\d+$/.test(String(r.raw))||!Number.isInteger(r.decimals)||r.decimals<0||r.decimals>36)continue;
@@ -6638,7 +6645,7 @@ function fundNewsTotalsPanel(rows){const totals=fundNewsTotals(rows);return tota
 function dailyFundNewsPanel(){
     const report=recentFundGovernance,walletRows=fundNewsWalletRows(report);
     const evidence=ocTeamFundingEvidence(a().collateral_send_history,report,data.vaults,data.observed_at,'all');
-    const receipts=evidence.rows.map(r=>({...r,source:'Vault: '+r.vault.vault,recipient:r.role==='treasury'?'DAO treasury':r.role==='operating'?'Operating wallet':null,scope:'Vault collateral receipt · purpose unverified'}));
+    const receipts=evidence.rows.map(r=>({...r,source:'Vault: '+r.vault.vault,recipient:fundNewsReceiptRecipient(r),scope:'Vault collateral receipt · purpose unverified'}));
     const retained=fundNewsMerge(walletRows,receipts),selected=newsView==='funds'?fundNewsDate:'today';
     const rows=fundNewsToday(retained,Date.now(),data.observed_at,selected);
     const dateRows=newsView==='funds'?[...retained,...fundNewsClaimRows(),...fundNewsLegacyRows(),...fundNewsExecutedRows(timelockGroups()),...fundNewsSupplyRows(protocolFlowRows(report,'all'))]:retained;

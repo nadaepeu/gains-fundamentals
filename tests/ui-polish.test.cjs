@@ -85,3 +85,5 @@ assert.match(run(`fundNewsSupplyRows.toString()`),/walletKnownToken/);
 assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1}],[]).length`),0);
 
 assert.match(run(`dailyFundNewsPanel.toString()`),/dateRows.*fundNewsExecutedRows/);
+
+assert.equal(run(`fundNewsReceiptRecipient({to:"0x"+"a".repeat(40),role:"treasury"})`),"DAO treasury");

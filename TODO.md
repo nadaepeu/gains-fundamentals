@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.26: recognize known wallet recipients on retained vault receipts; production validation pending.
+
 - [x] v6.25: include claim and execution-only dates in fund news selector; production validation pending.
 
 - [x] v6.24: validate fund news log identities before merging; production validation pending.
