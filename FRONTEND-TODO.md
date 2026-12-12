@@ -182,3 +182,5 @@
 - [x] v5.82: remove duplicated trader and legacy staking panels from GNS markets overview.
 
 - [x] v5.83: display historical trader staking with complete-cohort charts and partial evidence.
+
+- [x] v5.84: link trader staking from trading overview and include history in trading history.
