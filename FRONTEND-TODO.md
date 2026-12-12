@@ -178,3 +178,5 @@
 - v3.45: aggregate chart left USD scale, right GNS units or clearly labeled quote-side GNS equivalent at the reference mark. Replace long native aggregate bin tooltips with a multiline hover/focus/tap readout.
 
 - [x] v3.46: Individual DEX charts show actual GNS and quote token quantities on separate axes with USD marks when valid; active liquidity retains percentage scale.
+
+- [x] v5.82: remove duplicated trader and legacy staking panels from GNS markets overview.

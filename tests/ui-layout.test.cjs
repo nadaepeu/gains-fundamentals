@@ -111,8 +111,13 @@ for(const [mode,title] of [['mint','Aggregate event activity'],['governance','Go
 assert.equal(run(`vaultCollateralUnit({asset_symbol:'gns'})`),'GNS');
 assert.equal(run(`displayTokenSymbol('gGNS')`),'gGNS');
 const stakingOverview=run(`distributionView='all';distribution()`);
-assert.ok(stakingOverview.indexOf('<h2>Total identified GNS holdings')<stakingOverview.indexOf('<h2>Legacy staking'));
-assert.ok(stakingOverview.indexOf('<h2>Legacy staking')<stakingOverview.indexOf('<h2>GNS staked by traders'));
+assert.match(stakingOverview,/<h2>Total identified GNS holdings/);
+assert.doesNotMatch(stakingOverview,/<h2>(Legacy staking|GNS staked by traders)/);
+assert.match(stakingOverview,/Trader and legacy staking/);
+const stakingDetail=run(`distributionView='staking';distribution()`);
+assert.match(stakingDetail,/<h2>Legacy staking/);
+assert.match(stakingDetail,/<h2>GNS staked by traders/);
+run(`distributionView='all'`);
 const legacyPair=run(`supplyCharts('legacy')`);
 assert.match(legacyPair,/^<div class="chart-grid-layout legacy-supply-pair">/);
 assert.equal(count(legacyPair,/class="panel chart-card"/g),2);
