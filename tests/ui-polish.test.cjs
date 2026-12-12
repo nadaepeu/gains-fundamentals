@@ -79,3 +79,5 @@ assert.equal(run(`fundNewsTotals([{chain:"base",token:"x",decimals:6,raw:"100000
 assert.match(run(`fundNewsClaimPanel.toString()`),/governance_claim/);
 
 assert.equal(run(`fundNewsExecutedRows([["base",{controllers:[{address:"x",operations:[{id:"y",status:"executed"}]}]}]]).length`),0);
+
+assert.match(run(`fundNewsSupplyRows.toString()`),/walletKnownToken/);

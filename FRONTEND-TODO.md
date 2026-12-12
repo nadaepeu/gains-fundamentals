@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.23: show retained wallet-ledger GNS mint and burn news with scope warnings; production validation pending.
+
 - [x] v6.22: show matched executed timelock events separately from fund transfers; production validation pending.
 
 - [x] v6.21: publish governance and legacy development claim evidence in fund news; production validation pending.
