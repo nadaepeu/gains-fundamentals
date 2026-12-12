@@ -152,6 +152,14 @@ assert.ok(run('newsView="news";news()').includes('<h1>Changelog</h1>'));
 assert.ok(!run('news()').includes('<h2>Active governance operations</h2>'));
 assert.ok(run('newsView="pairs";news()').includes('Pair registry changes'));
 assert.ok(run('timelocks()').includes('<h2>Active governance operations</h2>'));
+assert.match(run('timelocks()'),/On-chain state at collection, not live/);
+assert.match(run('timelocks()'),/Latest indexed terminal operations/);
+const terminalFixture=run(`(()=>{const t='0x'+'1'.repeat(64),e='0x'+'2'.repeat(64),addr='0x'+'3'.repeat(40),row={id:t,transaction:t,index:0,target:addr,status:'executed',terminal_kind:'executed',terminal_transaction:e,terminal_at:1700000000};return timelockTerminalOverview([['arbitrum',{controllers:[{address:addr,operations:[row]}]}]])})()`);
+assert.match(terminalFixture,/Executed · event matched/);
+assert.match(terminalFixture,/arbiscan.io\/tx\/0x2{64}/);
+const terminalPartial=run(`(()=>{const t='0x'+'1'.repeat(64),e='0x'+'2'.repeat(64),addr='0x'+'3'.repeat(40),row={id:t,transaction:t,index:0,target:addr,status:'executed',terminal_kind:'executed',terminal_transaction:e,terminal_at:1700000000};return timelockTerminalOverview([['arbitrum',{controllers:[{address:addr,operations:[row,{...row,index:1,terminal_transaction:null}]}]}]])})()`);
+assert.match(terminalPartial,/Executed · state only/);assert.doesNotMatch(terminalPartial,/arbiscan.io\/tx\/0x2{64}/);
+
 assert.doesNotMatch(run('timelocks()'),/data-pref="timelocks\/coverage"/);
 for(const view of ['staking','vault','cex','dex','delisting'])assert.doesNotMatch(run(`distributionView='${view}';distribution()`),/Four-chain holdings summary/);
 run('distributionView="all"');

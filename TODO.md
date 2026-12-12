@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.19: Show timelock snapshot timestamp and latest indexed terminal operation batches directly on the active page, distinguish matching terminal events from state-only observations and never infer collateral transfers. Live verification pending.
 - [x] v5.18: Upgrade Pages and Python setup actions to Node 24-compatible majors, explicitly select Node 24 for build/tests, and make official release deduplication and date-window regression independent of live metrics. Hosted deployment verification pending.
 - [x] v5.17: Cumulative observed asks and bids by target price for aggregated priced tick/bin profiles and individual concentrated/Liquidity Book pools, with gross GNS and quote legs, native/marked scales and price inspection. Not executable routing; no inferred gaps, fees or unseen liquidity. Production browser validation pending.
 - [x] v5.16: Display exact monthly retained Polygon fee-candidate summaries beyond receipt detail limit; validate count and visible-row reconciliation, preserve fallback for old snapshots. Arbitrum payment totals remain unavailable.

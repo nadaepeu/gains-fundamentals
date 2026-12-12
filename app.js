@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.18';
+const DASHBOARD_VERSION='5.19';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -5744,10 +5744,24 @@ function scheduledParameterCell(row,field){
     const current=(typeof raw==='number'||(typeof raw==='string'&&raw.trim()!==''))?num(raw):null;
     return `<span class="sub" title="No change scheduled in this operation">${current===null?'Unknown':esc(fmt(current,8)+'% · Unchanged')}</span>`;
 }
+// A terminal state is distinct from a recovered terminal event. Batch rows
+// can have partial terminal evidence, so require a consistent event identity.
+function timelockTerminalOverview(groups=timelockGroups()){
+    const validHash=v=>typeof v==='string'&&/^0x[0-9a-f]{64}$/i.test(v);
+    const snap=Date.parse(data.observed_at)/1000;
+    const batches=timelockBatches(timelockCalls(groups).filter(o=>['executed','not queued'].includes(o.status)&&validHash(o.id)&&validHash(o.transaction)));
+    const rows=batches.map(g=>{
+        const first=g[0],sameState=g.every(o=>o.status===first.status),kind=first.status==='executed'?'executed':'cancelled';
+        const event=sameState&&validHash(first.terminal_transaction)&&Number.isSafeInteger(first.terminal_at)&&first.terminal_at>0&&first.terminal_at<=snap&&g.every(o=>o.terminal_kind===kind&&o.terminal_transaction===first.terminal_transaction&&o.terminal_at===first.terminal_at);
+        const label=!sameState?'Conflicting state':event?(kind==='executed'?'Executed · event matched':'Cancelled · event matched'):first.status==='executed'?'Executed · state only':'No longer queued · reason unverified';
+        return {first,label,event,sort:event?first.terminal_at:(num(first.scheduled_at)??0),actions:[...new Set(g.map(o=>timelockAction(o).title))].join(' / '),count:g.length};
+    }).sort((a,b)=>b.sort-a.sort).slice(0,20);
+    return panel('Latest indexed terminal operations','Retained terminal batches, not a live execution feed. State-only observations have no verified execution transaction or time. Execution does not establish a collateral transfer.',rows.length?table(['Chain / controller','Action','State','Event time','Schedule','Terminal transaction'],rows,r=>[esc(chain(r.first.chain))+' · '+addressLink(r.first.chain,r.first.controller,r.first.controller_label||'Controller'),esc(r.actions)+' · '+fmt(r.count,0)+' calls',esc(r.label),r.event?esc(lockWhen(r.first.terminal_at)):'—',txLink(r.first.chain,r.first.transaction),r.event?txLink(r.first.chain,r.first.terminal_transaction):'—']):'<p class="sub">No terminal operation rows in the current publication.</p>');
+}
 function timelockNewsPanel(){
     const groups=timelockGroups(),controllers=groups.flatMap(([c,v])=>arr(v.controllers)),active=timelockCalls(groups).filter(activeTimelock);
     const complete=controllers.length>0&&groups.length===4&&controllers.every(r=>r.full_history&&!r.scan_error&&r.unavailable_operation_count===0&&r.omitted_active_call_rows===0&&r.scan_to!=null&&r.scan_to===r.head&&!r.omitted_active_call_rows);
-    const status=o=>({'waiting':'Scheduled','ready':'Ready to execute','waiting for predecessor':'Awaiting prerequisite'}[o.status]||'Unknown');
+    const status=o=>({'waiting':'Scheduled at snapshot','ready':'Ready at snapshot','waiting for predecessor':'Awaiting prerequisite'}[o.status]||'Unknown');
     const knownOc=new Set(['0xdd87f898864a867be3e795d9f7665cd7194227e5cfebb51ef1e850ced74dd682','0x8f7ef87f60f9e1cd1416268711b6b8242782ba6a5e072fb37bbf0ace8f6cb519']);
     const isOc=rows=>knownOc.has(rows[0].transaction)&&rows.every(o=>timelockAction(o).field);
     const change=x=>{const c=num(x.current),p=num(x.proposed);return esc((c===null?'Unknown':fmt(c,8)+'%')+' → '+(p===null?'Unknown':fmt(p,8)+'%'));};
@@ -5771,7 +5785,7 @@ function timelockNewsPanel(){
     const oc=related.length?`<section class="gov-plan"><h3>Reported OC recovery plan</h3>${related.map(r=>batch(r,true)).join('')}<p class="sub">These parameter changes do not withdraw collateral. Unchanged values are from the latest vault snapshot; Unknown means the current value is unavailable.</p></section>`:'';
     const networks=new Set(active.map(o=>o.chain)).size;
     const coverageRows=arr(a().governance_coverage?.chains),counted=coverageRows.length&&coverageRows.every(r=>Number.isSafeInteger(r.controllers)&&r.controllers>=0&&Number.isSafeInteger(r.complete_indexes)&&r.complete_indexes>=0&&r.complete_indexes<=r.controllers),indexSummary=counted?' · '+coverageRows.reduce((n,r)=>n+r.complete_indexes,0)+'/'+coverageRows.reduce((n,r)=>n+r.controllers,0)+' known indexes complete':'';
-    return panel('Active governance operations','',`<div class="news-summary"><strong>${controllers.length?count+' known active operations · '+networks+' displayed network'+(networks===1?'':'s'):'Awaiting timelock collection'}</strong><span>${complete?'Indexed history complete for discovered controllers':'Partial coverage'+esc(indexSummary)}</span></div>`+(batches.length?oc+other.map(r=>batch(r)).join(''):'<p class="news-empty">No active calls found in the retained index. Incomplete coverage cannot establish an empty queue.</p>')+`<p class="sub"><a href="#history">Governance history</a> · <a href="#treasury">OC reconciliation</a></p>`);
+    return panel('Active governance operations','',`<p class="sub">Snapshot: ${esc(dt(data.observed_at))} · On-chain state at collection, not live. An elapsed delay does not prove execution.</p><div class="news-summary"><strong>${controllers.length?count+' known active operations · '+networks+' displayed network'+(networks===1?'':'s'):'Awaiting timelock collection'}</strong><span>${complete?'Indexed history complete for discovered controllers':'Partial coverage'+esc(indexSummary)}</span></div>`+(batches.length?oc+other.map(r=>batch(r)).join(''):'<p class="news-empty">No active calls found in the retained index. Incomplete coverage cannot establish an empty queue.</p>')+`<p class="sub"><a href="#history">Governance history</a> · <a href="#treasury">OC reconciliation</a></p>`);
 }
 function governanceCoveragePanel(){
     const rows=arr(a().governance_coverage?.chains);
@@ -5780,7 +5794,7 @@ function governanceCoveragePanel(){
     return panel('Governance coverage','Known controllers only; complete indexes do not establish complete authority discovery.',rows.length?table(['Chain','Index status','Complete / known','Active operations','Discovery gaps'],rows,r=>[esc(chain(r.chain)),esc(labels[r.status]||'Unknown'),r.status==='not_collected'?'—':count(r.complete_indexes)+' / '+count(r.controllers),count(r.active_operations),r.status==='not_collected'?'—':esc(count(r.unresolved_getters)+' unresolved getters · '+count(r.truncated_graphs)+' truncated graphs')+(arr(r.unindexed_candidates).length?'<details><summary>'+arr(r.unindexed_candidates).length+' unindexed candidates</summary>'+arr(r.unindexed_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')+(arr(r.custom_delay_candidates).length?'<details><summary>'+arr(r.custom_delay_candidates).length+' custom delay hints</summary>'+arr(r.custom_delay_candidates).map(x=>addressLink(r.chain,x)).join(' · ')+'</details>':'')]):'<p class="sub">Coverage summary not collected in this publication.</p>');
 }
 let timelockView='active';
-function timelocks(){if(timelockView==='contests')return head('Contests','Governance incentives and trading competitions.')+contestPanel();const heading=head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+sectionTabs('timelock-view',timelockView,[['active','Active operations'],['history','History'],['collateral','Collateral movements'],['coverage','Coverage']]);if(timelockView==='history')return heading+timelockLifecyclePanel()+governanceDailyPanel();if(timelockView==='collateral')return heading+ocQueueCoveragePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();if(timelockView==='coverage')return heading+governanceCoveragePanel()+ocQueueCoveragePanel();return heading+timelockNewsPanel();}
+function timelocks(){if(timelockView==='contests')return head('Contests','Governance incentives and trading competitions.')+contestPanel();const heading=head('Timelocks','Scheduled governance operations, vault collateral movements and retained execution history.')+sectionTabs('timelock-view',timelockView,[['active','Active operations'],['history','History'],['collateral','Collateral movements'],['coverage','Coverage']]);if(timelockView==='history')return heading+timelockLifecyclePanel()+governanceDailyPanel();if(timelockView==='collateral')return heading+ocQueueCoveragePanel()+ocAssetHistoryPanel()+ocExecutionEvidencePanel();if(timelockView==='coverage')return heading+governanceCoveragePanel()+ocQueueCoveragePanel();return heading+timelockNewsPanel()+timelockTerminalOverview();}
 function publicGovernanceLink(kind,id){
     if(kind==='snapshot'&&typeof id==='string'&&/^(?:0x[0-9a-fA-F]{64}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/.test(id))return 'https://snapshot.box/#/s:gains-network.eth/proposal/'+id;
     if(kind==='forum'&&Number.isSafeInteger(id)&&id>0)return 'https://gov.gains.trade/t/'+id;
