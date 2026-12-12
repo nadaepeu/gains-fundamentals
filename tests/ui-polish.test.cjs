@@ -173,3 +173,5 @@ assert.equal(run(`migrationSignificantRows({significant_lp_events:{threshold_gns
 assert.equal(run(`migrationMatched({matched_books:1,before_gns:5,after_gns:0,delta_gns:-5},"matched_books").delta_gns`),-5);assert.equal(run(`migrationCexBaselinePanel({})`),"");
 
 assert.match(run(`distributionView="capital-migration";delistingTabs()`),/data-distribution-view="delisting-dex"/);assert.equal(run(`activeNavHash("distribution")`),"#distribution/delisting");
+
+assert.ok(run(`viewState("news")[1].includes("liquidity")`));
