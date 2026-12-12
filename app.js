@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.30';
+const DASHBOARD_VERSION='6.31';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7359,7 +7359,7 @@ function spotOverviewVolume(type,d,w){
     return {total:ids.size,groups:[{currency:'USD',...observedSpotSum(rows,r=>r.reported_volume_24h_usd)}]};
 }
 function spotOverviewVolumeText(type,d,w){
-    const v=spotOverviewVolume(type,d,w),read=v.groups.reduce((n,r)=>n+r.read,0),text=v.groups.filter(r=>r.value!==null).map(r=>vaultAmount(r.value,r.currency)).join(' · ')||'—';
+    const v=spotOverviewVolume(type,d,w),read=v.groups.reduce((n,r)=>n+r.read,0),text=v.groups.filter(r=>r.value!==null).map(r=>compactAmountLabel(r.value)+' '+r.currency).join(' · ')||'—';
     return kpi('Reported 24h volume',text,read+'/'+v.total+' feeds · '+(type==='CEX'?'native quotes; no assumed parity':'USD pool reports; routes may repeat'));
 }
 function spotOverviewCard(type,depth,d={},w={}){

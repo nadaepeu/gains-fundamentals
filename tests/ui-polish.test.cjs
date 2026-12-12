@@ -91,3 +91,5 @@ assert.equal(run(`fundNewsReceiptRecipient({to:"0x"+"a".repeat(40),role:"treasur
 assert.match(run(`dailyFundNewsPanel.toString()`),/Availability does not imply full-day coverage/);
 
 assert.equal(run(`ROUTE_REQUIRED_FIELDS.news.includes("timelocks")`),true);
+
+assert.match(run(`spotOverviewVolumeText("CEX",{},{ticker_rows:[{venue:"X",quote_currency:"USDT",status:"observed",volume_quote:486031}]})`),/486\.03K USDT/);assert.doesNotMatch(run(`spotOverviewVolumeText("DEX",{},{dex_volume_pools:[{chain:"base",address:"0x"+"a".repeat(40),reported_volume_24h_usd:196280}]})`),/&lt;span|vault-amount/);
