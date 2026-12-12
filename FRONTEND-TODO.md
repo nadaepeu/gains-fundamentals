@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.56: Explain historical liquidity comparison cohort exclusions; production validation pending.
+
 - [x] v5.55: Distinguish fee activity from absent scan coverage; production validation pending.
 
 - [x] v5.54: Show fee totals grouped by network and token contract; production validation pending.

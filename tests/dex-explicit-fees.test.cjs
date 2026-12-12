@@ -12,3 +12,5 @@ assert.equal(run(`dexExplicitFeeTrend({windows:[{from_timestamp:${t},to_timestam
 assert.equal(run(`dexExplicitFeeTokenTotals([{chain:"base",gns_token:fixture.aggregates.dex_fee_history.pools[0].gns_token,quote_token:fixture.aggregates.dex_fee_history.pools[0].quote_token,retainedDaily:{days:[{actions:{fee:{gns:"1",quote:"2"}}}]}}]).length`),2);
 
 assert.match(run("dexExplicitFeeScanSummary([{windows:[]},{windows:[{days:[]}]}])"),/Scanned pools without retained events/);
+
+assert.match(run(`dexHistoricalCohortPanel(new Map([["a",{chain:"base",address:fixture.aggregates.dex_fee_history.pools[0].address}]]),new Map(),[])`),/Why pools are excluded from the comparison \(1\)/);
