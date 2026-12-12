@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=require('node:vm'),crypto=require('node:crypto'),zlib=require('node:zlib');
+const {openPublication}=require('../scripts/public-data.cjs'),{materialize}=require('../scripts/prepare-pages.cjs');
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex'),identity=b=>({bytes:b.length,sha256:sha(b)});
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'gf-compact-test-'));
+(async()=>{
+ const raw=Buffer.from('{"schema":1,"precise":123456789012345678901234567890,"note":"α😀"}\n'),split=raw.indexOf(Buffer.from('α'));
+ const pieces=[raw.subarray(0,split),raw.subarray(split)],chunks=new Map();
+ const specs=pieces.map(p=>{const gz=zlib.gzipSync(p),file='public-chunk-'+sha(gz)+'.gz';chunks.set(file,gz);fs.writeFileSync(path.join(root,file),gz);return {file,...identity(p),gzip_bytes:gz.length};});
+ const manifest={schema:1,files:{'metrics.json':identity(raw)},transport_v1:{'metrics.json':specs}};
+ fs.writeFileSync(path.join(root,'publication.json'),JSON.stringify(manifest));
+ assert.ok(openPublication(root).logical('metrics.json').equals(raw));
+ const dest=path.join(root,'site');materialize(root,dest);assert.ok(fs.readFileSync(path.join(dest,'metrics.json')).equals(raw));
+ const src=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');let corrupt=false,requests=[];
+ const ctx=vm.createContext({console,TextEncoder,TextDecoder,Uint8Array,Blob,Response,DecompressionStream,AbortSignal,URL,crypto:crypto.webcrypto,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#news',href:'http://localhost/'},fetch:async url=>{const name=url.split('?')[0];requests.push(name);if(name==='publication.json')return new Response(JSON.stringify(manifest));if(name==='metrics.json')return new Response(raw);const bytes=chunks.get(name);if(!bytes)throw Error('Missing chunk');return new Response(corrupt?Buffer.alloc(bytes.length):bytes);}});
+ vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+ const run=s=>vm.runInContext(s,ctx);await run('readPublicationManifest()');
+ assert.equal(await run('freshText("metrics.json",true)'),raw.toString());assert.equal(requests.filter(n=>n.startsWith('public-chunk-')).length,2);assert.ok(!requests.includes('metrics.json'));
+ assert.equal(run('transportStats.networkBytes'),[...chunks.values()].reduce((s,b)=>s+b.length,0));
+ assert.equal(await run('freshText("metrics.json",true)'),raw.toString());assert.equal(requests.length,3,'in-memory logical cache');
+ corrupt=true;run('publicResponseCache.clear()');assert.equal(await run('freshText("metrics.json",true)'),raw.toString());assert.ok(requests.includes('metrics.json'));assert.equal(run('transportStats.rawFallbacks'),1);
+ const first=specs[0].file;fs.writeFileSync(path.join(root,first),Buffer.alloc(chunks.get(first).length));assert.throws(()=>openPublication(root).logical('metrics.json'),/Checksum/);
+ fs.writeFileSync(path.join(root,first),chunks.get(first));const broken=structuredClone(manifest);broken.transport_v1['metrics.json'][0].file='../private';fs.writeFileSync(path.join(root,'publication.json'),JSON.stringify(broken));assert.throws(()=>openPublication(root).logical('metrics.json'),/Invalid chunk filename/);
+ console.log('Compact publication: exact reconstruction, worker-compatible gzip decoding, corruption fallback, cache reuse, checksum and path guards passed.');
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>fs.rmSync(root,{recursive:true,force:true}));

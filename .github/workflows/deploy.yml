@@ -33,7 +33,9 @@ jobs:
       - name: Verify published data files and release markers
         run: node scripts/verify-release.cjs
       - name: Run dashboard regression tests
-        run: node --test --test-concurrency=4 tests/*.test.cjs
+        run: node scripts/test-release.cjs
+      - name: Prepare verified website (no development files)
+        run: node scripts/prepare-pages.cjs _site
       - name: Record dashboard version
         id: version
         run: echo "value=$(node -p 'require("./version.json").dashboard_version')" >> "$GITHUB_OUTPUT"
@@ -43,7 +45,7 @@ jobs:
         id: upload
         uses: actions/upload-pages-artifact@v5
         with:
-          path: "."
+          path: "_site"
 
   browser-smoke:
     runs-on: ubuntu-24.04
@@ -61,11 +63,13 @@ jobs:
           python --version
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
+      - name: Reconstruct public fixtures for browser tests
+        run: node scripts/prepare-pages.cjs --materialize
       - name: Browser smoke tests
-        run: python scripts/browser-smoke.py
+        run: python scripts/browser-smoke.py && python scripts/browser-compact.py
 
   deploy:
-    needs: build
+    needs: [build, browser-smoke]
     runs-on: ubuntu-24.04
     permissions:
       actions: read

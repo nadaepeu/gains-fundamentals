@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution/dex'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`(()=>{
+ const check=(v,m)=>{if(!v)throw Error(m)},addr=c=>'0x'+c.repeat(40),hash=c=>'0x'+c.repeat(64);
+ const pool=(id,base,bs)=>({chain:'arbitrum',address:addr(id),gns_token:addr('2'),quote_token:addr('3'),kind:'concentrated_ticks',depth:Object.fromEntries(bs.map(b=>[b,{sell:{gns:base*b,quote_usd:base*b/5}}]))});
+ const d=(day,pools)=>({day,pools});selectedChain='all';
+ const days=[d('2026-12-09',[pool('1',100,[1,2,5,10]),pool('4',50,[5,10])]),d('2026-12-10',[pool('4',100,[5,10])]),d('2026-12-11',[pool('1',200,[1,2,5,10]),pool('4',60,[5,10])])];
+ let r=dexHistoricalSellCapacity(days,days[0],days[2]);check(r.keys.length===1&&r.series[0].history[2].gns===200&&r.series[3].history[2].gns===2000,'same pools across bands');check(r.series.every(x=>x.history[1].gns===null),'missing middle gap');
+ for(const row of days)for(const p of row.pools){delete p.depth['1'];delete p.depth['2'];}
+ r=dexHistoricalSellCapacity(days,days[0],days[2]);check(r.keys.length===2&&r.series[0].history[2].gns===null&&r.series[2].history[2].gns===1300,'legacy missing bands not inferred');check(dexHistoricalSellCapacityPanel(days,days[0],days[2]).includes('Historical GNS sell capacity'),'render');
+ const start=Date.UTC(2026,11,12,9),stamp=new Date(start).toISOString(),book={venue:'Gate',pair:'GNS/USDT',quote_currency:'USDT',status:'observed',observed_at:stamp,spread_pct:'4.26',buy_gns:'0',sell_gns:'0',buy_quote:'0',sell_quote:'0',buy_band_covered:true,sell_band_covered:true};
+ const books=crossVenueDepthRows([book,{...book,venue:'MEXC',status:'unavailable',observed_at:null,failure_reason:'http_400'}],[],start,start+1000);
+ const ev=cexDepthEvidence(books);check(ev.includes('Legacy ±2% only')&&ev.includes('Observed zero in band')&&ev.includes('http_400'),'CEX evidence differentiates zero and failed');check(crossVenueDepthChart(crossVenueDepthSummary(books),'sell','CEX').includes('independent scale'),'CEX independent scale');
+ const v={chain:'arbitrum',vault:'gDAI',contract:addr('1'),block:123,block_hash:hash('a'),losses_burn_pct:0,mint_limit_pct:.05},pin={chain:'arbitrum',block:123,block_hash:hash('a'),utc:stamp};
+ const call={target:addr('1'),selector:'0xce9e1b21',proposed_pct:0,status:'executed',terminal_kind:'executed',terminal_at:start/1000-1,terminal_transaction:hash('b'),transaction:hash('c'),scheduled_at:start/1000-1000};
+ data={observed_at:stamp,chains:[pin],vaults:[v],aggregates:{timelocks:{arbitrum:{controllers:[{address:addr('9'),operations:[call]}]}}}};
+ r=vaultBurnConfigurationRows();check(r[0].burn===0&&r[0].event,'zero setting and matched terminal event');check(vaultBurnConfigurationPanel().includes('0% · Disabled'),'render burn');
+ data.vaults[0].block=124;check(vaultBurnConfigurationRows()[0].burn===null,'mismatched pin');data.vaults[0].block=123;data.vaults[0].losses_burn_pct=' ';check(vaultBurnConfigurationRows()[0].burn===null,'blank not zero');
+ data.vaults[0].losses_burn_pct=0;call.terminal_transaction=null;check(!vaultBurnConfigurationRows()[0].event&&vaultBurnConfigurationRows()[0].burn===0,'state independent of event');
+ const common={chain:'polygon',owner:addr('1'),manager:addr('2'),pool:addr('3'),id:'1'},reg=[{...common,key:'g',token:addr('4'),native_gns:true},{...common,key:'q',token:'0x3c499c542cef5e3811e1192ce70d8cc03d5c3359',native_gns:false}];
+ r=polUsdcHistorySeries({registry:reg,rows:[{day:'2026-12-09',assets:{g:{principal:'0'},q:{principal:'10.000001',collectible:'1.2'}}},{day:'2026-12-10',assets:{g:{principal:'1'},q:{principal:'12',collectible:'2'}}},{day:'2026-12-11',assets:{g:{principal:'0'},q:{principal:null,collectible:'2'}}}]});check(r.rows[0].native==='10.000001'&&r.rows[0].oneSided==='10.000001'&&r.rows[1].oneSided==='0.000000'&&r.rows[2].native===null&&r.rows[2].oneSided===null,'POL principal exact and missing not zero');
+})()`);
+if(process.env.METRICS_FIXTURE){ctx.snapshot=JSON.parse(fs.readFileSync(process.env.METRICS_FIXTURE,'utf8'));run('data=validate(snapshot);selectedChain="all"');let out=run('(()=>{const days=dexHistoryDays(),r=dexHistoricalSellCapacity(days,days[0],days.at(-1)),burn=vaultBurnConfigurationRows(),h=polUsdcHistorySeries(treasuryLpRows(data,"all"));return {pools:r.keys.length,series:r.series.map(x=>({band:x.band,start:x.history[0],end:x.history.at(-1)})),burn:burn.map(x=>({chain:x.v.chain,vault:x.v.vault,burn:x.burn,event:x.event})),pol:h.rows}})()');console.log(JSON.stringify(out));assert.equal(out.burn.filter(x=>x.burn===0).length,6);assert.ok(out.series.some(x=>x.end.gns>0));assert.equal(out.pol.at(-1).native,'9595.179642');assert.match(run('crossVenueDepthPanel(a().gns_distribution.exchange_depth.rows,dexPoolProfiles())'),/legacy CEX book/);assert.match(run('vaultBurnConfigurationPanel()'),/Vault GNS loss-burn configuration/);}
+console.log('Fixed sell cohort, missing legacy bands, CEX evidence and scaling, pinned loss-burn and exact POL history passed.');

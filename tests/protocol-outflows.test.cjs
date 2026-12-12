@@ -194,7 +194,7 @@ console.log('Swaps route, cost separation, all-history overlap deduplication, mi
     run(`treasuryView='activity';const oldArchive=dailyGovernance;let swapFetches=[];freshText=async(file,useCache)=>{swapFetches.push([file,useCache]);if(file==='governance_daily.json')return JSON.stringify(recentMock);if(file==='governance-2026-12.json')return JSON.stringify(monthMock);throw Error('Missing');}`);
     await run('loadSwapHistory()');
     assert.equal(run('dailyGovernance===oldArchive'),true);
-    assert.deepEqual(JSON.parse(run('JSON.stringify(swapFetches)')),[['governance_daily.json',false],['governance-2026-11.json',true],['governance-2026-12.json',true]]);
+    assert.deepEqual(JSON.parse(run('JSON.stringify(swapFetches)')),[['publication.json',null],['governance_daily.json',true],['governance-2026-11.json',true],['governance-2026-12.json',true]]);
     assert.equal(run('swapHistoryArchive.missing.join()'),'2026-11');
     assert.equal(run('swapHistoryArchive.loaded.join()'),'2026-12');
     assert.equal(run('swapHistoryArchive.marks.get(JSON.stringify([markRows[0].day,markRows[0].chain,markRows[0].token]))'),null);

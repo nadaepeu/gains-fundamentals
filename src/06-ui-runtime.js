@@ -378,7 +378,7 @@ let publicationFiles={},publicResponseCache=new Map();
 function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2]))\.json$/.test(file);}
 // Content-addressed public data only. The current network manifest or split
 // descriptor supplies the expected identity; disk contents are never trusted.
-const PUBLIC_DISK_CACHE='gf-verified-public-v1',PUBLIC_DISK_LIMIT=24000000,PUBLIC_DISK_ENTRIES=128,PUBLIC_DISK_ITEM_LIMIT=12000000;
+const PUBLIC_DISK_CACHE='gf-verified-public-v1',PUBLIC_DISK_LIMIT=24000000,PUBLIC_DISK_ENTRIES=512,PUBLIC_DISK_ITEM_LIMIT=12000000;
 let diskWrites=Promise.resolve(),diskDisabled=false,diskPendingBytes=0;
 const diskPending=new Map();
 const validDiskIdentity=(hash,bytes)=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash)&&Number.isSafeInteger(bytes)&&bytes>0&&bytes<=PUBLIC_DISK_ITEM_LIMIT;
@@ -388,12 +388,12 @@ async function boundedDisk(action){
     if(diskDisabled||!globalThis.caches||!globalThis.crypto?.subtle||!location.href||!/^https?:/.test(location.href))return null;
     let timer;try{return await Promise.race([action(),new Promise(resolve=>{timer=setTimeout(()=>{diskDisabled=true;resolve(null);},1500);})]);}catch{return null;}finally{clearTimeout(timer);}
 }
-async function readDiskPublic(hash,bytes){
+async function readDiskPublic(hash,bytes,binary=false){
     if(!validDiskIdentity(hash,bytes))return null;
     return boundedDisk(async()=>{
         const cache=await caches.open(PUBLIC_DISK_CACHE),key=diskKey(hash,bytes),hit=await cache.match(key);
         if(!hit)return null;
-        const raw=await hit.text(),encoded=new TextEncoder().encode(raw);
+        const raw=binary?new Uint8Array(await hit.arrayBuffer()):await hit.text(),encoded=binary?raw:new TextEncoder().encode(raw);
         if(encoded.length!==bytes||await sha256Text(encoded)!==hash){await cache.delete(key);return null;}
         return raw;
     });
@@ -401,7 +401,7 @@ async function readDiskPublic(hash,bytes){
 // Calls are made only after hashing and matching the expected public identity.
 // FIFO eviction bounds total retained bytes and entries; browser quota failures
 // and unavailable storage are nonfatal. Serialize writers within this page.
-async function storeDiskPublic(hash,bytes,raw){
+async function storeDiskPublic(hash,bytes,raw,binary=false){
     if(diskDisabled||!validDiskIdentity(hash,bytes)||!globalThis.caches||!globalThis.crypto?.subtle||!location.href||!/^https?:/.test(location.href))return;
     const identity=hash+':'+bytes;
     if(diskPending.has(identity))return diskPending.get(identity);
@@ -419,25 +419,87 @@ async function storeDiskPublic(hash,bytes,raw){
             }
             let total=entries.reduce((n,r)=>n+r.size,0);
             while(entries.length>=PUBLIC_DISK_ENTRIES||total+bytes>PUBLIC_DISK_LIMIT){const first=entries.shift();if(!first)break;if(!await cache.delete(first.req))return;total-=first.size;}
-            await cache.put(key,new Response(raw,{headers:{'Content-Type':'application/json'}}));
+            await cache.put(key,new Response(raw,{headers:{'Content-Type':binary?'application/octet-stream':'application/json'}}));
         }catch{/* Storage is optional; do not fail a valid publication. */}
     })).finally(()=>{diskPending.delete(identity);diskPendingBytes-=bytes;});
     diskPending.set(identity,write);diskWrites=write;
     return write;
 }
 function rememberPublicText(file,raw,hash){publicResponseCache.delete(file);publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});while(publicResponseCache.size>6)publicResponseCache.delete(publicResponseCache.keys().next().value);}
-async function freshText(file,useManifest=false){
+// Immutable gzip chunks are optional; raw JSON URLs are kept by the Pages build.
+// Every compressed chunk and the reassembled logical file have independent hashes.
+const PUBLIC_TRANSPORT_SCHEMA = 1;
+let publicationTransport={},transportWorker=null,transportWorkerFailed=false,transportWorkerId=0;
+const transportPending=new Map(),transportInFlight=new Map();
+const transportStats={networkBytes:0,cacheBytes:0,logicalBytes:0,rawFallbacks:0,workerChunks:0};
+function transportSpec(meta,specs){
+    return !!meta&&/^[a-f0-9]{64}$/.test(meta.sha256)&&Number.isSafeInteger(meta.bytes)&&meta.bytes>0&&meta.bytes<=50000000&&Array.isArray(specs)&&specs.length>0&&specs.length<=4096&&specs.every(s=>s&&/^public-chunk-[a-f0-9]{64}\.gz$/.test(s.file)&&/^[a-f0-9]{64}$/.test(s.sha256)&&Number.isSafeInteger(s.bytes)&&s.bytes>0&&s.bytes<=1000000&&Number.isSafeInteger(s.gzip_bytes)&&s.gzip_bytes>0&&s.gzip_bytes<=1001024)&&specs.reduce((n,s)=>n+s.bytes,0)===meta.bytes;
+}
+function stopTransportWorker(){transportWorkerFailed=true;transportWorker?.terminate();transportWorker=null;for(const p of transportPending.values()){clearTimeout(p.timer);p.reject(Error('Decompression worker unavailable'));}transportPending.clear();}
+async function nativeChunkDecode(packed,bytes){
+    const reader=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const out=new Uint8Array(bytes);let offset=0;
+    try{while(true){const {done,value}=await reader.read();if(done)break;if(offset+value.length>bytes)throw Error('Chunk exceeds output limit');out.set(value,offset);offset+=value.length;}}finally{await reader.cancel().catch(()=>{});}
+    if(offset!==bytes)throw Error('Chunk size mismatch');return out;
+}
+async function decodeChunk(packed,bytes){
+    if(typeof Worker==='function'&&!transportWorkerFailed){try{
+        if(!transportWorker){transportWorker=new Worker('public-data-worker.js?v='+encodeURIComponent(DASHBOARD_VERSION));transportWorker.onmessage=({data:r})=>{const p=transportPending.get(r?.id);if(!p)return;clearTimeout(p.timer);transportPending.delete(r.id);if(r.error||!(r.raw instanceof Uint8Array))p.reject(Error('Worker decompression failed'));else p.resolve(r.raw);};transportWorker.onerror=stopTransportWorker;}
+        const raw=await new Promise((resolve,reject)=>{const id=++transportWorkerId,copy=packed.slice();const timer=setTimeout(stopTransportWorker,10000);transportPending.set(id,{resolve,reject,timer});transportWorker.postMessage({id,packed:copy,bytes},[copy.buffer]);});transportStats.workerChunks++;return raw;
+    }catch{stopTransportWorker();}}
+    return nativeChunkDecode(packed,bytes);
+}
+async function boundedResponseBytes(response,size){
+    if(!response.body?.getReader){const raw=new Uint8Array(await response.arrayBuffer());if(raw.length!==size)throw Error('Compressed byte count mismatch');return raw;}
+    const reader=response.body.getReader(),out=new Uint8Array(size);let offset=0;
+    try{while(true){const {done,value}=await reader.read();if(done)break;if(offset+value.length>size)throw Error('Compressed response exceeds limit');out.set(value,offset);offset+=value.length;}}finally{await reader.cancel().catch(()=>{});}
+    if(offset!==size)throw Error('Compressed byte count mismatch');return out;
+}
+async function transportChunk(spec){
+    const key=spec.file+':'+spec.sha256+':'+spec.bytes+':'+spec.gzip_bytes;
+    if(transportInFlight.has(key))return transportInFlight.get(key);
+    const request=(async()=>{
+        const hash=spec.file.slice(13,-3);let packed=await readDiskPublic(hash,spec.gzip_bytes,true),diskHit=packed!==null;
+        if(!diskHit){const response=await fetch(spec.file,{cache:'force-cache',signal:AbortSignal.timeout(20000)});if(!response.ok)throw Error('Compressed HTTP '+response.status);packed=await boundedResponseBytes(response,spec.gzip_bytes);transportStats.networkBytes+=packed.length;}
+        else transportStats.cacheBytes+=packed.length;
+        if(await sha256Text(packed)!==hash)throw Error('Compressed checksum mismatch');
+        const raw=await decodeChunk(packed,spec.bytes);
+        if(raw.length!==spec.bytes||await sha256Text(raw)!==spec.sha256)throw Error('Decompressed checksum mismatch');
+        if(!diskHit)void storeDiskPublic(hash,spec.gzip_bytes,packed,true);
+        return raw;
+    })();transportInFlight.set(key,request);try{return await request;}finally{transportInFlight.delete(key);}
+}
+async function transportText(file,meta,specs){
+    if(!transportSpec(meta,specs))throw Error('Invalid compressed descriptor');
+    const out=new Uint8Array(meta.bytes),offsets=[];let offset=0,cursor=0;
+    for(const spec of specs){offsets.push(offset);offset+=spec.bytes;}
+    async function worker(){while(cursor<specs.length){const i=cursor++,raw=await transportChunk(specs[i]);out.set(raw,offsets[i]);}}
+    await Promise.all(Array.from({length:Math.min(4,specs.length)},worker));
+    if(await sha256Text(out)!==meta.sha256)throw Error('Logical checksum mismatch');
+    const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(out);transportStats.logicalBytes+=out.length;
+    if(!/^metrics-part-/.test(file))rememberPublicText(file,text,meta.sha256);
+    return text;
+}
+function publicationTransferStats(){
+    const files=Object.entries(publicationFiles),unique=new Map();for(const [name,meta] of files){const specs=publicationTransport[name];if(transportSpec(meta,specs))for(const s of specs)unique.set(s.file,s.gzip_bytes);}
+    const timing=typeof performance!=='undefined'&&typeof performance.getEntriesByType==='function'?performance.getEntriesByType('resource').filter(r=>{try{const u=new URL(r.name);return u.origin===location.origin&&(isPublicDataset(u.pathname.split('/').at(-1))||/^public-chunk-[a-f0-9]{64}\.gz$/.test(u.pathname.split('/').at(-1))||u.pathname.endsWith('/publication.json'));}catch{return false;}}):[];
+    return {logical:files.reduce((n,[,m])=>n+(Number.isSafeInteger(m.bytes)?m.bytes:0),0),compressed:unique.size?[...unique.values()].reduce((a,b)=>a+b,0):null,chunks:unique.size,resourceTransfer:timing.length?timing.reduce((n,r)=>n+(r.transferSize||0),0):null,requests:timing.length,...transportStats};
+}
+async function freshText(file,useManifest=false,expectedPart=null){
     const cached=publicResponseCache.get(file),meta=publicationFiles[file],expected=meta?.sha256;
     if(useManifest&&expected&&cached?.sha256===expected)return cached.text;
     if(useManifest&&isPublicDataset(file)&&validDiskIdentity(expected,meta?.bytes)){
         const disk=await readDiskPublic(expected,meta.bytes);if(disk!==null){rememberPublicText(file,disk,expected);return disk;}
     }
+    const useTransport=(useManifest||expectedPart&&expectedPart.sha256===expected&&expectedPart.bytes===meta?.bytes)&&transportSpec(meta,publicationTransport[file]);
+    if(useTransport&&globalThis.crypto?.subtle&&typeof DecompressionStream==='function'&&typeof TextDecoder==='function'){try{return await transportText(file,meta,publicationTransport[file]);}catch{transportStats.rawFallbacks++;}}
     const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(file==='publication.json'?4000:20000)});if(!r.ok)throw Error('HTTP '+r.status);
     const raw=await r.text();
+    if(useTransport&&globalThis.crypto?.subtle){const bytes=new TextEncoder().encode(raw);if(bytes.length!==meta.bytes||await sha256Text(bytes)!==expected)throw Error('Raw fallback checksum mismatch');}
     if(isPublicDataset(file)&&!/^metrics-part-/.test(file)&&globalThis.crypto?.subtle){try{const bytes=new TextEncoder().encode(raw),hash=await sha256Text(bytes);rememberPublicText(file,raw,hash);if(hash===expected&&bytes.length===meta?.bytes)void storeDiskPublic(hash,bytes.length,raw);}catch{}}
     return raw;
 }
-async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));}catch{publicationFiles={};}}
+async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));publicationTransport=Object.fromEntries(Object.entries(m.transport_v1||{}).filter(([k,v])=>isPublicDataset(k)&&transportSpec(publicationFiles[k],v)));}catch{publicationFiles={};publicationTransport={};}}
 
 // Preserve raw JSON number tokens when reassembling a download, including integers
 // larger than the browser's safe integer range. The input is already JSON-validated.
@@ -476,7 +538,7 @@ const ROUTE_REQUIRED_FIELDS={
 };
 // Selected tab profiles only narrow known dependencies; unclassified tabs use the page profile.
 const TAB_REQUIRED_FIELDS={
-    'treasury/liquidity':['gns_distribution'], 'treasury/fees':[], 'treasury/balances':['gns_distribution'],
+    'treasury/liquidity':['gns_distribution','treasury_lp_history'], 'treasury/fees':[], 'treasury/balances':['gns_distribution'],
     'treasury/swaps':['gns_distribution','delisting_watch'], 'treasury/activity':['gns_distribution','delisting_watch'], 'treasury/previous-team':['gns_distribution','delisting_watch'],
     'trading/settlements':['gns_distribution','position_risk'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
     'trading/history':['gns_distribution','position_risk','market_history','free_volume_history'],
@@ -510,8 +572,8 @@ function mayDeferMetrics(f,profile,core){
 let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedProjectionFields=new Set();
 function metricsCoreFor(raw,profile){const cache=profile?overviewMetricsCache:splitMetricsCache;return cache?.full===raw?cache.core:raw;}
 function routeMetricsReady(route){if(route===currentRoute())route=metricsProfile(route);return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(route!=='overview'||!overviewProjection(f)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
-const routeNeedsArchive=route=>['treasury','distribution','sources','trading','history','timelocks','vaults'].includes(route);
-function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&!dailyGovernance)void load(false,false,currentRoute());}
+const routeNeedsArchive=route=>route==='sources'||route==='treasury'&&['fees','activity','previous-team','swaps','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
+function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&(!dailyGovernance||!governanceReport))void load(false,false,currentRoute());}
 
 // Hash routes work on static hosting and retain old section-only anchors.
 function parseViewHash(hash){const [path,query='']=String(hash||'').replace(/^#/,'').split('?'),[rawPage,rawView]=path.split('/'),legacyContest=rawPage==='trading'&&rawView==='contests',page=legacyContest?'timelocks':rawPage,view=legacyContest?'contests':rawView,route=pages.includes(page)?page:'overview',params={};for(const part of query.split('&')){const [key,value]=part.split('=');if(!value||!['chain','pool','zoom','aggregateZoom','detail','series','sort'].includes(key))continue;try{params[key]=decodeURIComponent(value);}catch{}}return {route,view,params};}
@@ -564,7 +626,7 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     const deferredFiles=new Set(deferred.flatMap(f=>f.parts.map(p=>p.file)));
     const selectedJobs=jobs.filter(p=>!deferredFiles.has(p.file));
     const pieces=new Map();let cursor=0;
-    async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}let text=useManifest?await readDiskPublic(part.sha256,part.bytes):null;const diskHit=text!==null;if(!diskHit){text=await freshText(part.file,false);const bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');if(await sha256Text(bytes)!==part.sha256)throw Error('Metrics part checksum mismatch');}const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');if(!diskHit)void storeDiskPublic(part.sha256,part.bytes,text);rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
+    async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}let text=useManifest?await readDiskPublic(part.sha256,part.bytes):null;const diskHit=text!==null;if(!diskHit){text=await freshText(part.file,false,part);const bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');if(await sha256Text(bytes)!==part.sha256)throw Error('Metrics part checksum mismatch');}const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');if(!diskHit)void storeDiskPublic(part.sha256,part.bytes,text);rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
     await Promise.all(Array.from({length:Math.min(4,selectedJobs.length)},()=>worker()));
     const rootFields=rawObjectFields(raw),aggFields=rawObjectFields(rootFields.get('aggregates'));
     for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(overviewOnly==='overview'&&overviewProjection(f))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=f.parts.map(p=>pieces.get(p.file)).join('');JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
@@ -594,22 +656,22 @@ async function checkUpdates(){
     }finally{checking=false;}
 }
 async function load(manual=false,forceFull=false,requestedRoute=null){
-    if(loading)return;const startRoute=currentRoute(),startProfile=metricsProfile(requestedRoute||startRoute);loading=true;refreshFeedback='';showUpdate();const generation=++sourceGeneration;++governanceRequest;++dailyMovementRequest;
+    if(loading)return;const startRoute=currentRoute(),startProfile=metricsProfile(requestedRoute||startRoute),initialArchiveNeeded=routeNeedsArchive(requestedRoute||startRoute);loading=true;refreshFeedback='';showUpdate();const generation=++sourceGeneration;++governanceRequest;++dailyMovementRequest;
     try{
-        const route=requestedRoute||currentRoute(),coldStart=!data&&!manual&&!forceFull&&!requestedRoute;
-        try{if(coldStart)await readPublicationManifest();if(generation!==sourceGeneration)return;const preview=forceFull?false:startProfile;
+        const route=requestedRoute||currentRoute(),archiveNeeded=routeNeedsArchive(route),coldStart=!data&&!manual&&!forceFull&&!requestedRoute;
+        try{if(coldStart||manual)await readPublicationManifest();if(generation!==sourceGeneration)return;const preview=forceFull?false:startProfile;
             // Navigating reuses checksum-verified pieces from the accepted publication.
             // Use the accepted core, not a newer publication, for deferred navigation.
             // If mutable part filenames have changed, checksum failure requires a refresh.
-            let raw=await readCompleteMetrics(coldStart||forceFull||!!requestedRoute,preview,(forceFull||requestedRoute)?(acceptedMetricsCore??overviewCoreText):null);if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;const wasReady=routeMetricsReady(currentRoute());if(changed||!wasReady)acceptMetrics(raw,local,preview);else{lastRefresh=new Date().toISOString();pendingData=false;refreshError='';}local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');if(changed||!wasReady)render();else if(manual)updateStatus();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}
+            let raw=await readCompleteMetrics(coldStart||manual||forceFull||!!requestedRoute,preview,(forceFull||requestedRoute)?(acceptedMetricsCore??overviewCoreText):null);if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;const wasReady=routeMetricsReady(currentRoute());if(changed||!wasReady)acceptMetrics(raw,local,preview);else{lastRefresh=new Date().toISOString();pendingData=false;refreshError='';}local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');if(changed||!wasReady)render();else if(manual)updateStatus();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}
         catch(e){if(generation!==sourceGeneration)return;refreshError='Data refresh failed; retained data.';notice('Could not load metrics.json. '+e.message+' '+(data?(overviewMetricsOnly&&(forceFull||requestedRoute)?'Retaining the previous snapshot. Press Refresh to load the latest publication.':'Showing last loaded data.'):'Use Open JSON or run a local HTTP server.'));}
         // Finish the normal audit/archive load before starting an update check.
         // A background inspect-only request must not supersede initial loads when auto-refresh is off.
         if(generation!==sourceGeneration||local)return;
-        if(routeNeedsArchive(route)||forceFull){const results=await Promise.allSettled([loadPublishedGovernance(false,false,false,coldStart),loadDailyGovernance(false,false,coldStart)]);if(generation===sourceGeneration&&!local&&['timelocks','vaults'].includes(currentRoute())&&results.some(r=>r.status==='fulfilled'&&r.value===true))render();}
+        if(archiveNeeded||forceFull){const results=await Promise.allSettled([loadPublishedGovernance(false,false,false,true),loadDailyGovernance(false,false,true)]);if(generation===sourceGeneration&&!local&&['timelocks','vaults'].includes(currentRoute())&&results.some(r=>r.status==='fulfilled'&&r.value===true))render();}
     }finally{loading=false;showUpdate();}
     if(generation===sourceGeneration&&!local){
-        if(metricsProfile()!==startProfile&&!forceFull&&(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&!dailyGovernance))requestRouteMetrics();else void checkUpdates();
+        if(!forceFull&&(metricsProfile()!==startProfile||!initialArchiveNeeded&&routeNeedsArchive(currentRoute())&&!dailyGovernance)&&(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&!dailyGovernance))requestRouteMetrics();else void checkUpdates();
     }
 }
 let fullMetricsRequest=null;

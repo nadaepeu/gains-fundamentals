@@ -35,8 +35,8 @@ function fixture(value,file='metrics-part-0001.json'){
  // Storage denied: data still works with normal network validation.
  rejectStorage=true;fixture('900719925474099312999');loads=[];run=page();assert.match(await run('readPublicationManifest().then(()=>readCompleteMetrics(true))'),/312999/);assert.deepEqual(loads,['publication.json','metrics.json',part.file]);await run("diskWrites");rejectStorage=false;
  // FIFO eviction: cap by count and total declared verified bytes.
- disk.clear();run=page();for(let i=0;i<128;i++){const raw=String(i),m=meta(raw);disk.set(run(`diskKey('${m.sha256}',${m.bytes})`),raw);}
- let raw='new item',m=meta(raw);await run(`storeDiskPublic('${m.sha256}',${m.bytes},${JSON.stringify(raw)})`);assert.equal(disk.size,128);assert.ok(!disk.has(run(`diskKey('${hash('0')}',1)`)));
+ disk.clear();run=page();const limit=run('PUBLIC_DISK_ENTRIES');assert.equal(limit,512);for(let i=0;i<limit;i++){const raw=String(i),m=meta(raw);disk.set(run(`diskKey('${m.sha256}',${m.bytes})`),raw);}
+ let raw='new item',m=meta(raw);await run(`storeDiskPublic('${m.sha256}',${m.bytes},${JSON.stringify(raw)})`);assert.equal(disk.size,limit);assert.ok(!disk.has(run(`diskKey('${hash('0')}',1)`)));
  disk.clear();for(let i=0;i<3;i++){const h=hash(String(i));disk.set(run(`diskKey('${h}',8000000)`),'dummy');}await run(`storeDiskPublic('${m.sha256}',${m.bytes},${JSON.stringify(raw)})`);assert.equal(disk.size,3);assert.ok(!disk.has(run(`diskKey('${hash('0')}',8000000)`)));
  // Slow storage must not block verified data assembly; queue is bounded and duplicate writes coalesce.
  disk.clear();fixture('900719925474099312777');loads=[];run=page();

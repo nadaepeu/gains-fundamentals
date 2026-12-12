@@ -91,7 +91,7 @@ def http_benchmark(browser, assets, publication, viewport, runs):
             name = urlsplit(self.path).path.lstrip('/') or 'index.html'
             if '/' in name or name.startswith('.'):
                 self.send_error(404); return
-            root = publication if name == 'publication.json' or name.startswith(('metrics','governance')) else assets
+            root = publication if name == 'publication.json' or name.startswith(('metrics','governance','public-chunk-')) else assets
             file = root/name
             if not file.is_file():
                 self.send_error(404); return
@@ -136,7 +136,8 @@ def http_benchmark(browser, assets, publication, viewport, runs):
                     result.append({'visit':visit,'ready_ms':round(ready,2),'settled_ms':round(settled,2),
                         'cache_drained_ms':round(persisted,2),'requests':len(sent),'response_body_bytes':sum(n for _,n in sent),
                         'metrics_requests':sum(name.startswith('metrics') for name,_ in sent),
-                        'metrics_bytes':sum(n for name,n in sent if name.startswith('metrics')),**notification_test(page)})
+                        'metrics_bytes':sum(n for name,n in sent if name.startswith('metrics')),
+                        'public_data_bytes':sum(n for name,n in sent if name=='publication.json' or name.startswith(('metrics','governance','public-chunk-'))),**notification_test(page)})
                     assert not errors,errors
             finally: context.close()
     finally: server.shutdown(); server.server_close()
@@ -160,7 +161,7 @@ def main():
                 rows=(isolated if args.isolated else http_benchmark)(browser,args.assets_dir,args.publication_dir,viewport,args.runs)
                 key='parse_render_ms' if args.isolated else 'ready_ms'
                 medians=({'median_parse_render_ms':statistics.median(r[key] for r in rows)} if args.isolated else
-                         {visit+'_median_'+metric:statistics.median(r[metric] for r in rows if r['visit']==visit) for visit in ('cold','repeat') for metric in ('ready_ms','settled_ms','cache_drained_ms','metrics_bytes','metrics_requests')})
+                         {visit+'_median_'+metric:statistics.median(r[metric] for r in rows if r['visit']==visit) for visit in ('cold','repeat') for metric in ('ready_ms','settled_ms','cache_drained_ms','metrics_bytes','metrics_requests','public_data_bytes')})
                 result['viewports'][name]={'viewport':viewport,'observations':rows,**medians}
             print(json.dumps(result,indent=2))
         finally: browser.close()

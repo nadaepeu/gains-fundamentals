@@ -1,5 +1,9 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.29: Opt-in content-addressed gzip transport, worker decompression, exact legacy JSON reconstruction, publication diagnostics, route-specific archive loading, compact CI staging and POL history route dependency. Production rollout pending.
+
+- [x] v5.28: Prioritize fixed-cohort historical sell capacity at 1/2/5/10%, separate CEX/DEX chart scales and legacy book coverage, historical exact POL USDC principal and one-sided subset, pinned vault loss-burn settings independent of indexed execution. Historical health composite and live verification remain open.
+
 - [x] v5.27: Explicit incomplete valuation period coverage; separate previous complete revenue multiple reference using current market cap, with dates. Never substitutes for current-period multiples. Production browser verification pending.
 
 

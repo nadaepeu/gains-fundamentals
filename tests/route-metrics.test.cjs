@@ -1,11 +1,14 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const {webcrypto}=require('node:crypto');
 const root=path.join(__dirname,'..'),src=fs.readFileSync(path.join(root,'app.js'),'utf8'),loads=[];
+const fixtureClock=Date.parse(JSON.parse(fs.readFileSync(path.join(root,'metrics.json'),'utf8')).observed_at)+3600000;
+class FixedDate extends Date {constructor(...args){super(...(args.length?args:[fixtureClock]));}static now(){return fixtureClock;}}
 const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{setAttribute(){}});return nodes.get(id)};
-const ctx=vm.createContext({console,TextEncoder,AbortSignal,URL,crypto:webcrypto,document:{addEventListener(){},getElementById:get},window:{addEventListener(){}},location:{hash:'#news'},fetch:async url=>{const name=url.split('?')[0];loads.push(name);return {ok:true,text:async()=>fs.readFileSync(path.join(root,name),'utf8')};}});
+const ctx=vm.createContext({console,Date:FixedDate,TextEncoder,AbortSignal,URL,crypto:webcrypto,document:{addEventListener(){},getElementById:get},window:{addEventListener(){}},location:{hash:'#news'},fetch:async url=>{const name=url.split('?')[0];loads.push(name);return {ok:true,text:async()=>fs.readFileSync(path.join(root,name),'utf8')};}});
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
 (async()=>{
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"treasury_lp_history"},"treasury/liquidity",{})'),false,'POL history must be loaded on the POL tab even when the baseline lacks history');
  const raw=await run('readCompleteMetrics(false,"news")'),partial=JSON.parse(raw),spec=partial.aggregates._publication_parts;
  assert.ok(spec.fields.length>0);assert.ok(!spec.fields.some(f=>f.key==='news'));assert.ok(spec.fields.some(f=>f.key==='position_risk'));
  for(const f of spec.fields)for(const p of f.parts)assert.ok(!loads.includes(p.file),p.file);
