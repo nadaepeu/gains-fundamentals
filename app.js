@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.05';
+const DASHBOARD_VERSION='6.06';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7288,7 +7288,7 @@ function gnsSpotMarketsOverview(){
     return head('GNS markets','Spot exchange trading, executable-depth estimates and Silo lending. Custody, staking and protocol ownership are separate accounting concepts.')+distributionSectionTabs('all')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+`<div class="spot-overview-grid">${spotOverviewCard('CEX',depth)}${spotOverviewCard('DEX',depth)}</div>`+spotOverviewComparison(depth)+researchDetails('distribution/spot-volume','Spot volume and market coverage',()=>spotActivitySummary(d,w,'all','cex',coreRows('cex'),price,supply,true)+spotActivitySummary(d,w,'all','dex',coreRows('dex'),price,supply,true))+
         panel('Silo Finance · GNS lending market','Arbitrum · lending balances and rates, not exchange liquidity.',kpis(tokenKpi('GNS deposited',siloNumber(g.total_deposits)),tokenKpi('GNS borrowed',siloNumber(g.borrowed)),tokenKpi('Available GNS liquidity',siloNumber(g.available_liquidity)),kpi('Supply APY',siloRate(g.supply_apy_pct)),kpi('Borrow APY',siloRate(g.borrow_apy_pct)))+(!valid?callout('No verified current Silo market data.'): `<p class="sub">${esc(dt(silo.timestamp))} · ${silo.status==='partial'?'Partial observation':'Observed'}</p>`))+go('lending','Explore Silo lending')+
-        researchDetails('distribution/market-discovery','Market listings & missing address coverage',()=>spotDiscoveryPanel(d,'all','all'));
+        researchDetails('distribution/spot-history','Historical CEX and DEX liquidity comparison',()=>historicalVenueDepthPanel('all'))+researchDetails('distribution/market-discovery','Market listings & missing address coverage',()=>spotDiscoveryPanel(d,'all','all'));
 }
 function distribution(){
     if(distributionView==='all')return gnsSpotMarketsOverview();

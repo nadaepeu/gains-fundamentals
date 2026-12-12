@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.06: expose paired historical spot liquidity on overview; production validation pending.
+
 - [x] v6.05: compare native quote costs and modeled DEX proceeds; production validation pending.
 
 - [x] v6.04: share relative price band selector across spot markets; production validation pending.
