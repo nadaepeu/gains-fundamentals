@@ -169,3 +169,5 @@ assert.equal(run(`migrationPoolShareRows({pool_shares:[{band:"2",side:"buy",obse
 assert.equal(run(`migrationGroupShare({},"chain","base","2","buy")`),null);assert.equal(run(`(()=>{const g={pools:1,depth:{"2":{buy:{gns:5,observed:1,expected:1,share_pct:100}}}};return migrationGroupShare({cohorts:{all_observed:g},concentration:{chain:{base:g}}},"chain","base","2","buy")})()`),100);
 
 assert.equal(run(`migrationSignificantRows({significant_lp_events:{threshold_gns:10000,rows:[{chain:"base",pool:migrationCasePool,day:"2026-12-12",action:"add",gns:"10000",events:1}]}},Date.parse("2026-12-12T12:00:00Z")).length`),1);
+
+assert.equal(run(`migrationMatched({matched_books:1,before_gns:5,after_gns:0,delta_gns:-5},"matched_books").delta_gns`),-5);assert.equal(run(`migrationCexBaselinePanel({})`),"");

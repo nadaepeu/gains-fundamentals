@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.70: display matched CEX baseline depth comparisons; production validation pending.
+
 - [x] v6.69: display significant retained LP events in news; production validation pending.
 
 - [x] v6.68: show network and DEX observed depth shares; production validation pending.
