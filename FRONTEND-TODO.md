@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.09: shared calendar range for paired historical market depth; production validation pending.
+
 - [x] v6.08: align reported spot volume cards without assumed currency parity; production validation pending.
 
 - [x] v6.07: prioritize Silo available lending liquidity and utilization; production validation pending.

@@ -53,3 +53,5 @@ assert.match(run(`gnsSpotMarketsOverview.toString()`),/historicalVenueDepthPanel
 assert.match(run(`gnsSpotMarketsOverview.toString()`),/g.utilization_pct/);
 
 assert.deepEqual(JSON.parse(run(`JSON.stringify(spotOverviewVolume("CEX",{},{ticker_rows:[{venue:"X",quote_currency:"EUR",status:"observed",volume_quote:0},{venue:"Y",quote_currency:"USDT",status:"observed",volume_quote:20}]}))`)).groups.map(r=>[r.currency,r.value]),[["EUR",0],["USDT",20]]);
+
+assert.deepEqual(JSON.parse(run(`JSON.stringify(venueHistoryWindow([{day:"2026-12-05"},{day:"2026-12-06"},{day:"2026-12-12"}],Date.parse("2026-12-12T12:00Z"),"7").map(r=>r.day))`)),["2026-12-06","2026-12-12"]);
