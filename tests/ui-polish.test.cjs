@@ -77,3 +77,5 @@ assert.equal(run(`fundNewsToday([{timestamp:1796990400}],1797080400000,"2026-12-
 assert.equal(run(`fundNewsTotals([{chain:"base",token:"x",decimals:6,raw:"100000000000000000000",source:"DAO treasury",recipient:"Operating wallet"}]).map(r=>[r.in.toString(),r.out.toString()]).join(";")`),"0,100000000000000000000;100000000000000000000,0");
 
 assert.match(run(`fundNewsClaimPanel.toString()`),/governance_claim/);
+
+assert.equal(run(`fundNewsExecutedRows([["base",{controllers:[{address:"x",operations:[{id:"y",status:"executed"}]}]}]]).length`),0);
