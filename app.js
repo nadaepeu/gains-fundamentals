@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.45';
+const DASHBOARD_VERSION='5.46';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2782,6 +2782,83 @@ function developmentFeeClaimsPanel(network='polygon'){
     const totals=kpis(tokenKpi('Development fund · observed DAI',amount(months,'development_dai_raw'),scopeLabel),tokenKpi('Governance fund · observed DAI',amount(months,'governance_dai_raw'),scopeLabel+' · separate claim leg'),kpi('Claim candidates',fmt(rows.length,0)+' / '+fmt(h.retained_candidates,0),'Published details / retained'),kpi('Reviewed scan windows',fmt(h.scan_windows,0),'May overlap; not complete coverage'));
     return panel(title,scope,sources+totals+(rows.length?table(['Month','Claims','Development DAI','Governance DAI'],[...months].sort((a,b)=>b.month.localeCompare(a.month)),m=>[esc(m.month),fmt(m.claims,0),vaultAmount(amount([m],'development_dai_raw'),'DAI'),vaultAmount(amount([m],'governance_dai_raw'),'DAI')])+'<details class="holdings-detail"><summary>Receipt evidence</summary>'+table(['Date','Block','Development DAI','Governance DAI','Transaction'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().slice(0,10)),fmt(r.block,0),vaultAmount(amount([r],'development_dai_raw'),'DAI'),vaultAmount(amount([r],'governance_dai_raw'),'DAI'),txLink(network,r.transaction)])+'</details>':callout('No matching claims retained in reviewed windows. Missing evidence is not zero compensation.'))+'<p class="sub">'+(rows.length<h.retained_candidates?(summary.full?'Receipt details are limited to the latest 500; monthly totals include all retained candidates. ':'Only the latest 500 retained candidates are published; totals cover those details only. '):'')+'Native DAI amounts only; no assumed USD conversion. Historical anchors checked at scan time, not revalidated during publication. These records are independent of the recurring wallet transfer review below.</p>');
 }
+// Receipt-matched sends and historical wallet ledgers are evidence of funding movements,
+// never evidence of severance purpose or beneficial ownership. The June date is a
+// research-window start, not a verified handover or payment date.
+const OC_TEAM_REVIEW_START='2026-06-01';
+function ocTeamFundingEvidence(history,report,vaults,observedAt,chainFilter='all',include=()=>true,flows=[]){
+    const end=Date.parse(observedAt)/1000, vaultMap=new Map(), duplicateVaults=new Set();
+    const key=(...v)=>v.join('/'), logKey=r=>key(r.chain,r.transaction,r.log_index), hex=v=>typeof v==='string'&&/^0x[0-9a-f]{64}$/i.test(v)?v.toLowerCase():null;
+    for(const v of arr(vaults)){
+        const address=addressKey(v.contract),token=addressKey(v.asset),k=key(v.chain,address);
+        if(!address||!token||!Number.isInteger(v.asset_decimals)||v.asset_decimals<0||v.asset_decimals>36)continue;
+        if(vaultMap.has(k))duplicateVaults.add(k);else vaultMap.set(k,{v,token});
+    }
+    const validRaw=r=>typeof r==='string'&&/^[1-9][0-9]{0,77}$/.test(r)&&BigInt(r)<2n**256n;
+    const index=n=>Number.isSafeInteger(n)&&n>=0;
+    const normalize=(r,receipt)=>{
+        const from=addressKey(receipt?r.address:r.from),to=addressKey(receipt?r.recipient:r.to),token=addressKey(receipt?r.asset:r.token),transaction=hex(r.transaction),raw=receipt?r.assets_raw:r.raw,log_index=receipt?r.transfer_log_index:r.log_index;
+        if(!from||!to||from===to||!token||!transaction||!validRaw(raw)||!index(log_index)||!index(r.block)||!index(r.timestamp)||r.timestamp<=0||!Number.isFinite(end)||r.timestamp>end||!explorers[r.chain])return null;
+        if(chainFilter!=='all'&&r.chain!==chainFilter)return null;
+        const day=new Date(r.timestamp*1000).toISOString().slice(0,10);
+        if(day<OC_TEAM_REVIEW_START||r.day!==day||!include({...r,day}))return null;
+        const k=key(r.chain,from),v=vaultMap.get(k);
+        if(!v||duplicateVaults.has(k)||v.token!==token||(!receipt&&r.decimals!==v.v.asset_decimals))return null;
+        const role=!receipt&&['treasury','operating'].includes(r.role)&&addressKey(r.wallet)===to&&addressKey(r.vault_source_address)===from&&r.vault_source_basis==='Pinned underlying identity in both snapshots; direct transfer only'?r.role:null;
+        return {chain:r.chain,from,to,token,transaction,raw,log_index,block:r.block,timestamp:r.timestamp,day,decimals:v.v.asset_decimals,vault:v.v,receipt,role};
+    };
+    const logs=new Map(),conflicts=new Set();
+    const add=r=>{
+        if(!r)return;const k=logKey(r),old=logs.get(k);
+        if(old&&['from','to','token','raw','block','timestamp','decimals'].some(f=>old[f]!==r[f])||old?.role&&r.role&&old.role!==r.role){conflicts.add(k);return;}
+        if(old){old.receipt=old.receipt||r.receipt;old.role=old.role||r.role;}else logs.set(k,r);
+    };
+    for(const r of arr(history?.transactions))add(normalize(r,true));
+    for(const r of arr(report?.events))if(r.kind==='transfer')add(normalize(r,false));
+    const rows=[...logs].filter(([k,r])=>!conflicts.has(k)&&(r.receipt||r.role)).map(([,r])=>r).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
+    const groups=new Map(),wallets=new Map();
+    for(const r of rows){
+        const k=key(r.chain,r.token,r.from,r.to),g=groups.get(k)||{...r,total:0n,matched:0n,ledgerOnly:0n,both:0n,count:0};
+        g.total+=BigInt(r.raw);g.count++;if(r.receipt)g.matched+=BigInt(r.raw);else g.ledgerOnly+=BigInt(r.raw);if(r.receipt&&r.role)g.both+=BigInt(r.raw);groups.set(k,g);
+        if(r.role){const wkey=key(r.chain,r.token,r.to),w=wallets.get(wkey)||{...r,wallet:r.to,firstBlock:r.block,out:0n,outCount:0};w.firstBlock=Math.min(w.firstBlock,r.block);wallets.set(wkey,w);}
+    }
+    // These are observed later external outflows of the same asset from the same
+    // protocol ledger wallet. Fungibility prevents assigning them to a vault receipt.
+    const seen=new Set();for(const r of flows){const w=wallets.get(key(r.chain,addressKey(r.token),addressKey(r.from))),id=logKey(r);
+        if(!w||seen.has(id)||r.scope!=='Outflow'||!['DAO treasury','Operating wallet'].includes(r.source)||!index(r.block)||r.block<=w.firstBlock||r.decimals!==w.decimals||!validRaw(r.raw))continue;
+        seen.add(id);w.out+=BigInt(r.raw);w.outCount++;
+    }
+    return {rows,groups:[...groups.values()],wallets:[...wallets.values()],conflicts:conflicts.size,receiptAvailable:Array.isArray(history?.transactions),archiveAvailable:Array.isArray(report?.events)};
+}
+function ocTeamIndexedEventReview(history){
+    const h=history?.protocol_event_review;
+    if(h?.status!=='observed')return '<h4>Historical vault-event index</h4><p class="sub">Monthly protocol-recipient event review unavailable in this publication.</p>';
+    const end=String(data.observed_at||'').slice(0,7),rows=[],seen=new Set(),duplicates=new Set();
+    for(const r of arr(h.rows)){
+        const v=arr(data.vaults).filter(v=>v.chain===r.chain&&addressKey(v.contract)===addressKey(r.address));
+        if((selectedChain!=='all'&&r.chain!==selectedChain)||!explorers[r.chain]||v.length!==1||!addressKey(r.address)||!addressKey(r.recipient)||typeof r.month!=='string'||!/^202[6-9]-(0[1-9]|1[0-2])$/.test(r.month)||r.month<'2026-06'||r.month>end||typeof r.assets_raw!=='string'||!/^\d{1,90}$/.test(r.assets_raw)||!Number.isSafeInteger(r.count)||r.count<=0)continue;
+        const k=[r.chain,addressKey(r.address),addressKey(r.recipient),r.month].join('/');if(seen.has(k))duplicates.add(k);seen.add(k);rows.push({...r,v:v[0],k});
+    }
+    const valid=rows.filter(r=>!duplicates.has(r.k)).sort((a,b)=>b.month.localeCompare(a.month));
+    const coverage=arr(h.coverage).filter(r=>(selectedChain==='all'||r.chain===selectedChain)&&explorers[r.chain]&&Number.isSafeInteger(r.from_block)&&Number.isSafeInteger(r.to_block)&&r.from_block>=0&&r.to_block>=r.from_block);
+    return '<details class="holdings-detail"><summary>Historical vault-event index · '+valid.length+' monthly groups</summary><p class="sub">Existing indexed asset-send events to current protocol recipients since June 2026, independent of the selected wallet archive. Event-only amounts may overlap the above evidence; never add them. Asset units use current vault metadata, not independently verified historical token identity. Trading payouts, other purposes and missing dates cannot be classified as severance.</p>'+
+        (valid.length?table(['Month','Vault','Recipient','Event amount · current asset units','Events'],valid,r=>[esc(r.month),vaultLink(r.v),addressLink(r.chain,r.recipient),vaultAmount(signedWalletRawUnits(r.assets_raw,r.v.asset_decimals),vaultCollateralUnit(r.v)),fmt(r.count,0)]):'<p class="sub">No eligible dated monthly asset-send groups retained. This does not establish zero funding.</p>')+
+        '<p class="sub">'+esc(fmt(h.undated_events,0))+' undated asset-send events · '+esc(fmt(h.omitted_groups,0))+' reported omitted groups · '+duplicates.size+' duplicate group identities excluded.</p>'+
+        (coverage.length?table(['Network','Vault','First indexed block','Last indexed block'],coverage,r=>[esc(chain(r.chain)),esc(r.vault),fmt(r.from_block,0),fmt(r.to_block,0)]):'<p class="sub">No validated index ranges published.</p>')+'</details>';
+}
+function ocTeamFundingPanel(report,flows=[],include=()=>true){
+    const evidence=ocTeamFundingEvidence(a().collateral_send_history,report,data.vaults,data.observed_at,selectedChain,include,flows);
+    const amount=(r,n)=>vaultAmount(signedWalletRawUnits(String(n),r.decimals),vaultCollateralUnit(r.vault));
+    return panel('OC-funded previous-team compensation · evidence review','Public proposal identifies OC and governance revenue as funding sources; transfers alone cannot establish compensation.',
+        '<p>'+link('https://gov.gains.trade/t/make-gains-great-again/226','Make Gains Great Again · transition terms')+' · Proposed salary continuation, severance and advisory payments. June 1, 2026 is the research-window start, not a confirmed handover date.</p>'+
+        kpis(kpi('Retained funding transfer candidates',evidence.rows.length?fmt(evidence.rows.length,0):'—','Unique chain / transaction / log'),kpi('Receipt-matched vault sends',evidence.receiptAvailable?fmt(evidence.rows.filter(r=>r.receipt).length,0):'—','Not lifetime OC recovery'),kpi('Confirmed compensation paid','—','Payment-purpose evidence not established'))+
+        '<p class="sub">Receipt and wallet-ledger evidence for the same transfer are counted once. Ledger-only vault receipts may include non-OC movements. '+esc(evidence.conflicts+' conflicting log identities excluded.')+' No amounts are assigned to individual team members.</p>'+
+        (evidence.groups.length?table(['Network / vault','Recipient','Matched vault sends','Ledger-only receipts','Matched in both · subset','Unique logs'],evidence.groups,r=>[vaultLink(r.vault),addressLink(r.chain,r.to),r.matched?amount(r,r.matched):'—',r.ledgerOnly?amount(r,r.ledgerOnly):'—',r.both?amount(r,r.both):'—',fmt(r.count,0)]):'<p class="sub">No eligible retained funding transfers in this selection. Missing historical scans are not zero payments.</p>')+
+        (evidence.rows.length?'<details class="holdings-detail"><summary>Funding transaction evidence ('+evidence.rows.length+')</summary>'+table(['Time','Vault','Recipient','Amount','Evidence','Transaction'],evidence.rows.slice(0,200),r=>[esc(lockWhen(r.timestamp)),vaultLink(r.vault),addressLink(r.chain,r.to),amount(r,r.raw),esc(r.receipt&&r.role?'Receipt and ledger':r.receipt?'Receipt-matched send':'Pinned vault identity / ledger'),txLink(r.chain,r.transaction)])+'<p class="sub">Up to 200 latest unique transfer logs displayed; totals use all accepted rows in this selection.</p></details>':'')+
+        '<h4>Later observed wallet outflows · unallocated</h4>'+(evidence.wallets.length?table(['Network','Protocol ledger wallet','Asset','Later external outflows','Observed logs'],evidence.wallets,r=>[esc(chain(r.chain)),addressLink(r.chain,r.wallet),flowAssetCell(r),r.outCount?amount(r,r.out):'—',fmt(r.outCount,0)]):'<p class="sub">No matched historical protocol wallet ledger receipt available for follow-on review.</p>')+
+        '<p class="sub">Same chain, token and protocol wallet, after the first observed receipt block in this selection. These outflows may use other funds and are not a tracing balance, expense total or compensation estimate. Archive coverage is incomplete; direct fiat payments and earlier uncollected transactions are not included. <a href="#timelocks">Timelock evidence</a> · <a href="#treasury/activity">Operational costs</a>.</p>'+ocTeamIndexedEventReview(a().collateral_send_history));
+}
+
 function compensationReviewPanel(s,activePeriod){
     const groups=recurringPaymentGroups(s),visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);
     const lead=link('https://medium.com/gains-network/gns-tokenomics-plan-q3-2023-260c64ddd560','20 Jul 2023 · Gains tokenomics plan');
@@ -2868,7 +2945,7 @@ function dailyMovementPanel(role,view='legacy'){
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
     const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">Daily archive JSON ↗</a></p>`;
     const desc=staking?'Staking custody is separate from DAO assets.':'ERC-20 movements by wallet. Transfers between the treasury and operating wallet appear in both ledgers; claims are not additive.';
-    if(!report&&view==='compensation')return compensationReviewPanel({verified:[],value:()=>null},'all')+callout(dailyGovernanceMessage||'Loading daily archive…');
+    if(!report&&view==='compensation')return ocTeamFundingPanel(null)+compensationReviewPanel({verified:[],value:()=>null},'all')+callout(dailyGovernanceMessage||'Loading daily archive…');
     if(!report)return panel(title,desc,(!staking&&view==='legacy'?'<h3>Daily wallet movements</h3>':'')+source+callout(dailyGovernanceMessage||'Loading daily archive…'));
     const scope=r=>(r.role===role||!staking&&['governance_claim','operating'].includes(r.role))&&(selectedChain==='all'||r.chain===selectedChain);
     const inRange=r=>(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo);
@@ -2886,7 +2963,7 @@ function dailyMovementPanel(role,view='legacy'){
     if(!staking&&view!=='legacy'){
         const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
         const selected=outgoing.filter(choose);
-        if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
+        if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+ocTeamFundingPanel(report,selected,r=>inRange(r)&&choose(r)&&(!report.archive_month||r.day.startsWith(report.archive_month)))+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
         return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?protocolFlowPanel(report,selected,day,true):walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
     }
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup);

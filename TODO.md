@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.46: OC-funded team transition research: deduplicate receipt and wallet evidence, disclose unallocated later protocol-wallet outflows; no inferred compensation.
+
 - [x] v5.45: Native GNS and USDC LP flow history by exact quote contract; matching LP and swap block scope, collections separated; no inferred fresh capital.
 - [x] v5.44: POL same-pin identified concentrated-liquidity contribution at all five depth bands; distinguish matched and measured subsets, fixed-current-cohort daily history and native quote evidence.
 
