@@ -66,7 +66,10 @@ jobs:
       - name: Reconstruct public fixtures for browser tests
         run: node scripts/prepare-pages.cjs --materialize
       - name: Browser smoke tests
-        run: python scripts/browser-smoke.py && python scripts/browser-compact.py
+        run: python scripts/browser-smoke.py
+      - name: Browser compact worker tests
+        if: ${{ !cancelled() }}
+        run: python scripts/browser-compact.py
 
   deploy:
     needs: [build, browser-smoke]

@@ -74,6 +74,9 @@ def main():
                         expect(page.get_by_role('heading', name='Spot liquidity comparison', exact=True)).to_be_visible()
                     if section == 'news':
                         page.locator('[data-news-view="funds"]').click()
+                        expect(page.locator('#fundNewsDate')).to_be_visible()
+                        expect(page.get_by_role('heading', name='Fee claim news', exact=True)).to_be_visible()
+                        expect(page.get_by_role('heading', name='Executed timelock news', exact=True)).to_be_visible()
                         expect(page.get_by_role('heading', name="Today's fund movements", exact=True)).to_be_visible()
                         page.locator('[data-news-view="news"]').click()
                         expect(page.get_by_role('heading', name="Today's fund movements", exact=True)).to_be_visible()

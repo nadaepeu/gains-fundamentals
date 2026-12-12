@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.28: exercise fund news navigation and report browser checks independently; production validation pending.
+
 - [x] v6.27: expose daily fund evidence availability and collateral conflicts; production validation pending.
 
 - [x] v6.26: recognize known wallet recipients on retained vault receipts; production validation pending.
