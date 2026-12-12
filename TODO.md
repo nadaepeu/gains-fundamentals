@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.43: separate movements outside the two monitored wallets; production validation pending.
+
 - [x] v6.42: highlight receipt-matched depletion without asserting OC purpose; production validation pending.
 
 - [x] v6.41: display qualified historical same-day transfer USD estimates; production validation pending.
