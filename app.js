@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.50';
+const DASHBOARD_VERSION='5.51';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -4094,7 +4094,7 @@ function dexRetainedDaily(p,field,end){
     const s=p.daily_summary;if(s?.schema!==1||s.status!=='available'||!Number.isSafeInteger(s.windows)||s.windows!==p.retained_windows||s.windows<p.windows.length||!Array.isArray(s.days))return null;
     if(!s.windows)return s.days.length===0&&s.first_timestamp===null&&s.last_timestamp===null?s:null;
     if(!Number.isSafeInteger(s.first_timestamp)||!Number.isSafeInteger(s.last_timestamp)||s.first_timestamp<0||s.last_timestamp<s.first_timestamp||s.last_timestamp>end||s.first_timestamp>p.windows[0]?.from_timestamp||s.last_timestamp!==p.windows.at(-1)?.to_timestamp)return null;
-    const allowed=field==='dex_swap_history'?['buy','sell','ambiguous']:['add','remove','collect'];let prev='';
+    const allowed=field==='dex_fee_history'?['fee']:field==='dex_swap_history'?['buy','sell','ambiguous']:['add','remove','collect'];let prev='';
     for(const d of s.days){const t=Date.parse(d.day);if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d.day||d.day<=prev||t/1000>s.last_timestamp||(t+86400000)/1000<=s.first_timestamp||!Number.isSafeInteger(d.window_days)||d.window_days<1||d.window_days>s.windows||!d.actions||typeof d.actions!=='object'||!Object.keys(d.actions).length)return null;prev=d.day;
         for(const [k,v] of Object.entries(d.actions)){if(!allowed.includes(k)||!Number.isSafeInteger(v?.events)||v.events<1||!Number.isSafeInteger(v.observations)||v.observations<1||v.observations>d.window_days||v.events<v.observations||!Number.isSafeInteger(v.priced_observations)||v.priced_observations<0||v.priced_observations>v.observations||dexEventAmount([v],'gns')===null||dexEventAmount([v],'quote')===null)return null;
             if((v.priced_observations>0)!==(v.quote_turnover_usd_estimate!=null)||v.priced_observations>0&&(field!=='dex_swap_history'||k==='ambiguous'||dexEventAmount([v],'quote_turnover_usd_estimate')===null))return null;
@@ -4124,10 +4124,12 @@ function dexEventPools(field='dex_event_history'){
     for(const p of dexScope(arr(h.pools))){
         const address=addressKey(p.address),g=addressKey(p.gns_token),q=addressKey(p.quote_token),key=p.chain+'/'+address;
         if(!address||!g||!q||g===q||!['v3','joe_v1','lb_v2_1','quickswap_v2','aerodrome_volatile'].includes(p.kind)||!Number.isSafeInteger(p.snapshot_block))continue;
+        if(field==='dex_fee_history'&&p.kind!=='aerodrome_volatile')continue;
         if(seen.has(key)){dupes.add(key);continue;}seen.add(key);
         let last=-1,invalid=false;const windows=[];
         for(const w of arr(p.windows)){
             if(!Number.isSafeInteger(w.from_block)||!Number.isSafeInteger(w.to_block)||w.from_block<0||w.from_block<=last||w.to_block<w.from_block||w.to_block>p.snapshot_block||!Number.isSafeInteger(w.from_timestamp)||!Number.isSafeInteger(w.to_timestamp)||w.from_timestamp<0||w.to_timestamp<w.from_timestamp||w.to_timestamp>end||!Array.isArray(w.days)){invalid=true;break;}
+            if(field==='dex_fee_history'&&(w.fee_evidence!=='aerodrome_fees_event_v1'||w.days.some(d=>{const t=Date.parse(d.day),v=d.actions?.fee;return !Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d.day||t/1000>w.to_timestamp||(t+86400000)/1000<=w.from_timestamp||Object.keys(d.actions||{}).length!==1||!Number.isSafeInteger(v?.events)||v.events<1||dexEventAmount([v],'gns')===null||dexEventAmount([v],'quote')===null;})||new Set(w.days.map(d=>d.day)).size!==w.days.length)){invalid=true;break;}
             last=w.to_block;windows.push(w);
         }
         if(!invalid){const pool={...p,windows};pool.retainedDaily=dexRetainedDaily(pool,field,end);out.push(pool);}
@@ -4693,6 +4695,16 @@ function vaultYieldControls(rows,p=yieldPeriod,shared=false){
     return `<div class="vault-yield-controls">${shared?'<span class="sub">APY lookback: '+esc(vaultYieldPeriods.find(([k])=>k===p)?.[1]||p)+' · reporting period</span>':selector('yieldPeriod',vaultYieldPeriods,p)}<button type="button" id="refreshLiveVaults" ${liveVaultBusy||liveYieldBusy?'disabled':''}>${liveVaultBusy||liveYieldBusy?'Refreshing vaults…':'Refresh from contracts'}</button>${info(vaultYieldHelp)}</div><p class="sub" role="status">Historical APY · ${n} / ${rows.length} available${p==='all'?' · retained history only':liveYieldSource===data&&liveYieldMessage[p]?' · '+esc(liveYieldMessage[p]):' · published observations'}</p>`+diagnostics;
 }
 function vaultYieldPanel(){let y=a().vault_yields||{},rows=filtered(data.vaults),explorers={base:'https://basescan.org',arbitrum:'https://arbiscan.io',polygon:'https://polygonscan.com',megaeth:'https://mega.etherscan.io'};return panel('Vault share returns & historical APY',vaultYieldHelp,vaultYieldControls(rows)+table(['Chain / vault','Period return','Historical APY','Observed days','Starting assets/share','Ending assets/share','From / block','To / block','Data source'],rows,v=>{let m=vaultYieldMark(v),ex=explorers[v.chain],block=(n,t)=>esc(dt(t))+(ex&&Number.isInteger(n)?' · '+link(ex+'/block/'+n,String(n)):'');return [vaultLink(v),colored(yieldPct(m?.return_pct),m?.return_pct),colored(yieldPct(m?.apy_pct),m?.apy_pct)+(Math.abs(num(m?.apy_pct)||0)>=100&&num(m?.elapsed_days)<30?info('Large short-window annualization; check the underlying period return and pinned share prices. Not a forecast.'):'') ,fmt(m?.elapsed_days,2),fmt(m?.from_assets_per_share,9),fmt(m?.to_assets_per_share,9),block(m?.from_block,m?.from_utc),block(m?.to_block,m?.to_utc),esc(vaultYieldSource(m))];})+`<p class="sub">${link(y.official_source||'https://gains.trade/vaults','Official vaults')} · ${link('https://docs.gains.trade/liquidity-farming-pools/gtoken-vaults','Vault mechanics')}</p>`);}
+
+// Explicit fee evidence is separate from swaps, LP collections and protocol income.
+function dexExplicitFeeHistoryPanel(){
+    const field='dex_fee_history',pools=dexEventPools(field),scanned=pools.filter(p=>p.windows.length);
+    const label=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address),quote=p=>addressLink(p.chain,p.quote_token);
+    const rows=scanned.map(p=>({p,values:dexEventValues(p,'fee')}));
+    return panel('Historical DEX trading fees','Explicit Aerodrome Fees events only. Gross pool fee accrual in native tokens; not LP claims, Gains protocol revenue or USD valuation.',
+        dexEventCoverageNote(field,pools)+(rows.length?dexEventAccountingNote(scanned)+table(['Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],rows,r=>[label(r.p),vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quote(r.p),fmt(r.values.reduce((n,v)=>n+v.events,0),0)])+researchDetails('dex/explicit-fee-days','Daily native fee observations',()=>table(['Event date','Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],scanned.flatMap(p=>dexEventDays(p).map(d=>({p,d,v:d.actions.fee}))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),label(r.p),vaultAmount(r.v.gns),vaultAmount(r.v.quote),quote(r.p),fmt(r.v.events,0)])):'<p class="empty">No verified explicit fee scan windows published. Missing coverage is not zero fees.</p>')+
+        researchDetails('dex/explicit-fee-coverage','Fee scan coverage and exclusions',()=>dexEventCoverageTable(pools,label)+dexEventExclusions(field)));
+}
 const liveVaultRPC={arbitrum:[42161,'https://arb1.arbitrum.io/rpc'],base:[8453,'https://mainnet.base.org'],polygon:[137,'https://polygon-bor-rpc.publicnode.com'],megaeth:[4326,'https://mainnet.megaeth.com/rpc']};
 let liveVaultResults={},liveVaultBusy=false,liveVaultSource=null,lastAutomaticLiveVaultAttempt=0;
 function liveVaultRoute(){return ['', '#overview','#vaults','#trading'].includes('#'+currentRoute());}
@@ -7066,14 +7078,14 @@ function dexMarketPage(){
     const rowsFor=kind=>rows.filter(r=>r.category===kind&&(selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(r.chain):r.chain===selectedChain));
     const chainDex=()=>{let cs=[...new Set([...arr(data.chains).map(r=>r.chain),...arr(d.discovery).map(r=>r.chain),...rows.map(r=>r.chain)])];return table(['Chain','Identified GNS','USD mark','Pools read','Discovery'],cs.filter(c=>selectedChain==='all'?['arbitrum','base','polygon','megaeth'].includes(c):selectedChain===c),c=>{let rs=rowsFor('dex').filter(r=>r.chain===c),good=rs.filter(r=>num(r.balance_gns)!==null),amount=good.length?sum(...good.map(r=>r.balance_gns)):null;return [esc(chain(c)),fmt(amount,4),usd(val(amount)),esc(good.length+'/'+rs.length),esc(arr(d.discovery).find(r=>r.chain===c)?.status||'Not collected')];});};
     const aggregate=dexAggregateInventoryPanel(true),qr=dexScope(d.dex_quotes?.rows);
-    const jump=[['dex-aggregate','Market bins'],['dex-pool','Pool explorer'],['dex-depth','Price impact'],['dex-history','Liquidity history'],['dex-events','LP events'],['dex-turnover','Swap history'],['dex-ownership','Ownership'],['dex-markets','Markets & evidence']];
+    const jump=[['dex-aggregate','Market bins'],['dex-pool','Pool explorer'],['dex-depth','Price impact'],['dex-history','Liquidity history'],['dex-events','LP events'],['dex-turnover','Swap history'],['dex-fees','Trading fees'],['dex-ownership','Ownership'],['dex-markets','Markets & evidence']];
     const section=(id,body)=>`<section class="dex-workbench-section" id="${id}" tabindex="-1">${body}</section>`;
     return head('GNS markets','GNS liquidity across decentralized exchanges.')+distributionSectionTabs('dex')+
     (d.status!=='collected'?callout('No staking or exchange observations in this snapshot. Run the updated collector to populate this page.'):'')+
     `<div class="dex-workbench"><div class="dex-workbench-top">${selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain)}<nav class="dex-workbench-nav" aria-label="DEX liquidity sections">${jump.map(([id,label])=>`<button type="button" data-dex-jump="${id}">${label}</button>`).join('')}</nav></div>`+
     `<div class="dex-market-summary">${spotActivitySummary(d,a().delisting_watch||{},selectedChain,'dex',rowsFor('dex'),price,four)}</div>`+
     section('dex-aggregate',aggregate.inventory)+section('dex-pool',dexPoolLiquidity())+section('dex-depth',fixedSellComparisonPanel(d)+crossVenueDepthPanel(arr(d.exchange_depth?.rows),dexPoolProfiles(),selectedChain==='all'?'Four core chains':chain(selectedChain))+researchDetails('dex/depth-venues','Per-pool depth and coverage',()=>standardDepthPanel([],dexPoolProfiles()))+(dexTargetDepthPanel()||panel('Modeled cumulative depth to target price','', '<p class="empty">No comparable pool price reference for target-depth estimates.</p>')))+
-    section('dex-history',dexHistoricalLiquidityPanel())+section('dex-events',dexLiquidityEventsPanel())+section('dex-turnover',dexSwapHistoryPanel())+section('dex-ownership',dexOwnershipPanel())+
+    section('dex-history',dexHistoricalLiquidityPanel())+section('dex-events',dexLiquidityEventsPanel())+section('dex-turnover',dexSwapHistoryPanel())+section('dex-fees',dexExplicitFeeHistoryPanel())+section('dex-ownership',dexOwnershipPanel())+
     section('dex-markets',panel('Decentralized exchanges','Identified GNS balances by network. Pool custody is not executable liquidity or LP principal. Treasury-owned LP positions are already inside these balances.',chainDex()+`<p class="sub"><a href="#treasury/liquidity">Protocol-owned liquidity positions →</a></p>`+
       researchDetails('dex/venue','Venue breakdown',()=>dexVenueValueTable(dexPoolProfiles()))+
       researchDetails('dex/individual-pools','Individual pools',()=>table(['Chain / venue / pair','GNS balance','GNS-only USD mark','Full LP value (USD)','Coverage','Pool'],dexSortedPools(dexPoolProfiles()),r=>[esc(chain(r.chain)+' · '+(r.venue||r.name||'DEX')+' · '+(r.pair||'')),vaultAmount(r.balance_gns),usd(val(r.balance_gns)),vaultDollar(dexPoolFullValue(r)),esc(dexPoolStatus(r)),assetContractCell(r.chain,r.address,'Pool')]))+
@@ -8028,7 +8040,7 @@ let splitMetricsCache=null,overviewMetricsCache=null;
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth']);
+const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth']);
 // Page-wide (all tabs, filters and details) dependencies. Unknown fields and
 // root fields remain eager. Sources is deliberately a full audit view.
 const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history']);
@@ -8036,7 +8048,7 @@ const ROUTE_REQUIRED_FIELDS={
     overview:[...ROUTE_SPLIT_FIELDS].filter(k=>!OVERVIEW_DEFERRED_FIELDS.has(k)),
     treasury:['timelocks','gns_distribution','delisting_watch','treasury_composition_history','treasury_lp_history','pol_depth'],
     supply:['legacy_nfts','gns_distribution','timelocks','supply_boundary_history'],
-    distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
+    distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
     vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage'],
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news'],
     markets:['news','market_history','free_volume_history'],

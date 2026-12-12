@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.51: Independent explicit Aerodrome fee evidence, native totals, daily details and scan coverage; no USD or recipient inference. Production verification pending.
+
 - [x] v5.50: Accept verified reserve-pool historical LP and swap publications; production validation pending.
 
 - [x] v5.49: Operational cost wallet scan coverage, unioned native block intervals and missing ranges; reserve-only QuickSwap V2/Aerodrome profiles use existing renderer. No compensation inference.
