@@ -9,6 +9,7 @@ const m=(ts,ps)=>({observed_at:new Date(ts).toISOString(),pools:ps.map(([i,n])=>
 let r=delistingImpactDex([m(t,[[1,10],[2,50]]),m(t+h,[[1,20]]),m(t+2*h,[[2,100]]),m(t+3*h,[[1,30],[2,150]])],[0,1,3]).find(r=>r.band===2);
 check(r.keys.length===1&&r.rows[0].fixed===10&&r.rows[1].fixed===20&&r.rows[3].fixed===30,'same three endpoints');check(r.rows[2].fixed===null&&r.rows[2].full===100,'gap versus full');check(r.rows[3].full===180,'full universe distinct');
 r=delistingImpactDex([undefined,m(t+h,[[1,20]])]).find(r=>r.band===2);check(r.keys.length===0&&r.rows[1].full===20,'no replacement baseline');
+const native=m(t,[[1,10]]);native.pools[0].depth={};native.pools[0].native_depth={2:{sell:{gns:10,quote:3}}};r=delistingImpactDex([native,m(t+h,[[1,20]])]).find(r=>r.band===2);check(r.rows[0].fixed===10&&r.rows[1].fixed===20,'native depth without USD mark');
 const mark=(ts,q,g,covered=true)=>({observed_at:new Date(ts).toISOString(),books:[{venue:'Binance',quote_currency:'USDT',status:'observed',observed_at:new Date(ts+1000).toISOString(),sell_band_covered:covered,sell_quote:q,sell_gns:g}]});
 let med=delistingImpactMedian([mark(t,10,null),mark(t+h,0,0),mark(t+2*h,100,100,false),mark(t+3*h,30,30),mark(t+4*h,99,99)],t,t+4*h,'Binance','USDT');check(med.quote===10&&med.quoteHours===3&&med.gns===15&&med.gnsHours===2,'median native coverage, zero, cutoff and bounded exclusion');
 med=delistingImpactMedian([mark(t,10,10),mark(t,20,20)],t,t+h,'Binance','USDT');check(med.quote===null,'conflicting observations');
