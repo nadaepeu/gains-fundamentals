@@ -37,3 +37,5 @@ assert.ok(run(`distribution.toString().indexOf("depthPanel+researchDetails")>=0`
 assert.match(run(`historicalCoverageDashboard.toString()`),/sources\/history-recovery/);
 
 assert.match(run(`distribution.toString()`),/cex\/custody/);
+
+assert.match(run(`historicalVenueDepthPanel.toString()`),/\(\)=>summaries\(buy\)\+charts\(buy\)/);
