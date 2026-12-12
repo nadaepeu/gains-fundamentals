@@ -12,7 +12,7 @@ const indexMarkup=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 assert.equal(count(indexMarkup,/class="nav-group"/g),4);assert.match(indexMarkup,/id="navToggle" aria-controls="nav" aria-expanded="false"/);
 assert.equal(count(indexMarkup,/<a href="#(?:overview|treasury|supply|distribution|vaults|trading|markets|history|news|timelocks|sources)">/g),11);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS')`),/data-point="2026-12-07 · 12 GNS"/);
-assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`),/data-point="2026-12-07 17:00 · 12 GNS"/);
+assert.ok(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`).includes(`data-point="${run(`localTimestamp("2026-12-07T17:00:00Z")`)} · 12 GNS"`));
 assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),/data-point="2026-12-07 · CEX wallets · 12 GNS"/);
 for(const page of ['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources']){
  const html=run(`renderPage('${page}')`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);

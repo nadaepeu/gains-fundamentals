@@ -115,7 +115,7 @@ function registerMetricHelp(labels,definition){for(const label of labels.split('
 registerMetricHelp('Network|Chain','Blockchain deployment on which the contract, position or observation was recorded. Cross-chain values are not automatically additive.');
 registerMetricHelp('Address|Contract|Pool|Handler|Controller|Manager|Diamond','On-chain address of the named entity. The network determines the contract identity; an address label does not prove beneficial ownership.');
 registerMetricHelp('Block|Pinned block','Block number used for the on-chain observation. A block number is chain-specific; the snapshot hash identifies the observed block.');
-registerMetricHelp('Observation|Observed|API observation|Mark time|Index time|Mark|Index','UTC timestamp of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
+registerMetricHelp('Observation|Observed|API observation|Mark time|Index time|Mark|Index','Local-time display of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
 registerMetricHelp('Source|Data source|Provider','Origin of the reported observation. Provider definitions and coverage can differ; a reported number is not necessarily on-chain verified.');
 registerMetricHelp('Pair|Market|Pair / registry index','Trading market or registered pair. Registry availability does not establish that an order can currently execute.');
 registerMetricHelp('Pair index','Numeric protocol pair identifier on the relevant deployment, not a price or a rank.');

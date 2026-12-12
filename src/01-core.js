@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.80';
+const DASHBOARD_VERSION='5.81';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -20,7 +20,8 @@ const compactNumberFormat=new Intl.NumberFormat('en-US',{notation:'compact',maxi
 function compactAmountLabel(value){const n=num(value);if(n===null)return '—';const abs=Math.abs(n);return (n<0?'−':'')+(abs>=1000?compactNumberFormat.format(abs):abs>0&&abs<0.0001?abs.toExponential(2):fmt(abs,abs<1?Math.max(4,Math.ceil(-Math.log10(abs||1))+2):2));}
 const link=(v,label='Contract')=>typeof v==='string'&&/^https:\/\//i.test(v)&&!privateSourceLink(v)?`<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`:'—';
 const chain=v=>({arbitrum:'Arbitrum',base:'Base',polygon:'Polygon',megaeth:'MegaETH',ethereum:'Ethereum',apechain:'ApeChain'}[v]||v||'—');
-const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toISOString().replace('T',' ').slice(0,16):'—';
+const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>localTimestamp(v);
+function localTimestamp(v){if(v===null||v===undefined||v===''||!Number.isFinite(new Date(v).getTime()))return '—';if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v;const d=new Date(v),pad=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
 let vaultShareChoice='', vaultSharePeriod='30d';
 let collateralScale='linear', vaultCoveragePeriod='7d', vaultCoverageAxis='focus', vaultCoverageMode='evolving';
 let hourlyCustodyPeriod='1d', hourlyCustodySeriesId='identified_holdings', hourlyCustodyUnit='gns';

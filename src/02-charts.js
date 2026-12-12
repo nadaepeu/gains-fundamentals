@@ -1,6 +1,6 @@
 const chartGroup=(...charts)=>{const empty=[],visible=[];for(const c of charts)(c.includes('class="empty chart-empty"')?empty:visible).push(c);return `<div class="chart-grid-layout">${visible.join('')}${empty.length===1?empty[0]:''}</div>${empty.length>1?`<details class="holdings-detail chart-empty-group"><summary>${empty.length} charts without observations</summary><div class="chart-grid-layout">${empty.join('')}</div></details>`:''}`;};
 // Point labels are escaped, and work for both normal and cloned expanded SVGs.
-function pointAttrs(day,value,label='',hourly=false){const iso=new Date(day).toISOString(),date=hourly?iso.slice(0,16).replace('T',' '):iso.slice(0,10);const text=[date,label,value].filter(v=>v!==''&&v!=null).join(' · ');return `data-point="${esc(text)}" tabindex="0" aria-label="${esc(text)}"`;}
+function pointAttrs(day,value,label='',hourly=false){const iso=new Date(day).toISOString(),date=hourly?localTimestamp(day):iso.slice(0,10);const text=[date,label,value].filter(v=>v!==''&&v!=null).join(' · ');return `data-point="${esc(text)}" data-point-time="${iso}" tabindex="0" aria-label="${esc(text)}"`;}
 // A persistent, in-flow readout avoids clipped popups and tiny touch targets.
 const chartInspectors=new WeakMap();
 let chartAnchor=null,chartGesture=null;
@@ -31,7 +31,7 @@ function initChartInspectors(root){
     for(const svg of root.querySelectorAll('svg.trend')){
         if(chartInspectors.has(svg))continue;
         // Comparison charts have one DOM group per series: navigate chronologically.
-        const points=[...svg.querySelectorAll('[data-point]')].sort((a,b)=>a.dataset.point.localeCompare(b.dataset.point));
+        const points=[...svg.querySelectorAll('[data-point]')].sort((a,b)=>(a.dataset.pointTime||a.dataset.point).localeCompare(b.dataset.pointTime||b.dataset.point));
         if(!points.length)continue;
         const old=svg.nextElementSibling;if(old?.classList.contains('chart-inspector'))old.remove();
         for(const point of points)point.classList.remove('point-active');
@@ -124,7 +124,7 @@ function focusedCoverageDomain(values){
     return {lo,hi,position:v=>(v-lo)/(hi-lo),log:false};
 }
 function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDays=false,countMax=null){
-    const hourly=cadence===3600000, interval=hourly?'hourly':'daily', timeLabel=d=>new Date(d).toISOString().slice(0,hourly?16:10).replace('T',' ');
+    const hourly=cadence===3600000, interval=hourly?'hourly':'daily', timeLabel=d=>hourly?localTimestamp(d):new Date(d).toISOString().slice(0,10);
     const all=rows.map(r=>({d:Date.parse(r.day),v:num(typeof key==='function'?key(r):r[key])})).filter(p=>Number.isFinite(p.d)&&p.v!==null).sort((a,b)=>a.d-b.d);
     const points=all.filter(p=>scale==='log'?p.v>0:['linear','coverage-focus'].includes(scale)?p.v>=0:true),omitted=all.length-points.length;
     const scaleNote=scale==='log'?' Logarithmic y-axis; nonpositive values are not plotted.':scale==='linear'?' Linear y-axis.':scale==='coverage-focus'?' Zoomed linear y-axis (not zero-based); 100% reference shown when in range.':'';

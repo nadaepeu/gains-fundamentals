@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.80';
+const DASHBOARD_VERSION='5.81';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -20,7 +20,8 @@ const compactNumberFormat=new Intl.NumberFormat('en-US',{notation:'compact',maxi
 function compactAmountLabel(value){const n=num(value);if(n===null)return '—';const abs=Math.abs(n);return (n<0?'−':'')+(abs>=1000?compactNumberFormat.format(abs):abs>0&&abs<0.0001?abs.toExponential(2):fmt(abs,abs<1?Math.max(4,Math.ceil(-Math.log10(abs||1))+2):2));}
 const link=(v,label='Contract')=>typeof v==='string'&&/^https:\/\//i.test(v)&&!privateSourceLink(v)?`<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`:'—';
 const chain=v=>({arbitrum:'Arbitrum',base:'Base',polygon:'Polygon',megaeth:'MegaETH',ethereum:'Ethereum',apechain:'ApeChain'}[v]||v||'—');
-const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toISOString().replace('T',' ').slice(0,16):'—';
+const sum=(...v)=>v.some(x=>num(x)===null)?null:v.reduce((s,x)=>s+Number(x),0), dt=v=>localTimestamp(v);
+function localTimestamp(v){if(v===null||v===undefined||v===''||!Number.isFinite(new Date(v).getTime()))return '—';if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v;const d=new Date(v),pad=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());}
 let vaultShareChoice='', vaultSharePeriod='30d';
 let collateralScale='linear', vaultCoveragePeriod='7d', vaultCoverageAxis='focus', vaultCoverageMode='evolving';
 let hourlyCustodyPeriod='1d', hourlyCustodySeriesId='identified_holdings', hourlyCustodyUnit='gns';
@@ -169,7 +170,7 @@ function newsRange(){const end=new Date(data.observed_at);end.setUTCHours(0,0,0,
 function newsEvents(n){const [from,to]=newsRange();return arr(n.events).filter(e=>{const t=Date.parse(e.observed_at);return Number.isFinite(t)&&t>=from&&t<to;}).sort((a,b)=>String(b.observed_at).localeCompare(String(a.observed_at)));}
 const chartGroup=(...charts)=>{const empty=[],visible=[];for(const c of charts)(c.includes('class="empty chart-empty"')?empty:visible).push(c);return `<div class="chart-grid-layout">${visible.join('')}${empty.length===1?empty[0]:''}</div>${empty.length>1?`<details class="holdings-detail chart-empty-group"><summary>${empty.length} charts without observations</summary><div class="chart-grid-layout">${empty.join('')}</div></details>`:''}`;};
 // Point labels are escaped, and work for both normal and cloned expanded SVGs.
-function pointAttrs(day,value,label='',hourly=false){const iso=new Date(day).toISOString(),date=hourly?iso.slice(0,16).replace('T',' '):iso.slice(0,10);const text=[date,label,value].filter(v=>v!==''&&v!=null).join(' · ');return `data-point="${esc(text)}" tabindex="0" aria-label="${esc(text)}"`;}
+function pointAttrs(day,value,label='',hourly=false){const iso=new Date(day).toISOString(),date=hourly?localTimestamp(day):iso.slice(0,10);const text=[date,label,value].filter(v=>v!==''&&v!=null).join(' · ');return `data-point="${esc(text)}" data-point-time="${iso}" tabindex="0" aria-label="${esc(text)}"`;}
 // A persistent, in-flow readout avoids clipped popups and tiny touch targets.
 const chartInspectors=new WeakMap();
 let chartAnchor=null,chartGesture=null;
@@ -200,7 +201,7 @@ function initChartInspectors(root){
     for(const svg of root.querySelectorAll('svg.trend')){
         if(chartInspectors.has(svg))continue;
         // Comparison charts have one DOM group per series: navigate chronologically.
-        const points=[...svg.querySelectorAll('[data-point]')].sort((a,b)=>a.dataset.point.localeCompare(b.dataset.point));
+        const points=[...svg.querySelectorAll('[data-point]')].sort((a,b)=>(a.dataset.pointTime||a.dataset.point).localeCompare(b.dataset.pointTime||b.dataset.point));
         if(!points.length)continue;
         const old=svg.nextElementSibling;if(old?.classList.contains('chart-inspector'))old.remove();
         for(const point of points)point.classList.remove('point-active');
@@ -293,7 +294,7 @@ function focusedCoverageDomain(values){
     return {lo,hi,position:v=>(v-lo)/(hi-lo),log:false};
 }
 function chart(title,rows,key,format=compact,scale=null,cadence=86400000,eventDays=false,countMax=null){
-    const hourly=cadence===3600000, interval=hourly?'hourly':'daily', timeLabel=d=>new Date(d).toISOString().slice(0,hourly?16:10).replace('T',' ');
+    const hourly=cadence===3600000, interval=hourly?'hourly':'daily', timeLabel=d=>hourly?localTimestamp(d):new Date(d).toISOString().slice(0,10);
     const all=rows.map(r=>({d:Date.parse(r.day),v:num(typeof key==='function'?key(r):r[key])})).filter(p=>Number.isFinite(p.d)&&p.v!==null).sort((a,b)=>a.d-b.d);
     const points=all.filter(p=>scale==='log'?p.v>0:['linear','coverage-focus'].includes(scale)?p.v>=0:true),omitted=all.length-points.length;
     const scaleNote=scale==='log'?' Logarithmic y-axis; nonpositive values are not plotted.':scale==='linear'?' Linear y-axis.':scale==='coverage-focus'?' Zoomed linear y-axis (not zero-based); 100% reference shown when in range.':'';
@@ -7693,7 +7694,7 @@ function registerMetricHelp(labels,definition){for(const label of labels.split('
 registerMetricHelp('Network|Chain','Blockchain deployment on which the contract, position or observation was recorded. Cross-chain values are not automatically additive.');
 registerMetricHelp('Address|Contract|Pool|Handler|Controller|Manager|Diamond','On-chain address of the named entity. The network determines the contract identity; an address label does not prove beneficial ownership.');
 registerMetricHelp('Block|Pinned block','Block number used for the on-chain observation. A block number is chain-specific; the snapshot hash identifies the observed block.');
-registerMetricHelp('Observation|Observed|API observation|Mark time|Index time|Mark|Index','UTC timestamp of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
+registerMetricHelp('Observation|Observed|API observation|Mark time|Index time|Mark|Index','Local-time display of the corresponding observation or price mark, not necessarily the dashboard refresh time.');
 registerMetricHelp('Source|Data source|Provider','Origin of the reported observation. Provider definitions and coverage can differ; a reported number is not necessarily on-chain verified.');
 registerMetricHelp('Pair|Market|Pair / registry index','Trading market or registered pair. Registry availability does not establish that an order can currently execute.');
 registerMetricHelp('Pair index','Numeric protocol pair identifier on the relevant deployment, not a price or a rank.');

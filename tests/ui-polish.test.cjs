@@ -19,3 +19,5 @@ assert.deepEqual(JSON.parse(run(`recordRenderTiming("overview",10);recordRenderT
 assert.equal(run(`diskCacheDiagnostics().hits`),0);assert.equal(run(`diskCacheDiagnostics().pending`,),0);
 
 assert.equal(run(`shouldRenderArchiveChange("vaults","overview")`),true);assert.equal(run(`shouldRenderArchiveChange("overview","overview")`),false);
+
+assert.equal(run(`localTimestamp("2026-12-12")`),"2026-12-12");assert.equal(run(`localTimestamp("invalid")`),"—");assert.equal(run(`localTimestamp("2026-12-12T12:00:00Z")`),run(`localTimestamp(1797076800000)`));

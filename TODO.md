@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.81: Display local observation timestamps and hourly chart labels while retaining UTC accounting dates; production validation pending.
+
 - [x] v5.80: Batch sorted table DOM insertion and avoid repeated sort-value lookup; production validation pending.
 
 - [x] v5.79: Centralize archive-dependent redraw policy and include vault governance evidence; production validation pending.
