@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.88: Prioritize receipt totals and expose observed monthly span; production validation pending.
+
 - [x] v5.87: Expose indexed traversal and hint review progress without opening diagnostics; production validation pending.
 
 - [x] v5.86: Collapse technical development fund RPC block ranges; production validation pending.
