@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.02: report fixed-cohort paired market depth coverage; production validation pending.
+
 - [x] v6.01: defer hidden market history charts and evidence tables; production validation pending.
 
 - [x] v6.00: separate exchange custody from spot-market summary; production validation pending.

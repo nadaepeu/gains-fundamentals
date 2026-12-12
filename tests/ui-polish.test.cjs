@@ -39,3 +39,5 @@ assert.match(run(`historicalCoverageDashboard.toString()`),/sources\/history-rec
 assert.match(run(`distribution.toString()`),/cex\/custody/);
 
 assert.match(run(`historicalVenueDepthPanel.toString()`),/\(\)=>summaries\(buy\)\+charts\(buy\)/);
+
+assert.equal(run(`pairedVenueCoverage([{band:2,side:"sell",keys:{CEX:["a"],DEX:["b"]},history:[{CEX:0,DEX:0},{CEX:null,DEX:1}]}])[0].paired`),1);
