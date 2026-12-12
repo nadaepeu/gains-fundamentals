@@ -89,3 +89,5 @@ assert.match(run(`dailyFundNewsPanel.toString()`),/dateRows.*fundNewsExecutedRow
 assert.equal(run(`fundNewsReceiptRecipient({to:"0x"+"a".repeat(40),role:"treasury"})`),"DAO treasury");
 
 assert.match(run(`dailyFundNewsPanel.toString()`),/Availability does not imply full-day coverage/);
+
+assert.equal(run(`ROUTE_REQUIRED_FIELDS.news.includes("timelocks")`),true);

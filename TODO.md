@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.29: load timelock and token identity dependencies for fund news; production validation pending.
+
 - [x] v6.28: exercise fund news navigation and report browser checks independently; production validation pending.
 
 - [x] v6.27: expose daily fund evidence availability and collateral conflicts; production validation pending.

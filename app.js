@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.28';
+const DASHBOARD_VERSION='6.29';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -8344,7 +8344,7 @@ const ROUTE_REQUIRED_FIELDS={
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news'],
     markets:['news','market_history','free_volume_history'],
     history:['timelocks','gns_distribution'],
-    news:['news'],
+    news:['news','timelocks','gns_distribution'],
     timelocks:['timelocks','delisting_watch','news'],
     sources:[...ROUTE_SPLIT_FIELDS]
 };

@@ -541,7 +541,7 @@ const ROUTE_REQUIRED_FIELDS={
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news'],
     markets:['news','market_history','free_volume_history'],
     history:['timelocks','gns_distribution'],
-    news:['news'],
+    news:['news','timelocks','gns_distribution'],
     timelocks:['timelocks','delisting_watch','news'],
     sources:[...ROUTE_SPLIT_FIELDS]
 };
