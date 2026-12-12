@@ -646,7 +646,7 @@ function contestGovernanceCandidates(){
     const rs=['snapshot','forum'].flatMap(k=>arr(g[k]?.rows).filter(r=>/\b(contest|competition|tradeathon)\b/i.test(r.title||'')).map(r=>({...r,kind:k})));
     return '<details><summary>Governance campaign discovery ('+rs.length+' retained matches)</summary><p class="sub">'+esc(publicGovernanceStatus(g.snapshot))+' · '+esc(publicGovernanceStatus(g.forum))+'; title matches are leads, not confirmed contests.</p>'+table(['Title','Source','Observed'],rs,r=>[link(publicGovernanceLink(r.kind,r.id),r.title),esc(r.kind),esc(dt(r.observed_at))])+'</details>';
 }
-let fundNewsDate='today',fundNewsChain='all',fundNewsWallet='all';
+let fundNewsDate='today',fundNewsChain='all',fundNewsWallet='all',fundNewsAsset='all',fundNewsKind='all';
 function fundNewsToday(rows,now=Date.now(),observedAt=data?.observed_at,selected='today'){
 
     const end=Math.min(now,Date.parse(observedAt)),day=selected==='today'?localTimestamp(now).slice(0,10):selected;
@@ -673,8 +673,10 @@ function fundNewsReceiptRecipient(r){
     if(r.role==='operating'||to===addressKey(data?.aggregates?.operating_wallet?.address))return 'Operating wallet';
     return null;
 }
-function fundNewsMovementFilter(rows,network='all',wallet='all'){
-    return rows.filter(r=>(network==='all'||r.chain===network)&&(wallet==='all'||(wallet==='vault'?!!r.vault||String(r.source||'').startsWith('Vault: '):[r.source,r.recipient].includes(wallet))));
+function fundNewsMovementKind(r){return r.vault||String(r.source||'').startsWith('Vault: ')?'Vault transfer':r.scope||'Unclassified';}
+function fundNewsAssetKey(r){return r.chain+'/'+String(r.token||'').toLowerCase();}
+function fundNewsMovementFilter(rows,network='all',wallet='all',asset='all',kind='all'){
+    return rows.filter(r=>(network==='all'||r.chain===network)&&(wallet==='all'||(wallet==='vault'?!!r.vault||String(r.source||'').startsWith('Vault: '):[r.source,r.recipient].includes(wallet)))&&(asset==='all'||fundNewsAssetKey(r)===asset)&&(kind==='all'||fundNewsMovementKind(r)===kind));
 }
 function fundNewsTotals(rows){
     const totals=new Map();
@@ -704,11 +706,11 @@ function dailyFundNewsPanel(){
     const evidence=ocTeamFundingEvidence(a().collateral_send_history,report,data.vaults,data.observed_at,'all');
     const receipts=evidence.rows.map(r=>({...r,source:'Vault: '+r.vault.vault,recipient:fundNewsReceiptRecipient(r),scope:'Vault collateral receipt · purpose unverified'}));
     const retained=fundNewsMerge(walletRows,receipts),selected=newsView==='funds'?fundNewsDate:'today';
-    const dayRows=fundNewsToday(retained,Date.now(),data.observed_at,selected),rows=newsView==='funds'?fundNewsMovementFilter(dayRows,fundNewsChain,fundNewsWallet):dayRows;
+    const dayRows=fundNewsToday(retained,Date.now(),data.observed_at,selected),rows=newsView==='funds'?fundNewsMovementFilter(dayRows,fundNewsChain,fundNewsWallet,fundNewsAsset,fundNewsKind):dayRows;
     const dateRows=newsView==='funds'?[...retained,...fundNewsClaimRows(),...fundNewsLegacyRows(),...fundNewsExecutedRows(timelockGroups()),...fundNewsSupplyRows(protocolFlowRows(report,'all'))]:retained;
     const dates=[...new Set(dateRows.filter(r=>Number.isSafeInteger(r.timestamp)&&r.timestamp*1000<=Math.min(Date.now(),Date.parse(data.observed_at))).map(r=>localTimestamp(r.timestamp*1000).slice(0,10)))].sort().reverse();
     const choices=[['today','Today'],...new Set([...dates,...(selected==='today'?[]:[selected])])].map(x=>Array.isArray(x)?x:[x,x]);
-    const controls=newsView==='funds'?selector('fundNewsDate',choices,selected)+'<p class="sub">Filters below apply to the wallet movement table and totals only; the transaction timeline and separate event panels remain unfiltered.</p>'+selector('fundNewsChain',[['all','All networks'],...new Set([...retained.map(r=>r.chain),...(fundNewsChain==='all'?[]:[fundNewsChain])])].map(x=>Array.isArray(x)?x:[x,chain(x)]),fundNewsChain)+selector('fundNewsWallet',[['all','All wallets'],['DAO treasury','DAO treasury'],['Operating wallet','Operating wallet'],['vault','Vault receipts / transfers']],fundNewsWallet):'';
+    const controls=newsView==='funds'?selector('fundNewsDate',choices,selected)+'<p class="sub">Filters below apply to the wallet movement table and totals only; the transaction timeline and separate event panels remain unfiltered.</p>'+selector('fundNewsChain',[['all','All networks'],...new Set([...retained.map(r=>r.chain),...(fundNewsChain==='all'?[]:[fundNewsChain])])].map(x=>Array.isArray(x)?x:[x,chain(x)]),fundNewsChain)+selector('fundNewsWallet',[['all','All wallets'],['DAO treasury','DAO treasury'],['Operating wallet','Operating wallet'],['vault','Vault receipts / transfers']],fundNewsWallet)+selector('fundNewsAsset',[['all','All assets'],...new Map(retained.map(r=>[fundNewsAssetKey(r),chain(r.chain)+' · '+(walletKnownToken(r)||r.token)])).entries(),...(fundNewsAsset!=='all'&&!retained.some(r=>fundNewsAssetKey(r)===fundNewsAsset)?[[fundNewsAsset,fundNewsAsset]]:[])],fundNewsAsset)+selector('fundNewsKind',[['all','All types'],...new Set([...retained.map(fundNewsMovementKind),...(fundNewsKind==='all'?[]:[fundNewsKind])])].map(x=>Array.isArray(x)?x:[x,x]),fundNewsKind):'';
     const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
     return panel(selected==='today'?"Today's fund movements":'Fund movements · '+selected,'Observed supported-token transfers involving identified DAO treasury or operating wallets, and retained vault collateral receipts, using your local calendar day. OC purpose and expenditure are not inferred.',
         controls+(newsView==='funds'?fundNewsTimelinePanel(retained,selected):'')+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+

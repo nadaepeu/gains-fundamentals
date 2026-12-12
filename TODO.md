@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.37: filter fund movements by token identity and observed classification; production validation pending.
+
 - [x] v6.36: filter wallet movement news by network and wallet role; production validation pending.
 
 - [x] v6.35: add chronological transaction grouped protocol activity news; production validation pending.

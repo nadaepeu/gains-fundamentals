@@ -103,3 +103,5 @@ assert.match(run(`spotVenueContributions([{type:"CEX",label:"Example",source:{qu
 assert.equal(run(`(()=>{const r={chain:"base",transaction:"0x"+"a".repeat(64),timestamp:10};return fundNewsTimelineRows([r],[r],[],[],[])[0].kinds.size})()`),2);assert.equal(run(`(()=>{const r={chain:"base",transaction:"0x"+"a".repeat(64),timestamp:10};return fundNewsTimelineRows([r],[{...r,timestamp:11}],[],[],[]).length})()`),0);
 
 assert.equal(run(`fundNewsMovementFilter([{chain:"base",source:"DAO treasury"},{chain:"arbitrum",recipient:"Operating wallet"}],"base","DAO treasury").length`),1);
+
+assert.equal(run(`fundNewsMovementFilter([{chain:"base",token:"x",scope:"Outflow"},{chain:"base",token:"y",scope:"Outflow"}],"all","all","base/x","Outflow").length`),1);
