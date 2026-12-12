@@ -111,3 +111,5 @@ assert.equal(run(`fundNewsPeriodRows([{timestamp:1797076800},{timestamp:17969904
 assert.equal(run(`fundNewsTimelineRows([{chain:"base",transaction:"0x"+"a".repeat(64),timestamp:10}],[],[],[],[])[0].movements.length`),1);
 
 assert.match(run(`fundNewsFilterSummary([1,2,3],[1])`),/Showing 1 of 3 retained movements/);
+
+assert.equal(run(`fundNewsUsd({timestamp:1797033600,raw:"1500000",decimals:6,usd_estimate:"3.000000",usd_mark:{basis:"same_utc_day_snapshot_not_transaction_time",price_timestamp:1797033600,price_usd:"2"}})`),3);assert.equal(run(`fundNewsUsd({usd_estimate:"3"})`),null);
