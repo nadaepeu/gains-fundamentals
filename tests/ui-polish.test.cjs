@@ -171,3 +171,5 @@ assert.equal(run(`migrationGroupShare({},"chain","base","2","buy")`),null);asser
 assert.equal(run(`migrationSignificantRows({significant_lp_events:{threshold_gns:10000,rows:[{chain:"base",pool:migrationCasePool,day:"2026-12-12",action:"add",gns:"10000",events:1}]}},Date.parse("2026-12-12T12:00:00Z")).length`),1);
 
 assert.equal(run(`migrationMatched({matched_books:1,before_gns:5,after_gns:0,delta_gns:-5},"matched_books").delta_gns`),-5);assert.equal(run(`migrationCexBaselinePanel({})`),"");
+
+assert.match(run(`distributionView="capital-migration";delistingTabs()`),/data-distribution-view="delisting-dex"/);assert.equal(run(`activeNavHash("distribution")`),"#distribution/delisting");
