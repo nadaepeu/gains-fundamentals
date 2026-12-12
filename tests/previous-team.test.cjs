@@ -52,3 +52,8 @@ html=run('developmentFeeClaimsPanel("arbitrum")');assert.match(html,/Indexed cla
 arb.indexed_discovery.pending=5;assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/Invalid indexed discovery evidence/);
 arb.indexed_discovery.pending=3;arb.indexed_discovery.next_block=101;ctx.fixture.chains[1].block=99;assert.match(run('developmentFeeClaimsPanel("arbitrum")'),/exceeds snapshot pin/);
 console.log('Indexed discovery scope, counters, pin and separation from fee receipts passed.');
+ctx.fixture.chains[1].block=100;arb.indexed_discovery.next_block=50;
+arb.indexed_discovery.outcomes={matched:1,reviewed_without_match:0,pending_unattempted:1,pending_retry:2,legacy_retry:1,failures:{rpc_unavailable:1}};
+html=run('developmentFeeClaimsPanel("arbitrum")');assert.match(html,/Matched receipt candidates/);assert.match(html,/Reviewed without match/);assert.match(html,/RPC unavailable/);assert.match(html,/Older retry/);
+arb.indexed_discovery.outcomes.failures={'<script>':1};html=run('developmentFeeClaimsPanel("arbitrum")');assert.match(html,/Invalid hint outcome evidence/);assert.doesNotMatch(html,/<script>/);
+console.log('Indexed hint outcomes and sanitized retry reasons passed.');
