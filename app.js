@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.62';
+const DASHBOARD_VERSION='6.63';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7394,8 +7394,8 @@ function spotOverviewRows(){
     return crossVenueDepthRows(books,profiles,Date.parse(data.observed_at),Date.parse(data.completed_at||data.observed_at));
 }
 function spotOverviewDepth(){return crossVenueDepthSummary(spotOverviewRows());}
-function spotOverviewVolume(type,d,w){
-    const core=r=>['arbitrum','base','polygon','megaeth'].includes(r.chain),key=r=>r.chain&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null;
+function spotOverviewVolume(type,d,w,scope='all'){
+    const core=r=>scope==='all'?['arbitrum','base','polygon','megaeth'].includes(r.chain):r.chain===scope,key=r=>r.chain&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null;
     if(type==='CEX'){
         const raw=arr(w.ticker_rows),id=r=>r.venue&&r.quote_currency?r.venue+'/'+r.quote_currency:null,rows=uniqueSpotObservations(raw,id,['status','volume_quote']);
         const currencies=[...new Set(raw.map(r=>r.quote_currency).filter(Boolean))].sort();
@@ -7404,14 +7404,19 @@ function spotOverviewVolume(type,d,w){
     const raw=arr(w.dex_volume_pools).filter(core),rows=uniqueSpotObservations(raw,key,['reported_volume_24h_usd']),ids=new Set([...raw,...arr(d.rows).filter(r=>r.category==='dex'&&core(r))].map(key).filter(Boolean));
     return {total:ids.size,groups:[{currency:'USD',...observedSpotSum(rows,r=>r.reported_volume_24h_usd)}]};
 }
-function spotOverviewVolumeText(type,d,w){
-    const v=spotOverviewVolume(type,d,w),read=v.groups.reduce((n,r)=>n+r.read,0),text=v.groups.filter(r=>r.value!==null).map(r=>compactAmountLabel(r.value)+' '+r.currency).join(' · ')||'—';
+function spotOverviewVolumeText(type,d,w,scope='all'){
+    const v=spotOverviewVolume(type,d,w,scope),read=v.groups.reduce((n,r)=>n+r.read,0),text=v.groups.filter(r=>r.value!==null).map(r=>compactAmountLabel(r.value)+' '+r.currency).join(' · ')||'—';
     return kpi('Reported 24h volume',text,read+'/'+v.total+' feeds · '+(type==='CEX'?'native quotes; no assumed parity':'USD pool reports; routes may repeat'));
+}
+function spotMarketKpis(type,depth,d={},w={},scope='all'){
+    const buy=depth[type+'buy'],sell=depth[type+'sell'],unit=type==='CEX'?'books':'pools';
+    const hint=x=>x.count+'/'+x.total+' '+unit+' observed'+(x.limited?' · '+x.limited+' bounded':'');
+    return kpis(spotOverviewVolumeText(type,d,w,scope),tokenKpi('GNS buy capacity · +'+depth.band+'%',buy.gns,hint(buy)),tokenKpi('GNS sell capacity · −'+depth.band+'%',sell.gns,hint(sell)));
 }
 function spotOverviewCard(type,depth,d={},w={}){
     const buy=depth[type+'buy'],sell=depth[type+'sell'],unit=type==='CEX'?'books':'pools',route=type.toLowerCase();
     const hint=x=>x.count+'/'+x.total+' '+unit+' observed'+(x.limited?' · '+x.limited+' bounded':'');
-    return panel(type+' markets','Relative to each venue’s own midpoint or pool spot. Before fees; partial observations, not a routed quote.',kpis(spotOverviewVolumeText(type,d,w),tokenKpi('GNS buy capacity · +'+depth.band+'%',buy.gns,hint(buy)),tokenKpi('GNS sell capacity · −'+depth.band+'%',sell.gns,hint(sell)))+`<p class="sub"><a href="#distribution/${route}">Explore ${type} markets →</a></p>`);
+    return panel(type+' markets','Relative to each venue’s own midpoint or pool spot. Before fees; partial observations, not a routed quote.',spotMarketKpis(type,depth,d,w)+`<p class="sub"><a href="#distribution/${route}">Explore ${type} markets →</a></p>`);
 }
 function spotObservedShare(c,d){
     if(!Number.isFinite(c)||!Number.isFinite(d)||c<0||d<0||c+d<=0||!Number.isFinite(c+d))return null;

@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.63: share spot KPI layout and scoped volume calculations; production validation pending.
+
 - [x] v6.62: fix holder census KPI escaped HTML; production validation pending.
 
 - [x] v6.61: fix trader staking KPI escaped HTML; production validation pending.
