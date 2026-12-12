@@ -65,3 +65,7 @@ assert.match(run(`dexMarketPage.toString()`),/price,four,true/);assert.match(run
 assert.equal(run(`fundNewsToday([{timestamp:1797076800},{timestamp:1796990400}],1797080400000,"2026-12-12T13:00:00Z").length`),1);
 
 assert.equal(run(`fundNewsToday([{timestamp:1797076800}],1797080400000,"2026-12-12T11:00:00Z").length`),0);
+
+assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1,raw:"2"}],[{chain:"base",transaction:"x",log_index:1,raw:"2",receipt:true}]).length`),1);
+
+assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1,raw:"2"}],[{chain:"base",transaction:"x",log_index:1,raw:"3"}]).length`),0);

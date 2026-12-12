@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.15: merge retained vault collateral receipts into fund news without duplicate transfer logs; production validation pending.
+
 - [x] v6.14: publish local-day treasury and operating wallet movement news from recent archive; production validation pending.
 
 - [x] v6.13: align browser smoke assertions with visible CEX trading content; production validation pending.

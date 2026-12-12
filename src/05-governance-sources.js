@@ -654,12 +654,24 @@ function fundNewsToday(rows,now=Date.now(),observedAt=data?.observed_at){
 function fundNewsWalletRows(report){
     return protocolFlowRows(report,'all').filter(r=>walletKnownToken(r)&&Number.isInteger(r.decimals)&&[r.source,r.recipient].some(x=>['DAO treasury','Operating wallet'].includes(x)));
 }
+function fundNewsMerge(walletRows,receiptRows){
+    const rows=new Map(),conflicts=new Set();
+    for(const r of [...walletRows,...receiptRows]){
+        const k=[r.chain,r.transaction,r.log_index].join('/'),old=rows.get(k);
+        if(old&&['from','to','token','raw','decimals','timestamp'].some(f=>old[f]!==r[f])){conflicts.add(k);continue;}
+        rows.set(k,old?{...old,vault:r.vault||old.vault,receipt:r.receipt||old.receipt}:{...r});
+    }
+    return [...rows].filter(([k])=>!conflicts.has(k)).map(([,r])=>r).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
+}
 function dailyFundNewsPanel(){
-    const report=recentFundGovernance, rows=fundNewsToday(fundNewsWalletRows(report));
+    const report=recentFundGovernance,walletRows=fundNewsWalletRows(report);
+    const evidence=ocTeamFundingEvidence(a().collateral_send_history,report,data.vaults,data.observed_at,'all');
+    const receipts=evidence.rows.map(r=>({...r,source:'Vault: '+r.vault.vault,recipient:r.role==='treasury'?'DAO treasury':r.role==='operating'?'Operating wallet':null,scope:'Vault collateral receipt · purpose unverified'}));
+    const rows=fundNewsToday(fundNewsMerge(walletRows,receipts));
     const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
-    return panel("Today's fund movements",'Observed supported-token transfers involving identified DAO treasury or operating wallets, using your local calendar day. Transfers are not automatically expenses.',
+    return panel("Today's fund movements",'Observed supported-token transfers involving identified DAO treasury or operating wallets, and retained vault collateral receipts, using your local calendar day. OC purpose and expenditure are not inferred.',
         `<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
-        (rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for today. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
+        (rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for today. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
 }
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
