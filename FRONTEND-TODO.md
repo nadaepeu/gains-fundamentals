@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.12: prioritize DEX trading metrics and collapse custody evidence; production validation pending.
+
 - [x] v6.11: chart fixed cohort historical depth shares without inferring transfers; production validation pending.
 
 - [x] v6.10: show shares of observed buy and sell capacity; production validation pending.
