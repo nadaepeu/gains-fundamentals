@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.40: Delisting baseline overlap and source-label diagnostics, five-minute rolling depth distributions and optional manifest-listed research exports. Production sampling and reconstruction pending.
+
 - [x] v5.39: Split Treasury, POL, Staking and GNS markets navigation; Vault health follows POL, Token supply last. Preserve old subroutes, data profiles and exact combined native DAI candidate subtotals.
 
 - [x] v5.38: Correct escaped amount markup in development-fund and gateway KPIs; compact DAI tables retain exact native amounts and numeric sorting.

@@ -17,7 +17,7 @@ const manifest = publication.manifest;
 assert.equal(manifest.schema, 1);
 assert.ok(manifest.files?.['metrics.json'], 'Metrics missing from manifest');
 for (const [name, meta] of Object.entries(manifest.files)) {
-  assert.match(name, /^(metrics(?:-part-\d{4})?|governance_(?:audit|daily)|governance-\d{4}-(?:0[1-9]|1[0-2]))\.json$/);
+  assert.match(name, /^(metrics(?:-part-\d{4})?|governance_(?:audit|daily)|governance-\d{4}-(?:0[1-9]|1[0-2])|delisting-(?:summary|baselines|cex-daily|dex-depth|execution-quotes|exchange-flows|lp-flows|pol|coverage|manifest))\.json$/);
   const raw = publication.logical(name);
   assert.equal(raw.length, meta.bytes, `Byte count: ${name}`);
   assert.equal(crypto.createHash('sha256').update(raw).digest('hex'), meta.sha256, `Checksum: ${name}`);

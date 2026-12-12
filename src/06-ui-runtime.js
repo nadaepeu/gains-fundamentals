@@ -375,7 +375,7 @@ function showUpdate(){let b=$('update');b.hidden=!(pendingCode||pendingData);b.d
 async function verifyDashboardRelease(target){const html=await freshText('index.html');const script=html.match(/<script\b[^>]*\bsrc=["']app\.js\?v=([\d.]+)["']/i);const css=html.match(/<link\b[^>]*\bhref=["']style\.css\?v=([\d.]+)["']/i);if(!script||script[1]!==target||!css||css[1]!==target)throw Error('Dashboard HTML not ready');const [code,style]=await Promise.all([freshText('app.js?v='+encodeURIComponent(target)),freshText('style.css?v='+encodeURIComponent(target))]);if(!code.includes("const DASHBOARD_VERSION='"+target+"'"))throw Error('Dashboard code not ready');if(!style.includes('/* Dashboard version: '+target+' */'))throw Error('Dashboard styles not ready');}
 async function installDashboardUpdate(){if(!pendingCode||!advertisedVersion||codeUpdateBusy)return;const target=advertisedVersion;codeUpdateBusy=true;codeUpdateWarning='';showUpdate();try{await verifyDashboardRelease(target);if(local||target!==advertisedVersion)return;const url=new URL('index.html',location.href);url.searchParams.set('update',target+'-'+Date.now());url.hash=location.hash;location.replace(url.href);}catch{codeUpdateWarning='Dashboard deployment not ready. Retry later; Refresh still loads published data.';}finally{codeUpdateBusy=false;showUpdate();}}
 let publicationFiles={},publicResponseCache=new Map();
-function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2]))\.json$/.test(file);}
+function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2])|delisting-(?:summary|baselines|cex-daily|dex-depth|execution-quotes|exchange-flows|lp-flows|pol|coverage|manifest))\.json$/.test(file);}
 // Content-addressed public data only. The current network manifest or split
 // descriptor supplies the expected identity; disk contents are never trusted.
 const PUBLIC_DISK_CACHE='gf-verified-public-v1',PUBLIC_DISK_LIMIT=24000000,PUBLIC_DISK_ENTRIES=512,PUBLIC_DISK_ITEM_LIMIT=12000000;
@@ -429,6 +429,7 @@ function rememberPublicText(file,raw,hash){publicResponseCache.delete(file);publ
 // Immutable gzip chunks are optional; raw JSON URLs are kept by the Pages build.
 // Every compressed chunk and the reassembled logical file have independent hashes.
 const PUBLIC_TRANSPORT_SCHEMA = 1;
+const DELISTING_EXPORT_SCHEMA = 1;
 let publicationTransport={},transportWorker=null,transportWorkerFailed=false,transportWorkerId=0;
 const transportPending=new Map(),transportInFlight=new Map();
 const transportStats={networkBytes:0,cacheBytes:0,logicalBytes:0,rawFallbacks:0,workerChunks:0};

@@ -1,6 +1,6 @@
 // Reconstruct logical public JSON from either the original layout or compact chunks.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib'),assert=require('node:assert/strict');
-const logicalPattern=/^(metrics(?:-part-\d{4})?|governance_(?:audit|daily)|governance-\d{4}-(?:0[1-9]|1[0-2]))\.json$/;
+const logicalPattern=/^(metrics(?:-part-\d{4})?|governance_(?:audit|daily)|governance-\d{4}-(?:0[1-9]|1[0-2])|delisting-(?:summary|baselines|cex-daily|dex-depth|execution-quotes|exchange-flows|lp-flows|pol|coverage|manifest))\.json$/;
 const chunkPattern=/^public-chunk-([0-9a-f]{64})\.gz$/;
 const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
 function checked(raw,meta,name){assert.ok(meta&&Number.isSafeInteger(meta.bytes)&&meta.bytes>0&&raw.length===meta.bytes,`Byte count: ${name}`);assert.equal(digest(raw),meta.sha256,`Checksum: ${name}`);return raw;}

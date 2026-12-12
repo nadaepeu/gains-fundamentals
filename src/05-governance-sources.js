@@ -1516,7 +1516,7 @@ function delistingVenueWatch(venue){
 }
 // Separate observed full-universe subtotals from a fixed, pinned cohort. A
 // missing baseline or interior pool never becomes zero or a substitute date.
-function delistingImpactDex(marks,requiredIndices=[0,marks.length-1]){
+function delistingImpactDex(marks,requiredIndices=[0,marks.length-1],reference=null){
     const maps=marks.map(m=>{
         const map=new Map(),seen=new Set(),t=Date.parse(m?.observed_at);
         if(!Number.isFinite(t))return map;
@@ -1524,11 +1524,15 @@ function delistingImpactDex(marks,requiredIndices=[0,marks.length-1]){
         return map;
     });
     const value=(p,b)=>{const r=p?.depth?.[b]?.sell,g=num(r?.gns),q=num(r?.quote_usd);if(g!==null&&q!==null&&g>=0&&q>=0)return g;const native=p?.native_depth?.[b]?.sell,n=num(native?.gns),k=num(native?.quote);return n!==null&&k!==null&&n>=0&&k>=0?n:null;};
+    const ids=new Map(),chains={arbitrum:42161,base:8453,polygon:137,megaeth:4326},duplicates=new Set();
+    for(const p of arr(reference?.pools)){const a=addressKey(p.address),g=addressKey(p.gns_token),key=p.chain+'/'+a;if(!a||!g||chains[p.chain]!==p.chain_id)continue;if(ids.has(key)){duplicates.add(key);continue;}ids.set(key,g);}
+    for(const k of duplicates)ids.delete(k);
+    const referenceKeys=m=>{const found=new Map(),dupes=new Set();for(const [k,p] of m){const id=p.chain+'/'+addressKey(p.address);if(ids.get(id)!==addressKey(p.gns_token))continue;if(found.has(id)){dupes.add(id);continue;}found.set(id,k);}for(const id of dupes)found.delete(id);return [...found.values()];};
     return VENUE_DEPTH_BANDS.map(b=>{
         const valid=(m,k)=>value(m.get(k),b)!==null;
         const keys=maps.length>=2&&requiredIndices.every(i=>maps[i])?[...maps[0].keys()].filter(k=>requiredIndices.every(i=>valid(maps[i],k))):[];
         const sum=(m,ks)=>ks.length&&ks.every(k=>valid(m,k))?ks.reduce((s,k)=>s+value(m.get(k),b),0):null;
-        const rows=maps.map(m=>{const full=[...m.keys()].filter(k=>valid(m,k));return {fixed:sum(m,keys),full:sum(m,full),count:full.length};});
+        const rows=maps.map(m=>{const full=[...m.keys()].filter(k=>valid(m,k)),reference=referenceKeys(m).filter(k=>valid(m,k));return {fixed:sum(m,keys),full:sum(m,full),count:full.length,reference:sum(m,reference),referenceCount:reference.length,referenceTotal:ids.size};});
         return {band:b,keys,rows};
     });
 }
@@ -1548,9 +1552,9 @@ function delistingImpactCex(marks){
 }
 // Independent sampler uses completed five-minute slots, never mixed with
 // legacy hourly snapshots or assumed zero for missed/truncated books.
-function cexSampleWindow(w,anchor){
+function cexSampleWindow(w,anchor,hours=24){
     const from=Date.parse(w?.from),to=Date.parse(w?.to),expected=w?.expected_slots;
-    if(!Number.isFinite(from)||!Number.isFinite(to)||!Number.isFinite(anchor)||to>anchor||from%300000!==0||to-from!==86400000||expected!==288)return null;
+    if(!Number.isFinite(from)||!Number.isFinite(to)||!Number.isFinite(anchor)||to>anchor||from%300000!==0||to-from!==hours*3600000||expected!==hours*12)return null;
     const currencies={Binance:'USDT',Bitvavo:'EUR',Gate:'USDT',MEXC:'USDT'},rows=[];
     for(const [venue,currency] of Object.entries(currencies)){
         const matched=arr(w.venues).filter(r=>r?.venue===venue&&r.quote_currency===currency);if(matched.length!==1)continue;
@@ -1565,6 +1569,17 @@ function cexSampleMetric(r,m){
     if(!Number.isInteger(n)||n<0||n>r.observed_slots||v===null||v<0||n===0)return {value:null,samples:0};
     return {value:v,samples:n};
 }
+function cexRollingStatistics(sample,anchor){
+    const windows=[1,6,24,168].map(h=>({h,w:cexSampleWindow(sample.rolling?.[h],anchor,h)})).filter(x=>x.w);
+    if(!windows.length)return '';
+    const rows=windows.flatMap(({h,w})=>w.rows.map(r=>({h,r})));
+    const stat=(r,m,k)=>{const n=m?.samples,v=num(m?.[k]);return Number.isInteger(n)&&n>0&&n<=r.observed_slots&&v!==null&&v>=0?v:null;};
+    const frac=(r,m)=>Number.isInteger(m?.valid)&&m.valid>0&&m.valid<=r.observed_slots&&Number.isInteger(m.count)&&m.count>=0&&m.count<=m.valid?pct(100*m.count/m.valid)+' · '+m.valid+'/'+r.expected:'—';
+    return researchDetails('delisting/sample-distributions','Rolling 1h / 6h / 24h / 7d liquidity statistics',()=>{
+        const body=table(['Period','Venue','Valid −2% / expected','Bid p10 GNS','Bid median GNS','Bid p90 GNS','Min bid GNS','Max spread','Spread > 2%'],rows,({h,r})=>{const s=r.statistics?.bands?.[2]?.sell_gns,sp=r.statistics?.spread_pct;return [h===168?'7d':h+'h',esc(r.venue),stat(r,s,'median')!==null?s.samples+'/'+r.expected:'0/'+r.expected,vaultAmount(stat(r,s,'p10')),vaultAmount(stat(r,s,'median')),vaultAmount(stat(r,s,'p90')),vaultAmount(stat(r,s,'min')),pct(stat(r,sp,'max')),frac(r,r.statistics?.spread_exceeds_pct?.[2])];});
+        return '<p class="sub">Percentiles use valid observations only, not time-weighted values. Spread thresholds are shares of valid samples, not elapsed time. Missing or truncated bands are not zero.</p>'+body;
+    });
+}
 function cexSamplePanel(w,anchor){
     const sample=w.cex_samples;
     if(sample?.schema!==1||sample.step_seconds!==300)return panel('Five-minute CEX monitoring','Independent public order-book samples; not mixed with hourly archive medians.','<p class="empty">No independent samples published yet.</p>');
@@ -1575,13 +1590,28 @@ function cexSamplePanel(w,anchor){
     }
     const days=[...daily.values()].filter(m=>!conflicts.has(m.from)).sort((a,b)=>a.from-b.from).slice(-45),rows=latest?.rows||[];
     const format=(r,m,unit='')=>{const x=cexSampleMetric(r,m);return vaultAmount(x.value,unit)+' <small class="sub">('+x.samples+'/'+r.expected+')</small>';};
-    const bandRows=rows.flatMap(r=>VENUE_DEPTH_BANDS.map(b=>({r,b,d:r.bands?.[b]})));
+    const bandRows=rows.flatMap(r=>[0.5,...VENUE_DEPTH_BANDS].map(b=>({r,b,d:r.bands?.[b]})));
     const history=(band)=>chartGroup(...['Binance','Bitvavo'].map(venue=>chart(venue+' · median sell capacity −'+band+'%',days.map(m=>{const r=m.rows.find(r=>r.venue===venue),x=r?cexSampleMetric(r,r.bands?.[band]?.sell_gns):null;return {day:new Date(m.from).toISOString(),gns:x&&x.samples>=216?x.value:null};}),'gns',compactAmountLabel,'linear')));
     return panel('Five-minute CEX monitoring','Latest completed 24h window'+(latest?' · '+dt(new Date(latest.from).toISOString())+' – '+dt(new Date(latest.to).toISOString()):' unavailable')+'. Each cell shows the median and valid samples / 288 scheduled slots. Native quote currencies stay separate; truncated bands and failed books are excluded.',
         table(['Venue','Observed / attempted / 288','Median spread','Median sell −2% GNS','Median sell −2% quote'],rows,r=>[esc(r.venue),r.observed_slots+' / '+r.attempted_slots+' / '+r.expected,format(r,r.spread_pct,'%'),format(r,r.bands?.[2]?.sell_gns,'GNS'),format(r,r.bands?.[2]?.sell_quote,r.quote_currency)])+
-        researchDetails('delisting/sample-bands','All five median depth bands',()=>table(['Venue','Band','Sell GNS','Sell quote','Buy GNS','Buy quote'],bandRows,({r,b,d})=>[esc(r.venue),'±'+b+'%',format(r,d?.sell_gns),format(r,d?.sell_quote,r.quote_currency),format(r,d?.buy_gns),format(r,d?.buy_quote,r.quote_currency)]))+
+        researchDetails('delisting/sample-bands','Median depth bands · including ±0.5%',()=>table(['Venue','Band','Sell GNS','Sell quote','Buy GNS','Buy quote'],bandRows,({r,b,d})=>[esc(r.venue),'±'+b+'%',format(r,d?.sell_gns),format(r,d?.sell_quote,r.quote_currency),format(r,d?.buy_gns),format(r,d?.buy_quote,r.quote_currency)]))+
+        (rows.length&&rows.every(r=>r.attempted_slots===0)?'<p class="empty">No collection attempts retained for this window. Check collect_cex_depth.sh and the five-minute schedule.</p>':'')+cexRollingStatistics(sample,anchor)+
         '<p class="sub">Historical charts require at least 216 of 288 valid samples (75%) per venue and band per day. Partial latest-window medians remain visible with coverage; daily gaps are not zero.</p>'+
         (days.length?history(2)+researchDetails('delisting/sample-history','Other daily sell-depth bands',()=>[1,5,10,25].map(history).join('')):'<p class="empty">No completed daily sample history yet.</p>'));
+}
+function delistingBaselineQuality(base){
+    const rows=base.flatMap(x=>arr(x.r?.quality).map(q=>({x,q})));
+    if(!rows.length)return '';
+    return researchDetails('delisting/baseline-quality','Announcement evidence & baseline sample distributions',()=>{
+        const official=table(['Venue','Official publication label','Analysis cutoff','Trading cutoff','Window overlap','Shared retained archive hours'],base,x=>{const ev=x.r?.announcement_evidence,overlap=num(x.r?.overlap_hours),shared=num(x.r?.shared_archive_hours);return [esc(x.venue),esc(ev?.displayed_publication_time||ev?.published_date||'Unavailable')+(ev?.precision==='date_only'?' · time unknown':ev?.precision==='displayed_time_timezone_not_explicit'?' · timezone not explicit':''),esc(dt(new Date(x.c).toISOString())),esc(ev?.spot_cutoff?dt(ev.spot_cutoff):'—'),overlap!==null?fmt(overlap,0)+'h':'—',shared!==null?fmt(shared,0):'—'];});
+        const bands=rows.flatMap(({x,q})=>[0.5,...VENUE_DEPTH_BANDS].map(b=>({x,q,b})));
+        return official+'<p class="sub">The two 24-hour analysis windows overlap. They are not independent samples. This table covers retained archive replay, not all fallback observations. Publication labels and scheduled deadlines are separate.</p>'+table(['Baseline','Book','Band','Valid books / 24','Valid bid / 24','Bid GNS median','Bid GNS p10 / p90','First / last observed'],bands,({x,q,b})=>{const s=q.statistics?.bands?.[b]?.sell_gns,n=s?.samples,valid=Number.isInteger(n)&&n>=0&&n<=24;return [esc(x.venue),esc(q.venue),'−'+b+'%',fmt(q.valid_books,0)+'/24',valid?n+'/24':'—',valid&&n>0?vaultAmount(s.median):'—',valid&&n>0?vaultAmount(s.p10)+' / '+vaultAmount(s.p90):'—',esc(q.first_observed_at?dt(q.first_observed_at):'—')+' / '+esc(q.last_observed_at?dt(q.last_observed_at):'—')];});
+    });
+}
+function delistingExportLinks(){
+    const files=['summary','baselines','cex-daily','dex-depth','execution-quotes','exchange-flows','lp-flows','pol','coverage','manifest'];
+    if(typeof publicationFiles==='undefined'||!publicationFiles['delisting-manifest.json'])return '';
+    return '<p class="sub">Research data: '+files.filter(n=>publicationFiles['delisting-'+n+'.json']).map(n=>`<a href="delisting-${n}.json" download>${esc(n)}</a>`).join(' · ')+'</p>';
 }
 function delistingImpactReport(){
     const w=a().delisting_watch||{},end=Date.parse(data.observed_at),days=dexHistoryDays(),latest=days.find(d=>Date.parse(d.observed_at)===end),archive=w.impact_baselines?.schema===1?arr(w.impact_baselines.baselines):[];
@@ -1589,7 +1619,7 @@ function delistingImpactReport(){
     const base=configs.map(([venue,currency,cutoff,b])=>{const t=Date.parse(b?.observed_at),c=Date.parse(cutoff),matches=archive.filter(r=>r.venue===venue&&Date.parse(r.cutoff)===c),r=matches.length===1?matches[0]:null,p=r?.dex_profile;return {venue,currency,c,t,b,r,profile:Number.isFinite(t)&&t<c&&t<=end?(p?.depth_version===2&&Date.parse(p.observed_at)===t?p:days.find(d=>Date.parse(d.observed_at)===t)):null};});
     // One universe for both baseline comparisons. Missing baseline evidence
     // suppresses the three-way cohort, but full observed subsets remain visible.
-    const marks=[...base.map(x=>x.profile),...days.filter(d=>Date.parse(d.observed_at)>Math.max(...base.map(x=>Number.isFinite(x.t)?x.t:-Infinity))&&Date.parse(d.observed_at)<end),latest],series=delistingImpactDex(marks,[0,1,marks.length-1]);
+    const marks=[...base.map(x=>x.profile),...days.filter(d=>Date.parse(d.observed_at)>Math.max(...base.map(x=>Number.isFinite(x.t)?x.t:-Infinity))&&Date.parse(d.observed_at)<end),latest],series=delistingImpactDex(marks,[0,1,marks.length-1],w.impact_baselines?.reference_universe);
     const cex=delistingImpactCex([...base.map(x=>({observed_at:x.b?.observed_at,cutoff:x.c,books:arr(x.r?.baseline_books??x.b?.books)})),{observed_at:w.observed_at,cutoff:Date.parse(data.completed_at||data.observed_at)+1,books:arr(w.books)}]);
     const pre=base.flatMap(x=>{const from=x.c-86400000,original=arr(x.r?.pre_books),fallback=[...arr(w.history),...arr(w.liquidity_daily),x.b].filter(m=>m&&!original.some(r=>Math.floor(Date.parse(r.observed_at)/3600000)===Math.floor(Date.parse(m.observed_at)/3600000))),old=delistingImpactMedian([...original,...fallback],from,x.c,x.venue,x.currency),now=delistingImpactMedian([...arr(w.history),w],Math.floor(end/3600000)*3600000-86400000,Math.floor(end/3600000)*3600000,x.venue,x.currency);return [{...x,old,now}];});
     const status=base.every(x=>x.profile)&&latest?'Comparable pool evidence evaluated below':'Pre-announcement DEX baseline evidence missing';
@@ -1598,7 +1628,9 @@ function delistingImpactReport(){
     return panel('GNS Delisting Watch — Independent Liquidity Monitor','Can decentralized sell capacity offset deteriorating CEX depth? Same native GNS units, but order-book midpoint and pool-relative price targets differ. No claim of executable routed liquidity or market-wide replacement.',
         kpis(kpi('Baseline profiles',base.filter(x=>x.profile).length+' / 2',status),kpi('Current pinned profile',latest?latest.pools.length+' pools':'Unavailable',latest?dt(latest.observed_at):'No exact current historical mark'),kpi('Compensation assessment','Observed subset only','See fixed-cohort offset table; no market-wide verdict'))+
         table(['Baseline','Exact retained observation','DEX profile','Pre-cutoff archive hours'],base,x=>[esc(x.venue),esc(Number.isFinite(x.t)?dt(x.b.observed_at):'Unavailable'),x.profile?arr(x.profile.pools).length+' pools'+(Number.isInteger(x.r?.rpc_recovered_pools)&&x.r.rpc_recovered_pools>0?' · '+x.r.rpc_recovered_pools+' reconstructed at original pins':''):'Unavailable',x.r?fmtHours(x.r.pre_books?.length||0):'Not replayed'])+
-        '<h3>Historical sell capacity · fixed universe</h3><p class="sub">Same pool identities at both pre-announcement baselines and the current snapshot, independently per band. Missing interior observations remain gaps. Full-universe subtotals are displayed separately and are not comparable changes. Native GNS capacity does not require a USD mark; missing USD valuation is not estimated.</p>'+
+        delistingBaselineQuality(base)+delistingExportLinks()+
+        (w.impact_baselines?.reference_universe?.pools?.length?researchDetails('delisting/reference-universe','Frozen baseline pool registry · coverage and observed subset',()=>'<p class="sub">Registry frozen at '+esc(dt(w.impact_baselines.reference_universe.observed_at))+'. The subtotal is not a comparable percentage change unless the same measured pools and method are used.</p>'+table(['Price decline','Reference pools measured now','Observed reference subset GNS'],series,s=>['−'+s.band+'%',s.rows.at(-1).referenceCount+' / '+s.rows.at(-1).referenceTotal,cell(s.rows.at(-1),'reference')])):'<p class="sub">Frozen reference universe unavailable until the original Bitvavo baseline pool registry is recovered.</p>')+
+        '<h3>Historical sell capacity · matched universe</h3><p class="sub">Same pool identities at both pre-announcement baselines and the current snapshot, independently per band. Missing interior observations remain gaps. Full-universe subtotals are displayed separately and are not comparable changes. Native GNS capacity does not require a USD mark; missing USD valuation is not estimated.</p>'+
         table(['Price decline','Fixed pools','Before Bitvavo','Before Binance','Latest fixed GNS','Before Bitvavo full','Before Binance full','Latest full GNS','Latest full pools'],series,s=>['−'+s.band+'%',s.keys.length,cell(s.rows[0],'fixed'),cell(s.rows[1],'fixed'),cell(s.rows.at(-1),'fixed'),cell(s.rows[0],'full'),cell(s.rows[1],'full'),cell(s.rows.at(-1),'full'),s.rows.at(-1)?.count??0])+
         (series.some(s=>s.keys.length)?chartGroup(...series.filter(s=>s.keys.length).map(s=>chart('Fixed DEX sell capacity · −'+s.band+'%',marks.map((m,i)=>({day:m?.observed_at,gns:s.rows[i].fixed})).filter(m=>m.day),'gns',compactAmountLabel,'linear',3600000))):'<p class="empty">Exact pre-announcement DEX profiles are required before computing this comparison. Original archived or block-pinned reconstructed profiles are accepted; later daily observations are not substituted.</p>')+
         researchDetails('delisting/impact-full','Full-universe sell-capacity trends (varying coverage)',()=>chartGroup(...series.filter(s=>s.rows.some(r=>r.full!==null)).map(s=>chart('Full observed DEX sell capacity · −'+s.band+'%',marks.map((m,i)=>({day:m?.observed_at,gns:s.rows[i].full})).filter(m=>m.day),'gns',compactAmountLabel,'linear',3600000))))+
