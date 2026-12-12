@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.22';
+const DASHBOARD_VERSION='5.23';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6600,6 +6600,80 @@ function delistingMarks(rows,hourly,anchor){
     for(const r of rows){const t=Date.parse(r?.observed_at);if(!Number.isFinite(t)||!Number.isFinite(end)||t>end||hourly&&t<end-7*86400000)continue;const key=Math.floor(t/cadence)*cadence,old=marks.get(key);if(!old||t>=Date.parse(old.observed_at))marks.set(key,{...r,day:new Date(key).toISOString()});}
     return [...marks.values()].sort((a,b)=>a.day.localeCompare(b.day));
 }
+// Venue-boundary amounts are exact 18-decimal GNS quantities. No extrapolation,
+// no cross-chain deduplication, and no counting overlapping observations twice.
+function delistingFlowRaw(value,signedValue=false){
+    const text=typeof value==='string'?value:typeof value==='number'&&Number.isSafeInteger(value)?String(value):'';
+    if(signedValue&&text.startsWith('-')){const n=protocolGnsTradeRaw(text.slice(1));return n===null?null:-n;}
+    return protocolGnsTradeRaw(text);
+}
+const delistingFlowNumber=raw=>raw===null?null:Number(raw)/1e18;
+function delistingFlowWindow(r,anchor){
+    const start=Date.parse(r?.from_utc),end=Date.parse(r?.to_utc),lo=r?.from_block,hi=r?.to_block;
+    if(!Number.isFinite(anchor)||!Number.isFinite(start)||!Number.isFinite(end)||start>=end||end>anchor||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||lo<0||hi<=lo)return null;
+    const incoming=delistingFlowRaw(r.inflow_gns),outgoing=delistingFlowRaw(r.outflow_gns),net=delistingFlowRaw(r.net_gns,true),before=delistingFlowRaw(r.balance_before_gns),after=delistingFlowRaw(r.balance_after_gns);
+    const hasBalances=r.balance_before_gns!=null||r.balance_after_gns!=null;
+    const valid=r.status==='reconciled'&&typeof r.scope_id==='string'&&r.scope_id.length>0&&Number.isSafeInteger(r.address_count)&&r.address_count>0&&incoming!==null&&outgoing!==null&&net!==null&&incoming-outgoing===net&&(!hasBalances||before!==null&&after!==null&&after-before===net);
+    return {...r,start,end,lo,hi,incoming,outgoing,net,before,after,valid};
+}
+function delistingVenueFlowEvidence(w,d,venue,observed){
+    const id=venue.toLowerCase(),field=id+'_windows',anchor=Date.parse(observed),current=arr(w[field]),balanceRows=arr(d.rows).filter(r=>r.category==='cex'&&String(r.venue).toLowerCase()===id),networks=[...new Set([...balanceRows.map(r=>r.chain),...current.map(r=>r.chain)].filter(c=>['arbitrum','base','polygon','megaeth','apechain','ethereum'].includes(c)))].sort();
+    const retained=[...arr(w.history).filter(m=>Number.isFinite(Date.parse(m.observed_at))&&Date.parse(m.observed_at)<=anchor).flatMap(m=>arr(m[field])),...current];
+    return networks.map(network=>{
+        const latest=current.filter(r=>r.chain===network),pin=latest.length===1?delistingFlowWindow(latest[0],anchor):null;
+        const expected=balanceRows.filter(r=>r.chain===network),scopeRow=latest.length===1?latest[0]:null,scope=(pin?.valid||scopeRow?.scope_status==='current_cohort_verified')&&typeof scopeRow?.scope_id==='string'&&scopeRow.scope_id&&Number.isSafeInteger(scopeRow.address_count)&&scopeRow.address_count>0&&(!expected.length||expected.length===scopeRow.address_count&&expected.every(r=>r.status==='balance_read'))?scopeRow.scope_id:null;
+        const distinct=new Map(),bad=new Set();let rejected=0;
+        for(const row of retained.filter(r=>r.chain===network)){
+            const r=delistingFlowWindow(row,anchor);if(!r)continue;
+            const key=r.lo+'/'+r.hi, fingerprint=JSON.stringify([r.start,r.end,r.from_block_hash,r.to_block_hash,r.status,r.scope_id,r.address_count,...[r.incoming,r.outgoing,r.net,r.before,r.after].map(x=>x===null?null:String(x)),r.valid]);
+            if(distinct.has(key)){if(distinct.get(key).fingerprint!==fingerprint)bad.add(key);continue;}
+            distinct.set(key,{...r,key,fingerprint});
+        }
+        const all=[...distinct.values()].sort((a,b)=>a.lo-b.lo||a.hi-b.hi);
+        // Reject both sides of any overlapping block or collection-time interval.
+        for(const [startKey,endKey] of [['lo','hi'],['start','end']]){
+            const sorted=[...all].sort((a,b)=>a[startKey]-b[startKey]||a[endKey]-b[endKey]);
+            let furthest=null;
+            for(const r of sorted){if(furthest&&r[startKey]<furthest[endKey]){bad.add(r.key);bad.add(furthest.key);}if(!furthest||r[endKey]>furthest[endKey])furthest=r;}
+        }
+        const accepted=all.filter(r=>{const ok=scope&&r.valid&&r.scope_id===scope&&r.address_count===scopeRow.address_count&&!bad.has(r.key);if(!ok)rejected++;return ok;});
+        const summarize=hours=>{
+            const rows=accepted.filter(r=>r.start>=anchor-hours*3600000&&r.end<=anchor),total=k=>rows.length?rows.reduce((s,r)=>s+r[k],0n):null;
+            return {hours,rows,covered:rows.reduce((s,r)=>s+r.end-r.start,0)/3600000,incoming:total('incoming'),outgoing:total('outgoing'),net:total('net')};
+        };
+        const periods=[summarize(24),summarize(168)],hourly=new Map();
+        for(const r of periods[1].rows){const h=Math.floor(r.end/3600000)*3600000,old=hourly.get(h)||{day:new Date(h).toISOString(),incoming:0n,outgoing:0n,net:0n};for(const k of ['incoming','outgoing','net'])old[k]+=r[k];hourly.set(h,old);}
+        return {network,scope,pin:scope&&pin?.valid&&accepted.some(r=>r.lo===pin.lo&&r.hi===pin.hi)?pin:null,periods,rejected,history:[...hourly.values()].sort((a,b)=>a.day.localeCompare(b.day))};
+    });
+}
+function delistingBalanceEvidence(d,venue,observed){
+    const id='venue:cex:'+venue.toLowerCase(),cohorts=arr(d.custody_cohorts).filter(r=>r.id===id),c=cohorts.length===1?cohorts[0]:null,now=Date.parse(observed),key=c?.coverage_key;
+    const current=c?.complete_configured===true&&key&&Number.isSafeInteger(c.read_count)&&c.read_count>0&&c.read_count===c.expected_count?delistingFlowRaw(c.gns):null;
+    const value=r=>key&&r.cohorts?.[id]?.coverage_key===key?delistingFlowRaw(r.cohorts[id].gns):null;
+    const rows=delistingMarks(arr(d.hourly_history),true,observed), series=rows.map(r=>({...r,value:delistingFlowNumber(value(r))}));
+    // Use actual comparable observation times, not an interpolated 24h/7d anchor.
+    const changes=[24,168].map(hours=>{
+        const candidates=rows.filter(r=>Date.parse(r.observed_at)>=now-hours*3600000&&Date.parse(r.observed_at)<now&&value(r)!==null);
+        const first=candidates[0],before=first?value(first):null;
+        return {hours,first,delta:current!==null&&before!==null?current-before:null,pct:current!==null&&before!==null&&before>0n?100*Number(current-before)/Number(before):null};
+    });
+    return {current,cohort:c,series,changes};
+}
+function delistingOutflowPanel(venue,w,d,observed){
+    const b=delistingBalanceEvidence(d,venue,observed), evidence=delistingVenueFlowEvidence(w,d,venue,observed),bit=venue==='Bitvavo';
+    const amount=v=>v===null?'—':(v!==0n&&Math.abs(delistingFlowNumber(v))<.01?compactAmountLabel(delistingFlowNumber(v)):fmt(delistingFlowNumber(v),2))+' GNS', delta=v=>v===null?'—':(v>0n?'+':'')+amount(v);
+    const period=hours=>{const rows=evidence.map(x=>x.periods.find(p=>p.hours===hours)),known=rows.filter(r=>r.rows.length);return {outgoing:known.length?known.reduce((s,r)=>s+r.outgoing,0n):null,net:known.length?known.reduce((s,r)=>s+r.net,0n):null,coverage:rows.length?`${known.length}/${rows.length} networks · ${rows.map((r,i)=>chain(evidence[i].network)+' '+fmt(r.covered,1)+'/'+hours+'h').join(' · ')}`:'No retained windows'};};
+    const p24=period(24),p7=period(168);
+    const latest=table(['Network','Latest collection interval (reconciled)','Gross GNS out','GNS in','Net GNS'],evidence,x=>[esc(chain(x.network)),x.pin?esc(dt(x.pin.from_utc)+' → '+dt(x.pin.to_utc)):'Unavailable',amount(x.pin?.outgoing??null),amount(x.pin?.incoming??null),delta(x.pin?.net??null)]);
+    const coverage=table(['Network','Period','Gross GNS out','GNS in','Net GNS','Observed hours / requested','Windows'],evidence.flatMap(x=>x.periods.map(p=>({...p,network:x.network}))),r=>[esc(chain(r.network)),r.hours===24?'24h':'7d',amount(r.outgoing),amount(r.incoming),delta(r.net),fmt(r.covered,2)+' / '+r.hours,fmt(r.rows.length,0)]);
+    const charts=chartGroup(chart('Identified '+venue+' GNS balances',b.series,'value',fmt,null,3600000),...evidence.flatMap(x=>[chart(venue+' gross GNS outflow · '+chain(x.network),x.history,r=>delistingFlowNumber(r.outgoing),fmt,null,3600000),chart(venue+' net GNS flow · '+chain(x.network),x.history,r=>delistingFlowNumber(r.net),signed,null,3600000)]));
+    const summary=panel(venue+' on-chain GNS movements','Primary delisting monitor · identified address-boundary flows, not customer withdrawals or proven sales. Gross outflow is distinct from net flow (in minus out).',
+        `<p class="sub">Balance snapshot: ${esc(dt(observed))} · Flow publication: ${esc(dt(w.observed_at))}</p>`+kpis(kpi('Identified '+venue+' GNS',amount(b.current),b.cohort?`${b.cohort.read_count}/${b.cohort.expected_count} address reads${bit?' · attribution partial':''}`:'No comparable cohort'),kpi('Gross GNS out · 24h',amount(p24.outgoing),p24.coverage),kpi('Net GNS flow · 24h',delta(p24.net),'Negative = net outflow · '+p24.coverage),kpi('Gross GNS out · 7d',amount(p7.outgoing),p7.coverage),kpi('Net GNS flow · 7d',delta(p7.net),'Negative = net outflow · '+p7.coverage))+
+        kpis(...b.changes.map(c=>kpi('Balance change · '+(c.hours===24?'24h':'7d'),delta(c.delta),c.delta===null?'No comparable balance':`${signed(c.pct)}${c.pct===null?'':'%'} · from ${dt(c.first.observed_at)}`)))+
+        '<p class="sub">'+esc(bit?'Bitvavo label attribution is partial: configured label sourced from Base, observed address on Arbitrum. ':'')+'Only non-overlapping reconciled intervals entirely within the requested period and matching the current network scope are summed. Network subtotals may include bridge movements; not unique withdrawals. Missing coverage is not zero. Balance changes use the earliest comparable retained mark within each period, not an exact cutoff.</p>'+latest);
+    const history=panel(venue+' GNS outflow & balance history','Hourly retained observations; gross outflow and signed net flow are distinct. Missing intervals are not zero.',charts+researchDetails('delisting/'+venue.toLowerCase()+'/flow-coverage','Outflow coverage by network & period',coverage+`<p class="sub">${evidence.reduce((s,x)=>s+x.rejected,0)} distinct retained windows excluded for scope, conflicts or unavailable evidence. Hourly charts sum retained intervals ending within each hour; not hourly rates.</p>`));
+    return {summary,history};
+}
 function delistingVenueWatch(venue){
     const bit=venue==='Bitvavo',currency=bit?'EUR':'USDT',id=venue.toLowerCase(),cohortId='venue:cex:'+id;
     const w=a().delisting_watch||{},d=a().gns_distribution||{},history=arr(w.history),settings=bit?(w.bitvavo||{}):w,status=settings.spot_market_status||{},schedule=bit?(arr(settings.schedule).length?settings.schedule:bitvavoSchedule):arr(w.schedule),before=settings.pre_announcement_baseline;
@@ -6615,15 +6689,10 @@ function delistingVenueWatch(venue){
     const market=panel(venue+' GNS/'+currency+' · delisting watch','Scheduled deadlines do not establish actual service availability. Market readings are from public APIs.',`<p class="sub">${esc(dataStatus)} · ${link(settings.announcement||(bit?bitvavoNotice:'https://www.binance.com/en/support/announcement/detail/a9b5f94d2f3b4c8c9acf1ce01aae75de'),venue+' announcement')}</p>`+kpis(kpi('Spot trading cutoff',dt(bit?schedule.find(r=>r.service==='Trading stops')?.cutoff_utc:w.spot_cutoff||'2026-12-22T03:00:00Z'),'Scheduled'),kpi(bit?'Deposits close':'Deposit credit ends',dt(schedule.find(r=>r.service===(bit?'Deposits close':'Deposit credit ends'))?.cutoff_utc),'Scheduled'),kpi('Withdrawal cutoff',dt(schedule.find(r=>r.service===(bit?'Withdrawals close':'Scheduled withdrawal cutoff'))?.cutoff_utc),'Scheduled'),...(bit?[kpi('EUR conversion by',schedule.find(r=>r.service==='EUR conversion by')?.cutoff_utc||'—','Best effort')]:[]),kpi('Spot symbol status',symbol,status.status==='observed'?dt(status.observed_at):'No verified symbol reading'))+kpis(kpi('Midpoint',price(q(bin,'midpoint')),bin?.status==='observed'?dt(bin.observed_at):'Book unavailable'),kpi('24h quote volume',amount(q(tick,'volume_quote')),tick?.status==='observed'?dt(tick.observed_at):'Ticker unavailable'),kpi('Bid depth within 2%',amount(q(bin,'sell_quote')),band(bin,'sell_quote'),'Bid depth is the quote value of visible buy orders within 2% of midpoint. Zero can occur when the spread exceeds 4%.'),kpi('Ask depth within 2%',amount(q(bin,'buy_quote')),band(bin,'buy_quote'),'Ask depth is the quote value of visible sell orders within 2% of midpoint. Zero can occur when the spread exceeds 4%.'),kpi('Bid–ask spread',pct(q(bin,'spread_pct')),'Observed book'),kpi('Identified '+venue+' GNS',fmt(balanceOK?currentCohort.gns:null,2),currentCohort?`${currentCohort.read_count}/${currentCohort.expected_count} address reads${bit?' · attribution partial':''}`:'No comparable cohort','On-chain balances only; not all exchange holdings, customer balances or market-maker inventory. '+(bit?'The configured Bitvavo label is sourced from Base but the balance is on Arbitrum; ownership on Arbitrum is not independently verified.':''))));
     const metricRows=[['24h volume ('+currency+')','volume_quote',fmt],['Bid depth ('+currency+')','sell_quote',fmt],['Ask depth ('+currency+')','buy_quote',fmt],['Spread','spread_pct',pct],['Midpoint ('+currency+')','midpoint',v=>fmt(v,6)]];
     const marks=delistingMarks([...history,w],true,data.observed_at);
-    const cohortHistory=delistingMarks(arr(d.hourly_history),true,data.observed_at);
-    const cohortValue=r=>key&&r.cohorts?.[cohortId]?.coverage_key===key?num(r.cohorts[cohortId].gns):null;
     const bookCharts=(rs,cadence)=>chartGroup(chart(venue+' bid depth ('+currency+')',rs,x=>q(book(x),'sell_quote'),fmt,null,cadence),chart(venue+' ask depth ('+currency+')',rs,x=>q(book(x),'buy_quote'),fmt,null,cadence),chart(venue+' spread',rs,x=>q(book(x),'spread_pct'),pct,null,cadence),chart(venue+' midpoint ('+currency+')',rs,x=>q(book(x),'midpoint'),v=>fmt(v,6),null,cadence),chart(venue+' rolling 24h volume ('+currency+')',rs,x=>q(ticker(x),'volume_quote'),fmt,null,cadence));
-    const charts=panel('Delisting trends · '+venue+' · 7d','Hourly retained snapshots, not exchange candles. Depth is the returned book, potentially a lower bound. Rolling 24h volume observations must not be summed.',`<p class="sub">${marks.length} hourly marks · gaps ≠ zero</p>`)+bookCharts(marks,3600000)+chartGroup(chart('Identified '+venue+' GNS balances',cohortHistory,cohortValue,fmt,null,3600000),...(bit?[]:[chart('GNS reference price (USD)',cohortHistory,'price_usd',v=>'$'+fmt(v,6),null,3600000)]));
-    const windows=arr(bit?w.bitvavo_windows:w.binance_windows),flowCharts=chartGroup(...windows.filter(x=>x.scope_id&&x.status==='reconciled').map(x=>{
-        const historyWindows=delistingMarks(marks.flatMap(m=>arr(bit?m.bitvavo_windows:m.binance_windows).filter(r=>r.chain===x.chain&&r.scope_id===x.scope_id).map(r=>({...r,observed_at:r.to_utc}))).concat({...x,observed_at:x.to_utc}),true,data.observed_at);
-        return chart(venue+' net GNS flow · '+chain(x.chain),historyWindows,r=>r.status==='reconciled'?r.net_gns:null,signed,null,3600000);
-    }));
-    const trends=panel(venue+' on-chain GNS movements','Reconciled address-boundary transfers, not account-level deposits or withdrawals. Net GNS per retained interval, not hourly rates.',windows.some(x=>x.scope_id&&x.status==='reconciled')?flowCharts:'<p class="sub">No comparable flow observations.</p>')+charts;
+    const trends=panel('Delisting trends · '+venue+' · 7d','Hourly retained snapshots, not exchange candles. Depth is the returned book, potentially a lower bound. Rolling 24h volume observations must not be summed.',`<p class="sub">${marks.length} hourly marks · gaps ≠ zero</p>`)+bookCharts(marks,3600000)+(!bit?chart('GNS reference price (USD)',delistingMarks(arr(d.hourly_history),true,data.observed_at),'price_usd',v=>'$'+fmt(v,6),null,3600000):'');
+    const windows=arr(bit?w.bitvavo_windows:w.binance_windows);
+    const outflows=delistingOutflowPanel(venue,w,d,data.observed_at);
     const details=()=>{
     const baseline=panel(venue+' · since announcement','Compare like-for-like venue observations. A depth change is shown only when both returned bands are covered.',`<p class="sub">${pre?'Pre-announcement observation: '+esc(dt(before.observed_at)):'No pre-announcement '+venue+' book.'} · Not necessarily immediately before the announcement.</p>`+table(['Metric','Before announcement','Latest','Change'],metricRows,([label,k,format])=>{const x=q(k==='volume_quote'?tick:bin,k),y=q(k==='volume_quote'?ticker(before):pre,k),isDepth=k==='sell_quote'||k==='buy_quote',covered=!isDepth||[bin,pre].every(b=>b?.[k==='sell_quote'?'sell_band_covered':'buy_band_covered']===true),delta=covered?change(x,y):null;return [esc(label),esc(format(y)),esc(format(x)),esc(delta===null?'—':signed(delta)+'%')];}));
     const flows=panel(venue+' transfer windows','Reconciled address-boundary transfers; not account-level deposits or withdrawals.',table(['Network','From','To','GNS in','GNS out','Net GNS','To configured wallets','Status'],windows,x=>[esc(chain(x.chain)),esc(dt(x.from_utc)),esc(dt(x.to_utc)),fmt(x.status==='reconciled'?x.inflow_gns:null),fmt(x.status==='reconciled'?x.outflow_gns:null),fmt(x.status==='reconciled'?x.net_gns:null),fmt(x.status==='reconciled'?x.treasury_inflow_gns:null),esc(x.status)])+researchDetails(bit?'delisting/bitvavo/balances':'delisting/balances','Identified '+venue+' addresses',()=>table(['Network','Address','GNS balance','Status','Label source'],balances,r=>[esc(chain(r.chain)),addressLink(r.chain,r.address,r.address),fmt(r.status==='balance_read'?r.balance_gns:null,4),esc(r.status),r.source?link(r.source,'Source'):'—']))+researchDetails(bit?'delisting/bitvavo/transfers':'delisting/transfers','Direct transfers involving configured wallets',`<p class="sub">Direct observed transfers only; do not establish beneficial ownership or recovery of market-making capital.</p>`+table(['Network','Asset','Sender','Receiver','Raw units','Transaction'],[...windows.filter(x=>x.status==='reconciled').flatMap(x=>arr(x.treasury_candidates).map(t=>({...t,chain:x.chain,symbol:'GNS'}))),...arr(bit?[]:w.stablecoin_windows).filter(x=>x.status==='direct_logs_observed').flatMap(x=>arr(x.tokens).flatMap(t=>arr(t.events).map(e=>({...e,chain:x.chain,symbol:t.symbol}))))],x=>[esc(chain(x.chain)),esc(x.symbol),addressLink(x.chain,x.sender),addressLink(x.chain,x.recipient),esc(x.raw_amount),txLink(x.chain,x.tx)])+(bit?'':table(['Stablecoin scan network','Status','Start block','End block'],arr(bit?[]:w.stablecoin_windows),x=>[esc(chain(x.chain)),esc(x.status),fmt(x.from_block,0),fmt(x.to_block,0)]))));
@@ -6632,13 +6701,13 @@ function delistingVenueWatch(venue){
     const timeline=bit?panel('Bitvavo deadlines','Scheduled deadlines, not observed service availability. Remaining balances are converted to EUR on a best-effort basis.',table(['Service','Deadline'],schedule,r=>[esc(r.service),esc(r.cutoff_utc?.length===10?r.cutoff_utc:dt(r.cutoff_utc))])+`<p class="sub">${link(bitvavoHelp,'Withdrawal & conversion instructions')}</p>`):delistingTimeline();
     return flows+timeline+baseline+fills+researchDetails(bit?'delisting/bitvavo/daily':'delisting/daily','Daily market history',()=>bookCharts(delistingMarks([...arr(w.liquidity_daily),...history,w],false,data.observed_at),86400000));
     };
-    return {market,trends,details};
+    return {market,outflows,trends,details};
 }
 function delistingWatch(){
     const w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
     const alternatives=panel('Alternative GNS spot venues','Observed books and rolling 24h volumes. USDT and EUR values are not interchangeable. DEX pool volumes are not global coverage.',table(['Venue','Currency','Bid depth ±2%','Ask depth ±2%','Spread','24h quote volume','Book observation'],books.filter(b=>!['Binance','Bitvavo'].includes(b.venue)),b=>[esc(b.venue),esc(b.quote_currency),fmt(q(b,'sell_quote')),fmt(q(b,'buy_quote')),pct(q(b,'spread_pct')),fmt(q(tickers.find(t=>t.venue===b.venue&&t.quote_currency===b.quote_currency),'volume_quote')),esc(b.status==='observed'?dt(b.observed_at):b.status)])+researchDetails('delisting/dex-volume','Observed DEX pool volumes',table(['DEX pool','Reported 24h volume (USD)'],pools,p=>[esc(chain(p.chain)+' · '+p.pair)+' '+addressLink(p.chain,p.address,'Pool'),usd(p.reported_volume_24h_usd)])));
     const bit=delistingVenueWatch('Bitvavo'),bin=delistingVenueWatch('Binance');
-    return bit.market+bin.market+bit.trends+bin.trends+researchDetails('delisting/bitvavo/watch','Bitvavo details & execution',bit.details)+researchDetails('delisting/binance/watch','Binance details & execution',bin.details)+dexExecutionPrices(w.dex_notional_quotes)+alternatives+delistingHistoryCoverage()+`<p class="sub">Related: <a href="#treasury">Treasury</a> · <a href="#vaults">Vaults</a> · <a href="#timelocks">Governance</a>.</p>`;
+    return bit.outflows.summary+bin.outflows.summary+bit.outflows.history+bin.outflows.history+bit.market+bin.market+bit.trends+bin.trends+researchDetails('delisting/bitvavo/watch','Bitvavo details & execution',bit.details)+researchDetails('delisting/binance/watch','Binance details & execution',bin.details)+dexExecutionPrices(w.dex_notional_quotes)+alternatives+delistingHistoryCoverage()+`<p class="sub">Related: <a href="#treasury">Treasury</a> · <a href="#vaults">Vaults</a> · <a href="#timelocks">Governance</a>.</p>`;
 }
 function vaultDelistingRisk(){
     const w=a().delisting_watch||{},v=arr(w.vaults),p=num(w.reference_price_usd),scenarios=[0.25,0.20,0.15,0.10,0.05],sends=w.collateral_send_summary||{};
