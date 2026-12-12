@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.78: support expanded worker registry and dynamic reference totals; production validation pending.
+
 - [x] v6.77: add dedicated monitoring and recovery tab; production validation pending.
 
 - [x] v6.76: validate standalone news navigation and Delisting Watch deep links; production validation pending.

@@ -1139,23 +1139,25 @@ function recoverySchedulingPanel(rows,incomplete,names){
 function recoveryWorkerPanel(){
     const p=a().recovery_health;
     if(p?.schema!==1)return panel('Recovery workers','Observed local wrapper outcomes.','<p class="sub">No worker report in this snapshot. Update Monitor and publish fresh metrics.</p>');
-    const names={hourly:'Hourly collection',revenue:'Independent revenue',revenue_enrichment:'Collateral enrichment',vault_boundaries:'Vault boundaries',history:'General history',dex_liquidity:'DEX liquidity',dex_swaps:'DEX swaps and fees',withdrawals:'Vault withdrawals',nft_identity:'NFT identity',nft_claims:'NFT claims',vault_flows:'Protocol vault flows',vault_investment:'Vault reconciliation',publication:'On-demand publication'};
+    const names={hourly:'Hourly collection',revenue:'Independent revenue',revenue_enrichment:'Collateral enrichment',vault_boundaries:'Vault boundaries',history:'General history',dex_liquidity:'DEX liquidity',dex_swaps:'DEX swaps and fees',withdrawals:'Vault withdrawals',nft_identity:'NFT identity',nft_claims:'NFT claims',vault_flows:'Protocol vault flows',vault_investment:'Vault reconciliation',publication:'On-demand publication',development_fees:'Development fees',cex_depth_samples:'CEX depth samples',delisting_rpc_recovery:'Delisting outflows',delisting_dex_baseline:'Delisting DEX baseline',dex_fees:'DEX fee recovery',capital_migration:'Capital migration',financial_refresh:'Financial refresh',settlement_events:'Settlement events'};
     const outcomes={success:'Success',failed:'Failed',skipped_lock:'Lock skipped',unfinished:'Unfinished',not_observed:'Not observed'};
     const cadence={recent_attempt:'Recent attempt',delayed_attempt:'Delayed attempt',not_observed:'Not observed',on_demand:'On demand'};
     const valid=v=>Number.isSafeInteger(v)&&v>=0;
     const rows=arr(p.workers).filter(r=>r&&Object.hasOwn(names,r.worker));
     const unique=new Set(rows.map(r=>r.worker));
-    const available=p.directory_status==='available'&&rows.length===13&&unique.size===13;
+    const registryOk=(rows.length===13&&Object.keys(names).slice(0,13).every(k=>unique.has(k))||rows.length===21&&Object.keys(names).every(k=>unique.has(k)))&&unique.size===rows.length&&arr(p.workers).length===rows.length;
+    const available=p.directory_status==='available'&&registryOk;
     const countsOk=available&&rows.every(r=>valid(r.attempts_24h)&&['success','failed','skipped_lock','unfinished'].every(k=>valid(r.outcomes_24h?.[k]))&&['success','failed','skipped_lock','unfinished'].reduce((n,k)=>n+r.outcomes_24h[k],0)===r.attempts_24h);
     const incomplete=!available||p.unreadable_journals!==0||p.omitted_journals!==0||!countsOk;
-    const scheduled=rows.filter(r=>r.worker!=='publication');
+    const scheduled=rows.filter(r=>valid(r.reference_attempts_24h)&&r.reference_attempts_24h>0);
+    const reference=scheduled.reduce((n,r)=>n+r.reference_attempts_24h,0);
     const total=countsOk?scheduled.reduce((n,r)=>n+r.attempts_24h,0):null;
     const count=k=>countsOk?rows.reduce((n,r)=>n+r.outcomes_24h[k],0):null;
     const elapsed=v=>valid(v)?fmt(v/60,1)+' min':'—';
     const age=v=>valid(v)?fmt(v/3600,1)+' h':'—';
     return panel('Recovery workers','Seven-day retained wrapper observations; reference cadence is the example schedule, not the installed crontab.',
         '<p class="sub">Report built '+esc(dt(p.observed_at))+' · '+(incomplete?'Incomplete journal evidence':'Recent journals inspected')+' · '+esc(fmt(p.unreadable_journals,0))+' unreadable · '+esc(fmt(p.omitted_journals,0))+' omitted</p>'+
-        kpis(kpi('Scheduled worker attempts',total===null?'—':fmt(total,0)+' / 96','Observed / reference · rolling 24h'),kpi('Successful attempts',fmt(count('success'),0),'All workers · 24h'),kpi('Failed attempts',fmt(count('failed'),0),'All workers · 24h'),kpi('Lock-skipped attempts',fmt(count('skipped_lock'),0),'All workers · 24h'))+
+        kpis(kpi('Registered workers',registryOk?fmt(rows.length,0):'—','Recognized report registry'),kpi('Observed workers',available?fmt(rows.filter(r=>r.latest_status!=='not_observed').length,0):'—','Retained journals'),kpi('Scheduled worker attempts',total===null?'—':fmt(total,0)+' / '+fmt(reference,0),'Workers with reference cadence · rolling 24h'),kpi('Successful attempts',fmt(count('success'),0),'All workers · 24h'),kpi('Failed attempts',fmt(count('failed'),0),'All workers · 24h'),kpi('Lock-skipped attempts',fmt(count('skipped_lock'),0),'All workers · 24h'))+
         table(['Worker','Reference interval','Attempts / reference (24h)','OK / Failed / Locked / Unfinished','Latest attempt','Cadence at report','Latest started','Last success','Success age at report','Latest elapsed'],rows,r=>[esc(names[r.worker]),r.reference_interval_hours==null?'On demand':esc(fmt(r.reference_interval_hours,0)+' h'),countsOk?esc(fmt(r.attempts_24h,0)+(valid(r.reference_attempts_24h)?' / '+fmt(r.reference_attempts_24h,0):'')):'—',countsOk?esc(['success','failed','skipped_lock','unfinished'].map(k=>fmt(r.outcomes_24h[k],0)).join(' / ')):'—',esc(outcomes[r.latest_status]||'Unknown'),esc(cadence[r.cadence]||'Unknown'),esc(dt(r.latest_started_at)),esc(dt(r.last_success_at)),esc(age(r.last_success_age_seconds)),esc(elapsed(r.latest_elapsed_seconds))])+
         recoverySchedulingPanel(rows,incomplete,names)+
         '<p class="sub">An unfinished hourly attempt is expected during its own dashboard build; its final outcome appears on a later build. Unfinished may also mean interrupted. An absent journal is not proof of a missed cron invocation. Successful attempts do not establish recovered blocks or financial completeness. See <a href="#sources/history">Historical coverage</a> for data gaps.</p>');
