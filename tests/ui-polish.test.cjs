@@ -66,9 +66,9 @@ assert.equal(run(`fundNewsToday([{timestamp:1797076800},{timestamp:1796990400}],
 
 assert.equal(run(`fundNewsToday([{timestamp:1797076800}],1797080400000,"2026-12-12T11:00:00Z").length`),0);
 
-assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1,raw:"2"}],[{chain:"base",transaction:"x",log_index:1,raw:"2",receipt:true}]).length`),1);
+assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"0x"+"a".repeat(64),log_index:1,raw:"2"}],[{chain:"base",transaction:"0x"+"a".repeat(64),log_index:1,raw:"2",receipt:true}]).length`),1);
 
-assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1,raw:"2"}],[{chain:"base",transaction:"x",log_index:1,raw:"3"}]).length`),0);
+assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"0x"+"a".repeat(64),log_index:1,raw:"2"}],[{chain:"base",transaction:"0x"+"a".repeat(64),log_index:1,raw:"3"}]).length`),0);
 
 assert.match(run(`news.toString()`),/newsView==='funds'/);
 
@@ -81,3 +81,5 @@ assert.match(run(`fundNewsClaimPanel.toString()`),/governance_claim/);
 assert.equal(run(`fundNewsExecutedRows([["base",{controllers:[{address:"x",operations:[{id:"y",status:"executed"}]}]}]]).length`),0);
 
 assert.match(run(`fundNewsSupplyRows.toString()`),/walletKnownToken/);
+
+assert.equal(run(`fundNewsMerge([{chain:"base",transaction:"x",log_index:1}],[]).length`),0);

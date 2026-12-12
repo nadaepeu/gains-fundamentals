@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.23';
+const DASHBOARD_VERSION='6.24';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6618,7 +6618,8 @@ function fundNewsWalletRows(report){
 function fundNewsMerge(walletRows,receiptRows){
     const rows=new Map(),conflicts=new Set();
     for(const r of [...walletRows,...receiptRows]){
-        const k=[r.chain,r.transaction,r.log_index].join('/'),old=rows.get(k);
+        if(!r.chain||!/^0x[0-9a-f]{64}$/i.test(r.transaction||'')||!Number.isSafeInteger(r.log_index)||r.log_index<0)continue;
+        const k=[r.chain,r.transaction.toLowerCase(),r.log_index].join('/'),old=rows.get(k);
         if(old&&['from','to','token','raw','decimals','timestamp'].some(f=>old[f]!==r[f])){conflicts.add(k);continue;}
         rows.set(k,old?{...old,vault:r.vault||old.vault,receipt:r.receipt||old.receipt}:{...r});
     }
