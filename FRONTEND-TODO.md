@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.33: show DEX network and venue coverage by trade direction; production validation pending.
+
 - [x] v6.32: identify contributing and unavailable CEX pairs by selected band; production validation pending.
 
 - [x] v6.31: fix escaped HTML in market volume KPI values; production validation pending.

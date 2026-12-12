@@ -1423,9 +1423,14 @@ function spotCoverageLine(rows,type,band){
     const group=spotVenueCoverage(rows,type,band),labels=side=>group.filter(r=>r[side]).map(r=>r.label).join(', ')||'None',missing=group.filter(r=>!r.buy&&!r.sell).map(r=>r.label).join(', ')||'None';
     return `<p class="sub"><strong>${esc(type)} coverage:</strong> Buy: ${esc(labels('buy'))} · Sell: ${esc(labels('sell'))} · Neither side: ${esc(missing)}.</p>`;
 }
+function spotDexCoverage(rows,band){
+    const groups=new Map();for(const r of spotVenueCoverage(rows,'DEX',band)){const key=JSON.stringify([r.source.chain,r.source.venue||'Unknown DEX']),g=groups.get(key)||{chain:r.source.chain,venue:r.source.venue||'Unknown DEX',total:0,buy:0,sell:0};g.total++;if(r.buy)g.buy++;if(r.sell)g.sell++;groups.set(key,g);}
+    return [...groups.values()].sort((a,b)=>a.chain.localeCompare(b.chain)||a.venue.localeCompare(b.venue));
+}
+function spotDexCoveragePanel(rows,band){const groups=spotDexCoverage(rows,band);return groups.length?'<h3>DEX coverage by network and venue</h3>'+table(['Network','Venue','Buy pools','Sell pools'],groups,r=>[esc(chain(r.chain)),esc(r.venue),r.buy+'/'+r.total,r.sell+'/'+r.total]):'<p class="sub">No identified DEX pool observations.</p>';}
 function spotOverviewComparison(depth,rows=[]){
     const quotes=x=>Object.entries(x.quotes||{}).map(([k,v])=>vaultAmount(v,k)).join(' · ')||'—';
-    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side];return [side==='buy'?'Buy cost · +'+depth.band+'%':'Sale proceeds · −'+depth.band+'%',quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band):''));
+    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side];return [side==='buy'?'Buy cost · +'+depth.band+'%':'Sale proceeds · −'+depth.band+'%',quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band)+spotDexCoveragePanel(rows,depth.band):''));
 }
 function gnsSpotMarketsOverview(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=arr(d.rows),price=num(audit().valuation?.price_usd),supply=num(audit().four_chain_effective_supply);

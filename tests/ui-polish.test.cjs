@@ -95,3 +95,5 @@ assert.equal(run(`ROUTE_REQUIRED_FIELDS.news.includes("timelocks")`),true);
 assert.match(run(`spotOverviewVolumeText("CEX",{},{ticker_rows:[{venue:"X",quote_currency:"USDT",status:"observed",volume_quote:486031}]})`),/486\.03K USDT/);assert.doesNotMatch(run(`spotOverviewVolumeText("DEX",{},{dex_volume_pools:[{chain:"base",address:"0x"+"a".repeat(40),reported_volume_24h_usd:196280}]})`),/&lt;span|vault-amount/);
 
 assert.match(run(`spotCoverageLine([{type:"CEX",label:"Binance",depth:(b,s)=>s==="buy"?{g:0}:null},{type:"CEX",label:"MEXC",depth:()=>null}],"CEX",2)`),/Buy: Binance · Sell: None · Neither side: MEXC/);
+
+assert.equal(run(`spotDexCoverage([{type:"DEX",source:{chain:"base",venue:"X"},depth:(b,s)=>s==="sell"?{g:0}:null}],2)[0].sell`),1);
