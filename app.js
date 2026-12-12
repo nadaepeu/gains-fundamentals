@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.98';
+const DASHBOARD_VERSION='5.99';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6963,7 +6963,7 @@ function historicalCompletionPanel(){
         '<p class="sub">These statistics reflect the last published data, not a live view of local SQLite databases. Worker outcomes are under Collection; detailed block ranges and missing hours are below. All target means the source-defined requested range, never assumed protocol lifetime.</p>');
 }
 
-function historicalCoverageDashboard(){return historicalCompletionPanel()+recoveryProgressPanel()+historicalIndexPanel()+historicalHourlyPanel()+historicalOtherPanel()+historicalIndependentPanel();}
+function historicalCoverageDashboard(){return historicalCompletionPanel()+researchDetails('sources/history-recovery','Recovery progress and indexes',()=>recoveryProgressPanel()+historicalIndexPanel())+researchDetails('sources/history-hourly','Hourly historical coverage',()=>historicalHourlyPanel())+researchDetails('sources/history-other','Other and independent historical evidence',()=>historicalOtherPanel()+historicalIndependentPanel());}
 function recoverySchedulingPanel(rows,incomplete,names){
     const labels={review_lock_contention:'Review lock contention',review_failures:'Review failures',review_runtime:'Review runtime'}, statuses={on_demand:'On demand',insufficient_evidence:'Insufficient evidence',no_flag:'No threshold crossed',review:'Review recommended'};
     const valid=v=>Number.isSafeInteger(v)&&v>=0, minute=v=>valid(v)?fmt(v/60,1)+' min':'—';
