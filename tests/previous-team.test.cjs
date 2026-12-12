@@ -57,3 +57,24 @@ arb.indexed_discovery.outcomes={matched:1,reviewed_without_match:0,pending_unatt
 html=run('developmentFeeClaimsPanel("arbitrum")');assert.match(html,/Matched receipt candidates/);assert.match(html,/Reviewed without match/);assert.match(html,/RPC unavailable/);assert.match(html,/Older retry/);
 arb.indexed_discovery.outcomes.failures={'<script>':1};html=run('developmentFeeClaimsPanel("arbitrum")');assert.match(html,/Invalid hint outcome evidence/);assert.doesNotMatch(html,/<script>/);
 console.log('Indexed hint outcomes and sanitized retry reasons passed.');
+// Reproduce the large native amounts in the production screenshot. KPI values
+// must be plain display text, while the exact amount remains in a title.
+for(const [network,record,raw,label] of [
+    ['polygon',h,'73385570017070987361809','73.39K'],
+    ['arbitrum',arb,'852052583966330114500000','852.05K']
+]){
+    delete record.monthly_candidates;delete record.indexed_discovery;
+    record.rows=[{...row(10,1),development_dai_raw:raw,governance_dai_raw:'0'}];record.retained_candidates=1;
+    html=run(`developmentFeeClaimsPanel('${network}')`);
+    assert.doesNotMatch(html,/&lt;span class=&quot;vault-amount/);
+    const values=[...html.matchAll(/<div class="label">(Development fund · observed DAI|Governance fund · observed DAI)<\/div><div title="([^"]+)" class="value[^>]*>([^<]+)<\/div>/g)];
+    assert.equal(values.length,2);assert.equal(values[0][3],label);assert.equal(values[0][2],raw.slice(0,-18)+'.'+raw.slice(-18));
+    assert.equal(values[1][3],'0');assert.equal(values[1][2],'0.000000000000000000');
+    assert.match(html,new RegExp('class="vault-amount" data-sort-number="[^\"]+" title="'+values[0][2].replace('.','\\.')+' DAI">'+label.replace('.','\\.')+' DAI</span>'));
+    record.rows=[];record.retained_candidates=0;html=run(`developmentFeeClaimsPanel('${network}')`);
+    assert.match(html,/Development fund · observed DAI<\/div><div class="value"[^>]*>—<\/div>/);
+}
+html=run('apeMappingDetails({observed_gateway_balance_gns:"12345.678901234567890123"})');
+assert.match(html,/title="12345\.678901234567890123" class="value[^>]*>12\.35K<\/div>/);
+assert.doesNotMatch(html,/&lt;span class=&quot;vault-amount/);
+console.log('Development and governance DAI KPI rendering, compact tables, exact tooltips, zero versus missing and gateway balance passed.');

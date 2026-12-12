@@ -419,7 +419,7 @@ function apeMappingDetails(b){
     const rows=[['Active gateway','arbitrum',b.gateway,b.active_gateway,'active_gateway'],['Mapped child token','apechain',b.child_token,b.mapped_child,'mapped_child'],['Child-reported root','arbitrum',b.root_token,b.mapped_root,'mapped_root']];
     const status=r=>addressKey(r[3])&&addressKey(r[2])?(addressKey(r[3])===addressKey(r[2])?'Matched':'Mismatch'):'Unavailable';
     return '<details class="holdings-detail"><summary>Canonical mapping evidence</summary>'+table(['Check','Configured','Observed','Status'],rows,r=>[esc(r[0]),addressKey(r[2])?assetContractCell(r[1],r[2],r[2].slice(0,8)+'…'+r[2].slice(-4)):'—',addressKey(r[3])?assetContractCell(r[1],r[3],r[3].slice(0,8)+'…'+r[3].slice(-4)):'—',esc(status(r))])+
-        kpis(kpi('Observed gateway balance',vaultAmount(b.observed_gateway_balance_gns),'GNS · diagnostic only'))+'<p class="sub">A gateway balance is not attributed to the configured child until all mappings match. An alternate address is not automatically adopted.</p></details>';
+        kpis(tokenKpi('Observed gateway balance',b.observed_gateway_balance_gns,'GNS · diagnostic only'))+'<p class="sub">A gateway balance is not attributed to the configured child until all mappings match. An alternate address is not automatically adopted.</p></details>';
 }
 // A pinned contract balance is custody evidence, not beneficial ownership.
 function apeCustodyDetails(au){

@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.38: Correct escaped amount markup in development-fund and gateway KPIs; compact DAI tables retain exact native amounts and numeric sorting.
+
 - [x] v5.37: Separate indexed hint matches, reviewed without matches, first reviews and retry obstacles; old publications supported.
 
 - [x] v5.36: Separate indexed claim-discovery and RPC evidence progress on the previous-team panels; validated scope, counters and snapshot pin. No indexed hints counted as payments.
