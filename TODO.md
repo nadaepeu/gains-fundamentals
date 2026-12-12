@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.65: Show treasury component arithmetic residual only for comparable complete marks; production validation pending.
+
 - [x] v5.64: Distinguish outgoing scan incompleteness from wholly unscanned ranges; production validation pending.
 
 - [x] v5.63: Expose development receipt observation spans by network; production validation pending.

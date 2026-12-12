@@ -20,3 +20,5 @@ assert.equal(run('let marks=new Map([[JSON.stringify(["2026-12-09","arbitrum",tr
 assert.equal(run('cumulative.at(-1).buyCount'),2);assert.equal(run('cumulative.at(-1).buyPriced'),1);assert.equal(run('cumulative.at(-1).sell'),3);
 assert.equal(run('protocolGnsCumulativeUsd([trades[0],trades[0]],marks).length'),0);
 console.log('Treasury composition: matching registry, exact GNS, missing marks and cumulative priced subset passed.');
+
+assert.equal(run(`treasuryMovementResidual({status:"comparable_identified_marks",change_usd:10,components:{a:4,b:5}},[["A","a"],["B","b"]])`),1);assert.equal(run(`treasuryMovementResidual({status:"comparable_identified_marks",change_usd:10,components:{a:4}},[["A","a"],["B","b"]])`),null);
