@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.26';
+const DASHBOARD_VERSION='6.27';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6655,7 +6655,7 @@ function dailyFundNewsPanel(){
     const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
     return panel(selected==='today'?"Today's fund movements":'Fund movements · '+selected,'Observed supported-token transfers involving identified DAO treasury or operating wallets, and retained vault collateral receipts, using your local calendar day. OC purpose and expenditure are not inferred.',
         controls+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
-        fundNewsTotalsPanel(rows)+(rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
+        `<p class="sub">${rows.length} retained movements · ${evidence.conflicts} conflicting collateral log identities excluded · Wallet archive ${Array.isArray(report?.events)?'available':'unavailable'} · Collateral receipt archive ${evidence.receiptAvailable?'available':'unavailable'}. Availability does not imply full-day coverage.</p>`+fundNewsTotalsPanel(rows)+(rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
 }
 function fundNewsClaimRows(){return arr(recentFundGovernance?.events).filter(r=>r.kind==='claim'&&r.role==='governance_claim');}
 function fundNewsLegacyRows(){return ['polygon','arbitrum'].flatMap(network=>arr(developmentFeeEvidence(network).rows).map(r=>({...r,chain:network})));}

@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.27: expose daily fund evidence availability and collateral conflicts; production validation pending.
+
 - [x] v6.26: recognize known wallet recipients on retained vault receipts; production validation pending.
 
 - [x] v6.25: include claim and execution-only dates in fund news selector; production validation pending.
