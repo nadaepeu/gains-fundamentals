@@ -35,3 +35,5 @@ assert.equal(run(`siloDailyHistory([],"2026-12-12").length`),0);
 assert.ok(run(`distribution.toString().indexOf("depthPanel+researchDetails")>=0`));
 
 assert.match(run(`historicalCoverageDashboard.toString()`),/sources\/history-recovery/);
+
+assert.match(run(`distribution.toString()`),/cex\/custody/);

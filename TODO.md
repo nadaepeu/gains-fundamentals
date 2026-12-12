@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.00: separate exchange custody from spot-market summary; production validation pending.
+
 - [x] v5.99: consolidate historical coverage and defer detailed recovery tables; production validation pending.
 
 - [x] v5.98: prioritize CEX order-book liquidity and defer comparison details; production validation pending.
