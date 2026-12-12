@@ -3,6 +3,7 @@
 Maintain with each release; distinguish implementation from live verification.
 
 ## P0 — accuracy and usability
+- [x] v5.20: Align default DEX workbench with four core chains; retain explicit ApeChain selection. Show actual LP/swap scan envelopes, ±5% and +50% common target presets, fixed-cohort full inventory charts, matched two-sided historical depth ratio and observed LP net/cumulative and swap buy/sell series. Historical backfill and reserve-only cumulative plots remain open.
 - [x] v5.19: Show timelock snapshot timestamp and latest indexed terminal operation batches directly on the active page, distinguish matching terminal events from state-only observations and never infer collateral transfers. Live verification pending.
 - [x] v5.18: Upgrade Pages and Python setup actions to Node 24-compatible majors, explicitly select Node 24 for build/tests, and make official release deduplication and date-window regression independent of live metrics. Hosted deployment verification pending.
 - [x] v5.17: Cumulative observed asks and bids by target price for aggregated priced tick/bin profiles and individual concentrated/Liquidity Book pools, with gross GNS and quote legs, native/marked scales and price inspection. Not executable routing; no inferred gaps, fees or unseen liquidity. Production browser validation pending.
