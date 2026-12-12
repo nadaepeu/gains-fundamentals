@@ -21,3 +21,5 @@ assert.match(run(`workerScanProgressPanel([{worker:"dex_liquidity",scan_progress
 ctx.report.workers[0].unfinished_over_reference_budget=true;assert.match(run("recoveryWorkerPanel()"),/Over reference budget/);ctx.report.workers[0].scheduling={finished_7d:3,success_samples_7d:0,skipped_lock_7d:3,failed_7d:0,consecutive_lock_skips:3,signals:["review_consecutive_lock_skips"]};assert.match(run("recoveryWorkerPanel()"),/Review consecutive lock skips/);
 
 assert.match(run(`migrationReconciliationPanel({market_availability:[{venue:"Binance",pair:"GNS/USDT",status:"unavailable"}]})`),/Market-wide replacement percentage unavailable/);
+
+assert.match(run(`recoveryChainWorkerPanel({chain_workers:[{worker:"development_fees",chain:"arbitrum",attempts_24h:2,latest_status:"success"}]})`),/Development fees/);assert.doesNotMatch(run(`recoveryChainWorkerPanel({chain_workers:[{worker:"development_fees",chain:"private-host"}]})`),/private-host/);assert.match(run(`recoveryChainWorkerPanel({chain_workers:[{worker:"development_fees",chain:"base"},{worker:"development_fees",chain:"base"}]})`),/No network-specific/);
