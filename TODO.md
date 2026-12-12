@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.19: select retained local dates independently in fund movement news; production validation pending.
+
 - [x] v6.18: update layout regression for renamed news heading and funds tab; production validation pending.
 
 - [x] v6.17: exercise fund news navigation and shared market overview in browser smoke; production validation pending.
