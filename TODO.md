@@ -370,3 +370,7 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v5.26: Prominent exact native USDC and separate USDC.e protocol LP principal, one-sided subset and collectible amounts, with contract and position identity checks.
 
 - [x] v5.30: Historical CEX/DEX depth comparison at five bands; exact collection matching, fixed endpoint cohort, missing paired days and bounded book exclusion. Historical composite health index still requires six comparable component inputs.
+
+- [x] v5.31: Papertrade direct-market peer; historical fixed paired-cohort health component scores (depth, spread, diversification). Composite remains unavailable without matching DEX execution and POL attribution.
+
+- v5.32: Delisting impact report: exact archived baseline coverage, fixed/full-universe DEX sell-depth comparisons, native-quote pre/post CEX hourly medians and linked LP event evidence. Historical RPC baseline reconstruction and fee-inclusive routed execution comparisons remain open.

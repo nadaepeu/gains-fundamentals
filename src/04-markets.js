@@ -197,7 +197,7 @@ function executionComparisonPanel(){
     return panel('Historical execution comparison','Same source timestamp, market, position size and cost metric. Different direction scopes are descriptive only.',selector('executionCompareVenue',venues.map(v=>[v,names.get(v)||(v==='hyperliquid'?'Hyperliquid':v)]),chosen)+`<p class="sub">${esc(tierAsset)} · ${esc(usd(Number(tierNotional)))} · ${same?'Same direction scope':'Different or unverified direction scopes — not a cost-advantage ranking'}</p>`+executionHistoryCoverage(selectedRows,valid)+summary+(valid.length?chartGroup(chart('gTrade matched execution metric',valid,'gains_bps',fmtCost),chart(peer+' matched execution metric',valid,'peer_bps',fmtCost),chart('Cost difference: '+peer+' minus gTrade',valid,r=>r.peer_bps-r.gains_bps,fmtCost)):''));
 }
 const marketViews=[['summary','Overview'],['financials','Financials & valuation'],['relative','Relative valuation'],['activity','Volume & activity'],['execution','Trading & execution'],['history','Historical comparison'],['coverage','Data coverage']];
-const marketDirect=new Set(['gains-network','hyperliquid-perps','gmx-evm','gmx-solana','ostium','veranta','variational','jupiter-perpetual-exchange','synfutures']);
+const marketDirect=new Set(['gains-network','hyperliquid-perps','papertrade','gmx-evm','gmx-solana','ostium','veranta','variational','jupiter-perpetual-exchange','synfutures']);
 const marketLabel=(r)=>link(r.source,r.name)+(r.protocol==='gains-network'?' <span class="market-own">GNS</span>':'')+(r.market_cap_source==='https://api.llama.fi/protocols'?' · '+link(r.market_cap_source,'Cap API'):'');
 const marketChange=v=>colored(num(v)===null?'—':signed(v)+'%',v);
 const periodDays=()=>({ '1d':1,'7d':7,'30d':30,'365d':365 })[valuationPeriod];

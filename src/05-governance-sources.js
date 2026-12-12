@@ -1478,11 +1478,69 @@ function delistingVenueWatch(venue){
     };
     return {market,outflows,trends,details};
 }
+// Separate observed full-universe subtotals from a fixed, pinned cohort. A
+// missing baseline or interior pool never becomes zero or a substitute date.
+function delistingImpactDex(marks,requiredIndices=[0,marks.length-1]){
+    const maps=marks.map(m=>{
+        const map=new Map(),seen=new Set(),t=Date.parse(m?.observed_at);
+        if(!Number.isFinite(t))return map;
+        for(const p of dexScope(m.pools,'all')){const k=dexHistoryPoolKey(p),pt=num(p.timestamp);if(!k||!Number.isSafeInteger(p.block)||p.block<1||!/^0x[0-9a-f]{64}$/i.test(p.block_hash||'')||pt===null||Math.abs(pt*1000-t)>3600000)continue;if(seen.has(k)){map.delete(k);continue;}seen.add(k);map.set(k,p);}
+        return map;
+    });
+    const value=(p,b)=>{const r=p?.depth?.[b]?.sell,g=num(r?.gns),q=num(r?.quote_usd);return g!==null&&q!==null&&g>=0&&q>=0?g:null;};
+    return VENUE_DEPTH_BANDS.map(b=>{
+        const valid=(m,k)=>value(m.get(k),b)!==null;
+        const keys=maps.length>=2&&requiredIndices.every(i=>maps[i])?[...maps[0].keys()].filter(k=>requiredIndices.every(i=>valid(maps[i],k))):[];
+        const sum=(m,ks)=>ks.length&&ks.every(k=>valid(m,k))?ks.reduce((s,k)=>s+value(m.get(k),b),0):null;
+        const rows=maps.map(m=>{const full=[...m.keys()].filter(k=>valid(m,k));return {fixed:sum(m,keys),full:sum(m,full),count:full.length};});
+        return {band:b,keys,rows};
+    });
+}
+function delistingImpactMedian(marks,start,end,venue,currency){
+    const slots=new Map(),conflicts=new Set();
+    for(const m of marks){const t=Date.parse(m?.observed_at);if(!Number.isFinite(t)||t<start||t>=end)continue;const h=Math.floor(t/3600000),old=slots.get(h);if(!old||t>old.t){slots.set(h,{t,m});conflicts.delete(h);}else if(t===old.t){const relevant=x=>arr(x.books).filter(b=>b.venue===venue&&b.quote_currency===currency);const a=relevant(old.m),b=relevant(m);if(JSON.stringify(a)!==JSON.stringify(b))conflicts.add(h);}}
+    const quotes=[],tokens=[];
+    for(const [h,{t,m}] of slots){if(conflicts.has(h))continue;const bs=arr(m.books).filter(b=>b.venue===venue&&b.quote_currency===currency);if(bs.length!==1)continue;const b=bs[0],bt=Date.parse(b.observed_at),band=b.depth_bands?.[2]??b,q=num(band.sell_quote);if(b.status!=='observed'||(b.pair&&String(b.pair).toUpperCase()!=='GNS/'+currency)||!Number.isFinite(bt)||bt<t-3600000||bt>=Math.min(t+3600000,end)||bt<start||band.sell_band_covered!==true||q===null||q<0)continue;quotes.push(q);const n=cexStandardDepth(b,2,'sell');if(n?.status==='Returned band')tokens.push(n.g);}
+    const median=xs=>{xs.sort((a,b)=>a-b);return xs.length?(xs[Math.floor((xs.length-1)/2)]+xs[Math.floor(xs.length/2)])/2:null;};
+    return {quote:median(quotes),gns:median(tokens),quoteHours:quotes.length,gnsHours:tokens.length};
+}
+// Fixed CEX book identity at the same three point observations. Do not mix
+// historical median quotes with point-in-time DEX GNS quantities.
+function delistingImpactCex(marks){
+    const maps=marks.map(m=>{const out=new Map(),seen=new Set(),t=Date.parse(m?.observed_at),cutoff=m?.cutoff??Infinity;if(!Number.isFinite(t))return out;for(const b of arr(m.books)){const venue=String(b.venue||''),currency=String(b.quote_currency||''),key=venue+'/'+currency,bt=Date.parse(b.observed_at);if(!venue||!currency||(b.pair&&String(b.pair).toUpperCase()!=='GNS/'+currency)||!Number.isFinite(bt)||bt<t-3600000||bt>t+3600000||bt>=cutoff)continue;if(seen.has(key)){out.delete(key);continue;}seen.add(key);out.set(key,b);}return out;});
+    return VENUE_DEPTH_BANDS.map(b=>{const val=(m,k)=>{const r=cexStandardDepth(m.get(k),b,'sell');return r?.status==='Returned band'?r.g:null;};const keys=maps.length===3?[...maps[0].keys()].filter(k=>maps.every(m=>val(m,k)!==null)):[];return {band:b,keys,rows:maps.map(m=>keys.length?keys.reduce((s,k)=>s+val(m,k),0):null),primary:keys.some(k=>k==='Bitvavo/EUR')&&keys.some(k=>k==='Binance/USDT')};});
+}
+function delistingImpactReport(){
+    const w=a().delisting_watch||{},end=Date.parse(data.observed_at),days=dexHistoryDays(),latest=days.find(d=>Date.parse(d.observed_at)===end),archive=w.impact_baselines?.schema===1?arr(w.impact_baselines.baselines):[];
+    const configs=[['Bitvavo','EUR','2026-12-07T23:00:00Z',w.bitvavo?.pre_announcement_baseline],['Binance','USDT','2026-12-08T03:00:00Z',w.pre_announcement_baseline]];
+    const base=configs.map(([venue,currency,cutoff,b])=>{const t=Date.parse(b?.observed_at),c=Date.parse(cutoff),matches=archive.filter(r=>r.venue===venue&&Date.parse(r.cutoff)===c),r=matches.length===1?matches[0]:null,p=r?.dex_profile;return {venue,currency,c,t,b,r,profile:Number.isFinite(t)&&t<c&&t<=end?(p?.depth_version===2&&Date.parse(p.observed_at)===t?p:days.find(d=>Date.parse(d.observed_at)===t)):null};});
+    // One universe for both baseline comparisons. Missing baseline evidence
+    // suppresses the three-way cohort, but full observed subsets remain visible.
+    const marks=[...base.map(x=>x.profile),...days.filter(d=>Date.parse(d.observed_at)>Math.max(...base.map(x=>Number.isFinite(x.t)?x.t:-Infinity))&&Date.parse(d.observed_at)<end),latest],series=delistingImpactDex(marks,[0,1,marks.length-1]);
+    const cex=delistingImpactCex([...base.map(x=>({observed_at:x.b?.observed_at,cutoff:x.c,books:arr(x.r?.baseline_books??x.b?.books)})),{observed_at:w.observed_at,cutoff:Date.parse(data.completed_at||data.observed_at)+1,books:arr(w.books)}]);
+    const pre=base.flatMap(x=>{const from=x.c-86400000,original=arr(x.r?.pre_books),fallback=[...arr(w.history),...arr(w.liquidity_daily),x.b].filter(m=>m&&!original.some(r=>Math.floor(Date.parse(r.observed_at)/3600000)===Math.floor(Date.parse(m.observed_at)/3600000))),old=delistingImpactMedian([...original,...fallback],from,x.c,x.venue,x.currency),now=delistingImpactMedian([...arr(w.history),w],Math.floor(end/3600000)*3600000-86400000,Math.floor(end/3600000)*3600000,x.venue,x.currency);return [{...x,old,now}];});
+    const status=base.every(x=>x.profile)&&latest?'Comparable pool evidence evaluated below':'Pre-announcement DEX baseline evidence missing';
+    const cell=(r,k)=>vaultAmount(r?.[k]);
+    const fmtHours=n=>n+' / 24';
+    return panel('GNS Delisting Watch — Independent Liquidity Monitor','Can decentralized sell capacity offset deteriorating CEX depth? Same native GNS units, but order-book midpoint and pool-relative price targets differ. No claim of executable routed liquidity or market-wide replacement.',
+        kpis(kpi('Baseline profiles',base.filter(x=>x.profile).length+' / 2',status),kpi('Current pinned profile',latest?latest.pools.length+' pools':'Unavailable',latest?dt(latest.observed_at):'No exact current historical mark'),kpi('Compensation assessment','Observed subset only','See fixed-cohort offset table; no market-wide verdict'))+
+        table(['Baseline','Exact retained observation','DEX profile','Pre-cutoff archive hours'],base,x=>[esc(x.venue),esc(Number.isFinite(x.t)?dt(x.b.observed_at):'Unavailable'),x.profile?arr(x.profile.pools).length+' pools':'Unavailable',x.r?fmtHours(x.r.pre_books?.length||0):'Not replayed'])+
+        '<h3>Historical sell capacity · fixed universe</h3><p class="sub">Same pool identities at both pre-announcement baselines and the current snapshot, independently per band. Missing interior observations remain gaps. Full-universe subtotals are displayed separately and are not comparable changes.</p>'+
+        table(['Price decline','Fixed pools','Before Bitvavo','Before Binance','Latest fixed GNS','Before Bitvavo full','Before Binance full','Latest full GNS','Latest full pools'],series,s=>['−'+s.band+'%',s.keys.length,cell(s.rows[0],'fixed'),cell(s.rows[1],'fixed'),cell(s.rows.at(-1),'fixed'),cell(s.rows[0],'full'),cell(s.rows[1],'full'),cell(s.rows.at(-1),'full'),s.rows.at(-1)?.count??0])+
+        (series.some(s=>s.keys.length)?chartGroup(...series.filter(s=>s.keys.length).map(s=>chart('Fixed DEX sell capacity · −'+s.band+'%',marks.map((m,i)=>({day:m?.observed_at,gns:s.rows[i].fixed})).filter(m=>m.day),'gns',compactAmountLabel,'linear',3600000))):'<p class="empty">Exact pre-announcement DEX profiles are required before computing this comparison. Later daily observations are not substituted.</p>')+
+        researchDetails('delisting/impact-full','Full-universe sell-capacity trends (varying coverage)',()=>chartGroup(...series.filter(s=>s.rows.some(r=>r.full!==null)).map(s=>chart('Full observed DEX sell capacity · −'+s.band+'%',marks.map((m,i)=>({day:m?.observed_at,gns:s.rows[i].full})).filter(m=>m.day),'gns',compactAmountLabel,'linear',3600000))))+
+        '<h3>Observed CEX loss versus DEX gain</h3><p class="sub">Fixed CEX books and fixed DEX pools across all three point observations. Offset = DEX capacity gain / CEX capacity loss; shown only when both primary CEX books are covered and CEX capacity fell. Relative-price capacity comparison, not a simultaneous executable route or market-wide verdict.</p>'+
+        table(['Baseline','Price decline','CEX fixed books','DEX fixed pools','CEX change GNS','DEX change GNS','Observed offset'],base.flatMap((x,i)=>series.map((d,j)=>({x,i,d,c:cex[j]}))),({x,i,d,c})=>{const a=c.rows[i],z=c.rows[2],b=d.rows[i]?.fixed,y=d.rows.at(-1)?.fixed,dc=a!==null&&z!==null?z-a:null,dd=b!=null&&y!=null?y-b:null;return [esc(x.venue),'−'+d.band+'%',c.keys.length,d.keys.length,dc===null?'—':signed(dc),dd===null?'—':signed(dd),c.primary&&dc<0&&dd!==null?pct(100*dd/-dc):'—'];})+
+        '<h3>CEX median bid depth · −2%</h3><p class="sub">One observed book per clock hour, using only fully covered returned bands. Before = 24 hours preceding each conservative collector cutoff; after = latest 24 completed clock hours. Native quote currencies stay separate. Partial medians describe observed hours only.</p>'+
+        table(['Venue','Pre median quote','Pre hours','Latest median quote','Latest hours','Pre median GNS','Latest median GNS','GNS hours pre / latest'],pre,x=>[esc(x.venue),vaultAmount(x.old.quote)+' '+esc(x.currency),fmtHours(x.old.quoteHours),vaultAmount(x.now.quote)+' '+esc(x.currency),fmtHours(x.now.quoteHours),vaultAmount(x.old.gns),vaultAmount(x.now.gns),fmtHours(x.old.gnsHours)+' · '+fmtHours(x.now.gnsHours)])+
+        researchDetails('delisting/impact-lp','Observed LP capital additions & removals',()=>dexLiquidityEventsPanel())+
+        '<p class="sub">LP additions/removals are scanned-window event legs, not fresh external capital or complete periods. Swap inventory changes, range repositioning, valuation changes and beneficial ownership require separate reconciliation. No missing day is zero-filled.</p>');
+}
 function delistingWatch(){
     const w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
     const alternatives=panel('Alternative GNS spot venues','Observed books and rolling 24h volumes. USDT and EUR values are not interchangeable. DEX pool volumes are not global coverage.',table(['Venue','Currency','Bid depth ±2%','Ask depth ±2%','Spread','24h quote volume','Book observation'],books.filter(b=>!['Binance','Bitvavo'].includes(b.venue)),b=>[esc(b.venue),esc(b.quote_currency),fmt(q(b,'sell_quote')),fmt(q(b,'buy_quote')),pct(q(b,'spread_pct')),fmt(q(tickers.find(t=>t.venue===b.venue&&t.quote_currency===b.quote_currency),'volume_quote')),esc(b.status==='observed'?dt(b.observed_at):b.status)])+researchDetails('delisting/dex-volume','Observed DEX pool volumes',table(['DEX pool','Reported 24h volume (USD)'],pools,p=>[esc(chain(p.chain)+' · '+p.pair)+' '+addressLink(p.chain,p.address,'Pool'),usd(p.reported_volume_24h_usd)])));
     const bit=delistingVenueWatch('Bitvavo'),bin=delistingVenueWatch('Binance');
-    return bit.outflows.summary+bin.outflows.summary+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+crossVenueDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+researchDetails('delisting/depth-venues','Individual venue depth and coverage',()=>standardDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all'))))+bit.market+bin.market+bit.trends+bin.trends+researchDetails('delisting/bitvavo/watch','Bitvavo details & execution',bit.details)+researchDetails('delisting/binance/watch','Binance details & execution',bin.details)+dexExecutionPrices(w.dex_notional_quotes)+alternatives+delistingHistoryCoverage()+`<p class="sub">Related: <a href="#treasury">Treasury</a> · <a href="#vaults">Vaults</a> · <a href="#timelocks">Governance</a>.</p>`;
+    return bit.outflows.summary+bin.outflows.summary+delistingImpactReport()+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+crossVenueDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+researchDetails('delisting/depth-venues','Individual venue depth and coverage',()=>standardDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all'))))+bit.market+bin.market+bit.trends+bin.trends+researchDetails('delisting/bitvavo/watch','Bitvavo details & execution',bit.details)+researchDetails('delisting/binance/watch','Binance details & execution',bin.details)+dexExecutionPrices(w.dex_notional_quotes)+alternatives+delistingHistoryCoverage()+`<p class="sub">Related: <a href="#treasury">Treasury</a> · <a href="#vaults">Vaults</a> · <a href="#timelocks">Governance</a>.</p>`;
 }
 function vaultDelistingRisk(){
     const w=a().delisting_watch||{},v=arr(w.vaults),p=num(w.reference_price_usd),scenarios=[0.25,0.20,0.15,0.10,0.05],sends=w.collateral_send_summary||{};
