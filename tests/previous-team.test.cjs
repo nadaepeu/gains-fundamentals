@@ -78,3 +78,12 @@ html=run('apeMappingDetails({observed_gateway_balance_gns:"12345.678901234567890
 assert.match(html,/title="12345\.678901234567890123" class="value[^>]*>12\.35K<\/div>/);
 assert.doesNotMatch(html,/&lt;span class=&quot;vault-amount/);
 console.log('Development and governance DAI KPI rendering, compact tables, exact tooltips, zero versus missing and gateway balance passed.');
+// Cross-chain totals keep the development and governance legs separate, use
+// exact native integers, and exclude invalid or absent network summaries.
+h.rows=[{...row(10,1),development_dai_raw:'73385570017070987361809',governance_dai_raw:'1000000000000000000'}];h.retained_candidates=1;
+arb.rows=[{...row(10,1),development_dai_raw:'852052583966330114500000',governance_dai_raw:'2000000000000000000'}];arb.retained_candidates=1;
+html=run('developmentFeeCombinedPanel()');assert.match(html,/925438\.153983401101861809/);assert.match(html,/925\.44K/);assert.match(html,/3\.000000000000000000/);assert.match(html,/2 \/ 2 networks with retained receipt candidates/);
+// Identical tx hash on different chains is not a duplicate.
+arb.rows[0].block=101;html=run('developmentFeeCombinedPanel()');assert.match(html,/73385\.570017070987361809/);assert.doesNotMatch(html,/925438\.153983401101861809/);assert.match(html,/1 \/ 2 networks with retained receipt candidates/);assert.match(html,/Unavailable/);
+h.rows=[];h.retained_candidates=0;html=run('developmentFeeCombinedPanel()');assert.match(html,/0 \/ 2 networks with retained receipt candidates/);assert.match(html,/Development DAI · observed subtotal<\/div><div class="value"[^>]*>—<\/div>/);
+console.log('Combined native DAI claim subtotals: exact amounts, independent chain identity, invalid pins and missing evidence passed.');

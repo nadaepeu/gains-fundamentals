@@ -340,9 +340,9 @@ const chainArchive=run(`exchangeFlowsPanel({exchange_flow_archive:{chain_coverag
 assert.match(chainArchive,/Distinct windows/);assert.match(chainArchive,/Conflicting windows/);assert.match(chainArchive,/Base/);assert.doesNotMatch(chainArchive,/Polygon/);
 
 assert.ok(run("protocolAssetsPanel()").includes("Total including operating wallet"));
-assert.match(shell,/Treasury &amp; POL/);
+assert.match(shell,/<a href="#treasury">Treasury<\/a><a href="#treasury\/liquidity">POL<\/a><a href="#vaults">Vault health<\/a><a href="#distribution\/staking">Staking<\/a><a href="#distribution">GNS markets<\/a><a href="#supply">Token supply<\/a>/);
 const treasuryPol=run("treasuryView='balances';treasury()");
-assert.match(treasuryPol,/Treasury &amp; POL/);
+assert.match(treasuryPol,/<h1>Treasury<\/h1>/);
 assert.equal(count(treasuryPol,/Protocol assets &amp; GNS exposure/g),1);
 assert.doesNotMatch(treasuryPol,/Protocol-owned GNS · Treasury liquidity/);
 assert.ok(treasuryPol.indexOf('Estimated total protocol assets')<treasuryPol.indexOf('Own GNS units'));
@@ -504,7 +504,7 @@ run('restoreViewHash("#distribution/hourly")');
 assert.equal(run('distributionView'),'hourly');
 assert.equal(run('shareViewHash("distribution")'),'#distribution/hourly');
 assert.match(run('distribution()'),/Hourly GNS history/);
-assert.match(run('distribution()'),/href="#distribution\/all">Back to staking/);
+assert.match(run('distribution()'),/href="#distribution\/all">Back to GNS markets/);
 
 run('restoreViewHash("#distribution/all")');
 const holdingsOverview=run('overview()');assert.match(holdingsOverview,/<h2>GNS holdings history<\/h2>/);assert.match(holdingsOverview,/id="distributionHistoryChoice"/);assert.match(holdingsOverview,/Week change %/);assert.doesNotMatch(holdingsOverview,/id="distributionPeriod"/);
@@ -760,6 +760,23 @@ assert.equal(run(`compactQuantityValue("$1,234,567.89","Total assets")`),"$1.23M
 assert.equal(run(`compactQuantityValue("12,345.678 USDC","Collateral balance")`),"12.35K USDC");
 assert.equal(run(`compactQuantityValue("531465114","Pinned block")`),null);
 run(`yieldPeriod='7d'`);
+
+// Each sidebar entry has exactly one active target even for old bookmarked
+// subroutes. No extra data route or hash rewriting is needed.
+for(const [hash,active,title,tab,excluded] of [
+ ['#treasury/liquidity','#treasury/liquidity','Protocol-owned liquidity (POL)',null,'data-treasury-view="liquidity"'],
+ ['#treasury/previous-team','#treasury','Treasury','data-treasury-view="previous-team"','data-treasury-view="liquidity"'],
+ ['#distribution/staking','#distribution/staking','Staking','data-distribution-view="staking"','data-distribution-view="dex"'],
+ ['#distribution/vault','#distribution/staking','Staking','data-distribution-view="vault"','data-distribution-view="cex"'],
+ ['#distribution/dex','#distribution','GNS markets','data-distribution-view="dex"','data-distribution-view="staking"'],
+ ['#distribution/delisting','#distribution','GNS markets','data-distribution-view="delisting"','data-distribution-view="vault"'],
+ ['#distribution/hourly','#distribution','GNS markets','data-distribution-view="all"','data-distribution-view="staking"']
+]){
+ ctx.testHash=hash;run('restoreViewHash(testHash)');const route=hash.split('/')[0].slice(1);
+ assert.equal(run(`activeNavHash('${route}')`),active,hash);
+ const html=run(`renderers['${route}']()`);assert.ok(html.includes('<h1>'+title+'</h1>'),hash);if(tab)assert.ok(html.includes(tab),hash);assert.ok(!html.includes(excluded),hash);
+}
+console.log('Separate Treasury/POL and Staking/markets navigation: old deep links, headings, tab groups and active sidebar state passed.');
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 
