@@ -11,3 +11,5 @@ assert.match(fs.readFileSync(require("node:path").join(__dirname,"../style.css")
 assert.equal(run(`compactChartAxis(1234567,usd)`),"$1.23M");assert.equal(run(`compactChartAxis(-1234567,usd)`),"−$1.23M");assert.equal(run(`compactChartAxis(12,usd)`),"$12");
 
 assert.equal(run(`compactQuantityValue("12,345.678 POL","Collateral balance")`),"12.35K POL");assert.equal(run(`compactQuantityValue("12,345.678 WBTC","Price")`),null);
+
+assert.match(run(`metricHelpDefinition("Observed buckets", "")`),/does not establish complete event recovery/);assert.match(run(`metricHelpDefinition("Change (pp)", "")`),/percentage points/);

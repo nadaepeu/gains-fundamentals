@@ -251,6 +251,9 @@ function metricHelpDefinition(label,context=''){
     if(/^(day|week|month(?: \(30 days\))?|year(?: \(365 days\))?|all recovered|24h|7d|30d) · vault counter change$/.test(key))return 'Signed settlement counter movement valued with the end-boundary or current collateral mark according to the containing panel. Partial subtotals are not complete totals.';
     return metricHelpDefinitions.get(key)||null;
 }
+registerMetricHelp('Matched-pool POL percentage|POL share of matched pools','Identified protocol principal divided by principal in pools with matching ownership evidence. Not the protocol share of all liquidity.');
+registerMetricHelp('Observed buckets|Daily coverage','Retained observation buckets divided by the expected buckets in the selected window. This does not establish complete event recovery.');
+registerMetricHelp('Change (pp)','End minus start in percentage points, not relative percentage growth.');
 function metricHelpLabel(node){return (node.querySelector(':scope > .sort-column')?.textContent||[...node.childNodes].filter(n=>n.nodeType===3||n.nodeType===1&&!n.matches('button,svg,.info')).map(n=>n.textContent).join('')).trim();}
 function enhanceMetricHelp(root){
     for(const node of root.querySelectorAll('h2,h3,h4,.kpi .label,th')){
