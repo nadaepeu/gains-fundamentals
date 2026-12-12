@@ -121,3 +121,5 @@ assert.equal(run(`fundNewsExternalRows([{source:"DAO treasury",recipient:"Operat
 assert.match(run(`fundNewsValuationCoverage([{},{}])`),/0\/2 retained movements valued; 2 unpriced/);
 
 assert.match(run(`fundNewsMovementHeadline({source:"DAO treasury",recipient:"Operating wallet",raw:"100",decimals:0})`),/DAO treasury → Operating wallet/);
+
+assert.match(run(`capitalMigrationPanel()`),/Missing evidence is not zero migration/);assert.ok(run(`distributionTabs.some(x=>x[0]==="capital-migration")`));
