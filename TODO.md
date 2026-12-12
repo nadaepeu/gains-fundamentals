@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.54: integrate daily capital observations into news and hydrate dependencies; production validation pending.
+
 - [x] v6.53: display observed pool creation cohorts; production validation pending.
 
 - [x] v6.52: display observed LP principal and modeled depth; production validation pending.

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.53';
+const DASHBOARD_VERSION='6.54';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6727,7 +6727,7 @@ function news(){
     if(newsView==='releases')return heading+majorReleasePanel();
     if(newsView==='pairs')return heading+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
     const retained=arr(n.official_releases).map(r=>r.published_date).filter(t=>Number.isFinite(Date.parse(t))).sort();
-    return heading+dailyFundNewsPanel()+legacySecurityBanner()+delistingBanner()+panel('Official product updates','All retained release notes grouped by UTC publication day. Older heading-only sections may be incomplete. Major releases and pair changes have separate tabs.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.reduce((sum,r)=>sum+newsItemCount(r),0)} recorded items · ${releases.length} release sections</strong><span>${retained.length?'Retained: '+esc(newsDate(retained[0]))+' – '+esc(newsDate(retained.at(-1))):'No dated entries retained'}</span></div>`+newsTimeline(releases.map(r=>({date:r.published_date,kind:'Product update',title:r.title,notes:r.notes,notes_retrieved_at:r.notes_retrieved_at,source:r.source||url})))+coverage);
+    return heading+dailyFundNewsPanel()+migrationNewsPanel()+legacySecurityBanner()+delistingBanner()+panel('Official product updates','All retained release notes grouped by UTC publication day. Older heading-only sections may be incomplete. Major releases and pair changes have separate tabs.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.reduce((sum,r)=>sum+newsItemCount(r),0)} recorded items · ${releases.length} release sections</strong><span>${retained.length?'Retained: '+esc(newsDate(retained[0]))+' – '+esc(newsDate(retained.at(-1))):'No dated entries retained'}</span></div>`+newsTimeline(releases.map(r=>({date:r.published_date,kind:'Product update',title:r.title,notes:r.notes,notes_retrieved_at:r.notes_retrieved_at,source:r.source||url})))+coverage);
 }
 
 function sourceAgeState(stamp, now=Date.now()){
@@ -7836,6 +7836,8 @@ function migrationPositionsPanel(report){const rows=migrationPositionRows(report
 function migrationPoolRows(report){if(!capitalMigrationSummary(report))return [];const rows=arr(report.discovered_pools).slice(0,2000).filter(r=>r&&['base','arbitrum','polygon','megaeth','apechain'].includes(r.chain)&&[r.pool,r.factory,r.token0,r.token1].every(v=>addressKey(v)===v)&&r.token0<r.token1&&migrationHash(r.tx)&&migrationHash(r.block_hash)&&Number.isSafeInteger(r.block)&&r.block>=0&&Number.isSafeInteger(r.fee)&&r.fee>0&&r.fee<2**24);return rows.filter(r=>rows.filter(x=>x.chain===r.chain&&x.pool===r.pool).length===1);}
 function migrationPoolCohort(r){if(!migrationTimestamp(r.timestamp))return 'Unknown creation date';const start=Date.parse('2026-12-08T00:00:00Z')/1000;return r.timestamp<start?'Before announcement date':r.timestamp<start+86400?'Announcement date · order unknown':'After announcement date';}
 function migrationPoolsPanel(report){const rows=migrationPoolRows(report);return panel('Discovered GNS pools','Creation events in retained factory scans; not exhaustive discovery or proof of delisting causation.',rows.length?table(['Network','Pool','Creation time','Cohort','Transaction'],rows,r=>[esc(chain(r.chain)),addressLink(r.chain,r.pool),migrationTimestamp(r.timestamp)?esc(dt(new Date(r.timestamp*1000).toISOString())):'—',esc(migrationPoolCohort(r)),txLink(r.chain,r.tx)]):'<p class="sub">No eligible pool creation observations.</p>');}
+function migrationNewsRows(report,now=Date.now()){const transfers=migrationFundingRows(report).map(r=>({...r,chain:'base',headline:'Case wallet transfer · '+signedWalletRawUnits(r.raw_amount,migrationAsset(r.token)[1])+' '+migrationAsset(r.token)[0]})),pools=migrationPoolRows(report).filter(r=>migrationTimestamp(r.timestamp)).map(r=>({...r,headline:'Observed GNS pool creation'}));return [...transfers,...pools].filter(r=>r.timestamp*1000<=now&&new Date(r.timestamp*1000).toDateString()===new Date(now).toDateString()).sort((a,b)=>b.timestamp-a.timestamp).slice(0,100);}
+function migrationNewsPanel(){const report=a().delisting_watch?.capital_migration,rows=migrationNewsRows(report);return panel('Today’s capital migration observations','Local calendar date. Funding is not deployed capital; pool creation is not proof of CEX migration.',(rows.length?table(['Time','Network','Observation','Transaction'],rows,r=>[esc(dt(new Date(r.timestamp*1000).toISOString())),esc(chain(r.chain)),esc(r.headline),txLink(r.chain,r.tx)]):'<p class="sub">No eligible retained observations today; coverage may be incomplete.</p>')+'<p class="sub"><a href="#distribution/capital-migration">Capital migration investigation →</a></p>');}
 function capitalMigrationPanel(){const r=capitalMigrationSummary(a().delisting_watch?.capital_migration);return panel('Capital migration evidence','No automatic CEX-to-DEX attribution.',capitalMigrationEvidence(r))+capitalMigrationCase()+migrationFundingPanel(a().delisting_watch?.capital_migration)+migrationPositionsPanel(a().delisting_watch?.capital_migration)+migrationPoolsPanel(a().delisting_watch?.capital_migration)+capitalMigrationStages()+capitalMigrationLeads();}
 function delistingWatch(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
@@ -8427,7 +8429,7 @@ const ROUTE_REQUIRED_FIELDS={
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news'],
     markets:['news','market_history','free_volume_history'],
     history:['timelocks','gns_distribution'],
-    news:['news','timelocks','gns_distribution'],
+    news:['news','timelocks','gns_distribution','delisting_watch'],
     timelocks:['timelocks','delisting_watch','news'],
     sources:[...ROUTE_SPLIT_FIELDS]
 };
