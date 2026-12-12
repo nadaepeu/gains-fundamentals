@@ -70,6 +70,13 @@ def main():
                         expect(page.get_by_text('Four-chain holdings summary', exact=False)).to_have_count(0)
                         page.locator('[data-distribution-view="all"]').click()
                         expect(page.locator('#distributionHistoryChoice')).to_have_count(0)
+                        expect(page.locator('#spotOverviewBand')).to_be_visible()
+                        expect(page.get_by_role('heading', name='Spot liquidity comparison', exact=True)).to_be_visible()
+                    if section == 'news':
+                        page.locator('[data-news-view="funds"]').click()
+                        expect(page.get_by_role('heading', name="Today's fund movements", exact=True)).to_be_visible()
+                        page.locator('[data-news-view="news"]').click()
+                        expect(page.get_by_role('heading', name="Today's fund movements", exact=True)).to_be_visible()
                     if section == 'overview':
                         group = page.locator('details[data-pref="overview/holdings-detail"]')
                         expect(group).to_be_visible()

@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.17: exercise fund news navigation and shared market overview in browser smoke; production validation pending.
+
 - [x] v6.16: add dedicated fund movements news tab alongside daily product news; production validation pending.
 
 - [x] v6.15: merge retained vault collateral receipts into fund news without duplicate transfer logs; production validation pending.
