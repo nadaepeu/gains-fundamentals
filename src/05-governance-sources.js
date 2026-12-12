@@ -683,6 +683,19 @@ function fundNewsTotals(rows){
     }return [...totals.values()];
 }
 function fundNewsTotalsPanel(rows){const totals=fundNewsTotals(rows);return totals.length?'<h3>Observed wallet movement totals</h3><p class="sub">Native units by network, token and wallet role. Internal transfers appear on both wallet sides; do not sum them as protocol income or expenditure.</p>'+table(['Network','Wallet','Asset','Incoming','Outgoing','Net'],totals,r=>[esc(chain(r.chain)),esc(r.role),flowAssetCell(r),esc(signedWalletRawUnits(r.in.toString(),r.decimals)),esc(signedWalletRawUnits(r.out.toString(),r.decimals)),esc(signedWalletRawUnits((r.in-r.out).toString(),r.decimals))]):'';}
+function fundNewsTimelineRows(movements,claims,legacy,executions,supply){
+    const groups=new Map();
+    for(const [kind,rows] of [['Wallet / collateral movement',movements],['Governance claim',claims],['Development claim candidate',legacy],['Timelock executed',executions],['GNS supply movement',supply]])for(const r of rows){
+        const tx=r.terminal_transaction||r.transaction;if(!r.chain||!/^0x[0-9a-f]{64}$/i.test(tx||'')||!Number.isSafeInteger(r.timestamp)||r.timestamp<=0)continue;
+        const key=r.chain+'/'+tx.toLowerCase(),g=groups.get(key)||{chain:r.chain,transaction:tx.toLowerCase(),timestamp:r.timestamp,kinds:new Set(),conflict:false};
+        if(g.timestamp!==r.timestamp)g.conflict=true;g.kinds.add(kind);groups.set(key,g);
+    }
+    return [...groups.values()].filter(r=>!r.conflict).sort((a,b)=>b.timestamp-a.timestamp||a.transaction.localeCompare(b.transaction));
+}
+function fundNewsTimelinePanel(movements,selected){
+    const rows=fundNewsToday(fundNewsTimelineRows(movements,fundNewsClaimRows(),fundNewsLegacyRows(),fundNewsExecutedRows(timelockGroups()),fundNewsSupplyRows(protocolFlowRows(recentFundGovernance,'all'))),Date.now(),data.observed_at,selected);
+    return '<h3>Chronological protocol activity</h3><p class="sub">One row per chain and transaction, newest first. Multiple evidence categories may describe the same transaction; totals remain in the detailed sections. Conflicting timestamps excluded.</p>'+(rows.length?table(['Time','Network','Observed evidence','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),esc([...r.kinds].join(' · ')),txLink(r.chain,r.transaction)]):'<p class="sub">No eligible retained activity for this date.</p>');
+}
 function dailyFundNewsPanel(){
     const report=recentFundGovernance,walletRows=fundNewsWalletRows(report);
     const evidence=ocTeamFundingEvidence(a().collateral_send_history,report,data.vaults,data.observed_at,'all');
@@ -695,7 +708,7 @@ function dailyFundNewsPanel(){
     const controls=newsView==='funds'?selector('fundNewsDate',choices,selected):'';
     const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
     return panel(selected==='today'?"Today's fund movements":'Fund movements · '+selected,'Observed supported-token transfers involving identified DAO treasury or operating wallets, and retained vault collateral receipts, using your local calendar day. OC purpose and expenditure are not inferred.',
-        controls+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
+        controls+(newsView==='funds'?fundNewsTimelinePanel(retained,selected):'')+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
         `<p class="sub">${rows.length} retained movements · ${evidence.conflicts} conflicting collateral log identities excluded · Wallet archive ${Array.isArray(report?.events)?'available':'unavailable'} · Collateral receipt archive ${evidence.receiptAvailable?'available':'unavailable'}. Availability does not imply full-day coverage.</p>`+fundNewsTotalsPanel(rows)+(rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
 }
 function fundNewsClaimRows(){return arr(recentFundGovernance?.events).filter(r=>r.kind==='claim'&&r.role==='governance_claim');}

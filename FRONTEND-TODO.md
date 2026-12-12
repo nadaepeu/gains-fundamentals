@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.35: add chronological transaction grouped protocol activity news; production validation pending.
+
 - [x] v6.34: expose individual venue depth and native quote contributions; production validation pending.
 
 - [x] v6.33: show DEX network and venue coverage by trade direction; production validation pending.

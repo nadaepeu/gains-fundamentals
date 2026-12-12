@@ -99,3 +99,5 @@ assert.match(run(`spotCoverageLine([{type:"CEX",label:"Binance",depth:(b,s)=>s==
 assert.equal(run(`spotDexCoverage([{type:"DEX",source:{chain:"base",venue:"X"},depth:(b,s)=>s==="sell"?{g:0}:null}],2)[0].sell`),1);
 
 assert.match(run(`spotVenueContributions([{type:"CEX",label:"Example",source:{quote_currency:"EUR"},fresh:true,depth:()=>({g:0,q:0,status:"Returned band"})}],"CEX",2)`),/0 EUR/);
+
+assert.equal(run(`(()=>{const r={chain:"base",transaction:"0x"+"a".repeat(64),timestamp:10};return fundNewsTimelineRows([r],[r],[],[],[])[0].kinds.size})()`),2);assert.equal(run(`(()=>{const r={chain:"base",transaction:"0x"+"a".repeat(64),timestamp:10};return fundNewsTimelineRows([r],[{...r,timestamp:11}],[],[],[]).length})()`),0);
