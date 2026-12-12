@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.77: Measure recent synchronous dashboard render times locally; production validation pending.
+
 - [x] v5.76: Explain historical observation coverage and percentage-point comparisons; production validation pending.
 
 - [x] v5.75: Extend display-only quantity compaction and sorting to common counterassets; production validation pending.

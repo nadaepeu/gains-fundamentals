@@ -13,3 +13,5 @@ assert.equal(run(`compactChartAxis(1234567,usd)`),"$1.23M");assert.equal(run(`co
 assert.equal(run(`compactQuantityValue("12,345.678 POL","Collateral balance")`),"12.35K POL");assert.equal(run(`compactQuantityValue("12,345.678 WBTC","Price")`),null);
 
 assert.match(run(`metricHelpDefinition("Observed buckets", "")`),/does not establish complete event recovery/);assert.match(run(`metricHelpDefinition("Change (pp)", "")`),/percentage points/);
+
+assert.deepEqual(JSON.parse(run(`recordRenderTiming("overview",10);recordRenderTiming("vaults",20);JSON.stringify(renderTimingSummary())`)),{count:2,last:20,median:15});
