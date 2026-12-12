@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.19';
+const DASHBOARD_VERSION='6.20';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6624,6 +6624,16 @@ function fundNewsMerge(walletRows,receiptRows){
     }
     return [...rows].filter(([k])=>!conflicts.has(k)).map(([,r])=>r).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
 }
+function fundNewsTotals(rows){
+    const totals=new Map();
+    for(const r of rows){if(!/^\d+$/.test(String(r.raw))||!Number.isInteger(r.decimals)||r.decimals<0||r.decimals>36)continue;
+        for(const [role,side] of [[r.source,'out'],[r.recipient,'in']]){
+            if(!['DAO treasury','Operating wallet'].includes(role))continue;
+            const key=[r.chain,r.token,r.decimals,role].join('/'),g=totals.get(key)||{...r,role,in:0n,out:0n};g[side]+=BigInt(r.raw);totals.set(key,g);
+        }
+    }return [...totals.values()];
+}
+function fundNewsTotalsPanel(rows){const totals=fundNewsTotals(rows);return totals.length?'<h3>Observed wallet movement totals</h3><p class="sub">Native units by network, token and wallet role. Internal transfers appear on both wallet sides; do not sum them as protocol income or expenditure.</p>'+table(['Network','Wallet','Asset','Incoming','Outgoing','Net'],totals,r=>[esc(chain(r.chain)),esc(r.role),flowAssetCell(r),esc(signedWalletRawUnits(r.in.toString(),r.decimals)),esc(signedWalletRawUnits(r.out.toString(),r.decimals)),esc(signedWalletRawUnits((r.in-r.out).toString(),r.decimals))]):'';}
 function dailyFundNewsPanel(){
     const report=recentFundGovernance,walletRows=fundNewsWalletRows(report);
     const evidence=ocTeamFundingEvidence(a().collateral_send_history,report,data.vaults,data.observed_at,'all');
@@ -6636,7 +6646,7 @@ function dailyFundNewsPanel(){
     const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
     return panel(selected==='today'?"Today's fund movements":'Fund movements · '+selected,'Observed supported-token transfers involving identified DAO treasury or operating wallets, and retained vault collateral receipts, using your local calendar day. OC purpose and expenditure are not inferred.',
         controls+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
-        (rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
+        fundNewsTotalsPanel(rows)+(rows.length?table(['Time','Network','Asset','Amount · exact','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),endpoint(r,'from'),endpoint(r,'to'),esc(r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
 }
 function news(){
     const n=a().news||{},url='https://docs.gains.trade/changelog',pairEvents=newsEvents(n).filter(r=>String(r.kind).startsWith('Pair registry')||String(r.kind).startsWith('Pair ')),releases=officialReleases(n);
