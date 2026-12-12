@@ -122,4 +122,6 @@ assert.match(run(`fundNewsValuationCoverage([{},{}])`),/0\/2 retained movements 
 
 assert.match(run(`fundNewsMovementHeadline({source:"DAO treasury",recipient:"Operating wallet",raw:"100",decimals:0})`),/DAO treasury → Operating wallet/);
 
-assert.match(run(`capitalMigrationPanel()`),/Missing evidence is not zero migration/);assert.ok(run(`distributionTabs.some(x=>x[0]==="capital-migration")`));
+assert.match(run(`(()=>{const old=data;try{data={aggregates:{}};return capitalMigrationPanel()}finally{data=old}})()`),/Missing evidence is not zero migration/);assert.ok(run(`distributionTabs.some(x=>x[0]==="capital-migration")`));
+
+assert.equal(run(`capitalMigrationSummary({status:"local_case_summary"})`),null);assert.equal(run(`capitalMigrationSummary({status:"local_case_summary",chain:"base",pool:migrationCasePool,wallet:migrationCaseWallet,confirmed_ceiling:20,transfer_rows:0,unavailable_receipts:0,bridge_candidates:0,pool_event_rows:0,factory_windows:0,verified_cex_deployed_raw:null},19)`),null);assert.equal(run(`capitalMigrationSummary({status:"local_case_summary",chain:"base",pool:migrationCasePool,wallet:migrationCaseWallet,confirmed_ceiling:20,transfer_rows:0,unavailable_receipts:0,bridge_candidates:0,pool_event_rows:0,factory_windows:0,verified_cex_deployed_raw:null},20).transfer_rows`),0);

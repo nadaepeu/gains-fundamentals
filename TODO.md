@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.47: validate capital migration summary and display evidence counts; production validation pending.
+
 - [x] v6.46: add dedicated Delisting Watch capital migration view; production validation pending.
 
 - [x] v6.45: include qualified valuation and depletion evidence in news headlines; production validation pending.
