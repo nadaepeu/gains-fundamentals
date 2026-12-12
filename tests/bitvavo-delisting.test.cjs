@@ -9,6 +9,10 @@ const run=s=>vm.runInContext(s,ctx);run('data=validate(JSON.parse(JSON.stringify
 const actual=run(`delistingWatch()`);assert.match(actual,/Bitvavo GNS\/EUR/);assert.ok(actual.includes(localStamp("2026-12-14T13:00:00Z")));assert.match(actual,/2026-12-21/);assert.match(actual,/Binance GNS\/USDT/);
 const lazy=run(`(()=>{lazyResearchActive=true;try{return delistingWatch()}finally{lazyResearchActive=false}})()`);
 assert.match(lazy,/data-lazy-research="delisting\/bitvavo\/watch"/);assert.match(lazy,/data-lazy-research="delisting\/binance\/watch"/);assert.match(lazy,/Bitvavo on-chain GNS movements/);assert.match(lazy,/Binance on-chain GNS movements/);assert.match(lazy,/Delisting trends · Bitvavo/);assert.match(lazy,/Delisting trends · Binance/);assert.doesNotMatch(lazy,/Bitvavo transfer windows/);assert.doesNotMatch(lazy,/Binance transfer windows/);assert.match(lazy,/Bitvavo midpoint \(EUR\)/);assert.match(lazy,/Binance midpoint \(USDT\)/);
+assert.ok(lazy.indexOf('Bitvavo GNS/EUR')<lazy.indexOf('Bitvavo on-chain GNS movements'));
+assert.match(lazy,/data-lazy-research="delisting\/impact-report"/);assert.match(lazy,/data-lazy-research="delisting\/custody-history"/);
+assert.doesNotMatch(lazy,/Historical sell capacity · matched universe/);assert.match(actual,/Historical sell capacity · matched universe/);
+assert.ok(run('delistingBanner()').includes(localStamp('2026-12-14T13:00:00Z')));
 // A chart title alone is insufficient: real retained data must produce SVGs
 // before any exchange details are opened.
 assert.match(lazy,/<svg[^>]*aria-label="Bitvavo midpoint \(EUR\) hourly observations"/);

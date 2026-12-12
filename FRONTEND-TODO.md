@@ -196,3 +196,5 @@
 - [x] v5.84: link trader staking from trading overview and include history in trading history.
 
 - [x] v5.85: separate observed trader subset history from complete-cohort history.
+
+- [x] v5.91: prioritize delisting deadlines and market readings, group custody and alternative liquidity, defer detailed impact and depth panels, and localize banner cutoffs.
