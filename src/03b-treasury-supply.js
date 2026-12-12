@@ -981,6 +981,35 @@ function dexHistoricalLiquidityPanel(){
 }
 
 // The event series is independent of snapshot valuation and contains only scanned windows.
+// Use compact all-retained event dates only when the producer's scope and counts validate.
+function dexRetainedDaily(p,field,end){
+    const s=p.daily_summary;if(s?.schema!==1||s.status!=='available'||!Number.isSafeInteger(s.windows)||s.windows!==p.retained_windows||s.windows<p.windows.length||!Array.isArray(s.days))return null;
+    if(!s.windows)return s.days.length===0&&s.first_timestamp===null&&s.last_timestamp===null?s:null;
+    if(!Number.isSafeInteger(s.first_timestamp)||!Number.isSafeInteger(s.last_timestamp)||s.first_timestamp<0||s.last_timestamp<s.first_timestamp||s.last_timestamp>end||s.first_timestamp>p.windows[0]?.from_timestamp||s.last_timestamp!==p.windows.at(-1)?.to_timestamp)return null;
+    const allowed=field==='dex_swap_history'?['buy','sell','ambiguous']:['add','remove','collect'];let prev='';
+    for(const d of s.days){const t=Date.parse(d.day);if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d.day||d.day<=prev||t/1000>s.last_timestamp||(t+86400000)/1000<=s.first_timestamp||!Number.isSafeInteger(d.window_days)||d.window_days<1||d.window_days>s.windows||!d.actions||typeof d.actions!=='object'||!Object.keys(d.actions).length)return null;prev=d.day;
+        for(const [k,v] of Object.entries(d.actions)){if(!allowed.includes(k)||!Number.isSafeInteger(v?.events)||v.events<1||!Number.isSafeInteger(v.observations)||v.observations<1||v.observations>d.window_days||v.events<v.observations||!Number.isSafeInteger(v.priced_observations)||v.priced_observations<0||v.priced_observations>v.observations||dexEventAmount([v],'gns')===null||dexEventAmount([v],'quote')===null)return null;
+            if((v.priced_observations>0)!==(v.quote_turnover_usd_estimate!=null)||v.priced_observations>0&&(field!=='dex_swap_history'||k==='ambiguous'||dexEventAmount([v],'quote_turnover_usd_estimate')===null))return null;
+        }
+    }
+    // A compact summary must include at least the published detail observations.
+    const byDay=new Map(s.days.map(d=>[d.day,d]));const details=new Map();
+    for(const w of p.windows)for(const d of w.days){const a=details.get(d.day)||{count:0,actions:{}};a.count++;for(const [k,v] of Object.entries(d.actions||{}))(a.actions[k]??=[]).push(v);details.set(d.day,a);}
+    const complete=s.windows===p.windows.length;
+    if(complete&&s.days.length!==details.size)return null;
+    for(const [day,a] of details){const d=byDay.get(day);if(!d||d.window_days<a.count||complete&&(d.window_days!==a.count||Object.keys(d.actions).length!==Object.keys(a.actions).length))return null;
+        for(const [k,vs] of Object.entries(a.actions)){const v=d.actions[k],count=vs.reduce((n,x)=>n+Number(x.events||0),0);if(!v||v.observations<vs.length||v.events<count||complete&&(v.observations!==vs.length||v.events!==count))return null;
+            for(const k of ['gns','quote']){const detail=dexEventAmount(vs,k),cmp=dexEventAmountCompare(v[k],detail);if(detail===null||cmp<0||complete&&cmp!==0)return null;}
+            const priced=vs.filter(x=>x.quote_turnover_usd_estimate!=null);if(v.priced_observations<priced.length||complete&&v.priced_observations!==priced.length)return null;
+            if(priced.length){const detail=dexEventAmount(priced,'quote_turnover_usd_estimate'),cmp=dexEventAmountCompare(v.quote_turnover_usd_estimate,detail);if(detail===null||cmp<0||complete&&cmp!==0)return null;}
+        }
+    }
+    return s;
+}
+function dexEventAmountCompare(a,b){const x=dexEventAmount([{v:a}],'v'),y=dexEventAmount([{v:b}],'v');if(x===null||y===null)return -1;const [xi,xf='']=x.split('.'),[yi,yf='']=y.split('.'),n=Math.max(xf.length,yf.length),l=BigInt(xi+xf.padEnd(n,'0')),r=BigInt(yi+yf.padEnd(n,'0'));return l<r?-1:l>r?1:0;}
+function dexEventDays(p){return p.retainedDaily?p.retainedDaily.days:p.windows.flatMap(w=>arr(w.days).filter(d=>{const t=Date.parse(d.day);return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===d.day&&t/1000<=w.to_timestamp&&(t+86400000)/1000>w.from_timestamp;}));}
+function dexEventValues(p,k){return dexEventDays(p).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]);}
+function dexEventAccountingNote(pools){const full=pools.filter(p=>p.retainedDaily),n=pools.reduce((s,p)=>s+(p.retainedDaily?.windows??p.windows.length),0),detail=pools.reduce((s,p)=>s+p.windows.length,0);return `<p class="sub">Accounting scope: ${n} retained scan windows (${full.length}/${pools.length} pools with validated all-retained summaries); ${detail} published detail windows. ${full.some(p=>p.retainedDaily.windows)?`All-retained summary envelope: ${esc(dt(new Date(Math.min(...full.filter(p=>p.retainedDaily.windows).map(p=>p.retainedDaily.first_timestamp))*1000).toISOString()))} – ${esc(dt(new Date(Math.max(...full.filter(p=>p.retainedDaily.windows).map(p=>p.retainedDaily.last_timestamp))*1000).toISOString()))}. `:''}${full.length<pools.length?'Other pools use published detail only (older or invalid summary). ':''}Fee and block-level detail tables remain limited to published windows. Not complete daily coverage.</p>`;}
 function dexEventPools(field='dex_event_history'){
     const h=a()[field];if(h?.schema!==1)return [];
     const end=Date.parse(data.observed_at)/1000,seen=new Set(),dupes=new Set(),out=[];
@@ -993,7 +1022,7 @@ function dexEventPools(field='dex_event_history'){
             if(!Number.isSafeInteger(w.from_block)||!Number.isSafeInteger(w.to_block)||w.from_block<0||w.from_block<=last||w.to_block<w.from_block||w.to_block>p.snapshot_block||!Number.isSafeInteger(w.from_timestamp)||!Number.isSafeInteger(w.to_timestamp)||w.from_timestamp<0||w.to_timestamp<w.from_timestamp||w.to_timestamp>end||!Array.isArray(w.days)){invalid=true;break;}
             last=w.to_block;windows.push(w);
         }
-        if(!invalid)out.push({...p,windows});
+        if(!invalid){const pool={...p,windows};pool.retainedDaily=dexRetainedDaily(pool,field,end);out.push(pool);}
     }
     return out.filter(p=>!dupes.has(p.chain+'/'+addressKey(p.address)));
 }
@@ -1031,10 +1060,9 @@ function dexEventAmount(items,field){
 // observations for absent days or assume that a scanned date is complete.
 function dexObservedDailyFlow(pools,left,right){
     const days=new Map();
-    for(const p of pools)for(const w of p.windows)for(const d of arr(w.days)){
-        const t=Date.parse(d.day);if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d.day||t/1000>w.to_timestamp||(t+86400000)/1000<=w.from_timestamp)continue;
+    for(const p of pools)for(const d of dexEventDays(p)){
         if(!d.actions||typeof d.actions!=='object')continue;
-        const a=days.get(d.day)||{day:d.day,left:[],right:[],pools:new Set(),windows:0};a.pools.add(p.chain+'/'+p.address);a.windows++;
+        const a=days.get(d.day)||{day:d.day,left:[],right:[],pools:new Set(),windows:0};a.pools.add(p.chain+'/'+p.address);a.windows+=p.retainedDaily?d.window_days:1;
         for(const k of [left,right])if(Object.hasOwn(d.actions,k))a[k===left?'left':'right'].push(d.actions[k]);days.set(d.day,a);
     }
     let cumulative=0,valid=true;
@@ -1044,15 +1072,15 @@ function dexObservedDailyFlowPanel(pools,swap=false){
     const rows=dexObservedDailyFlow(pools,swap?'buy':'add',swap?'sell':'remove');if(!rows.length)return '';
     const l=swap?'GNS bought':'GNS added',r=swap?'GNS sold':'GNS removed';
     const plots=swap?chartGroup(chart(l+' · observed',rows,'left',compactAmountLabel),chart(r+' · observed',rows,'right',compactAmountLabel)):chartGroup(chart('Net GNS LP principal · observed',rows,'net',compactAmountLabel),chart('Cumulative net GNS LP principal · observed',rows,'cumulative',compactAmountLabel));
-    return `<h3>${swap?'Historical buy and sell activity':'Historical net LP principal'}</h3><p class="sub">Event-date subtotals in GNS across the retained scanned windows only, not complete daily totals. Counts refer to pool/day and window/day observations with retained events; unobserved days are not filled. ${swap?'Buys minus sells are pool-relative swap legs, not unique trader demand.':'Add minus remove excludes collections; this measures GNS event legs, not total capital inflow or ownership. The cumulative series starts at the first retained event date.'}</p>`+plots+table(['Event date',l,r,'Net GNS','Pools with event dates','Window-day observations'],rows,d=>[esc(d.day),vaultAmount(d.left),vaultAmount(d.right),vaultAmount(d.net),d.pools,d.windows]);
+    return `<h3>${swap?'Historical buy and sell activity':'Historical net LP principal'}</h3><p class="sub">Event-date subtotals in GNS across the accounting scope above, not complete daily totals. Counts refer to pool/day and window/day observations with retained events; unobserved days are not filled. ${swap?'Buys minus sells are pool-relative swap legs, not unique trader demand.':'Add minus remove excludes collections; this measures GNS event legs, not total capital inflow or ownership. The cumulative series starts at the first retained event date.'}</p>`+plots+table(['Event date',l,r,'Net GNS','Pools with event dates','Window-day observations'],rows,d=>[esc(d.day),vaultAmount(d.left),vaultAmount(d.right),vaultAmount(d.net),d.pools,d.windows]);
 }
 function dexLiquidityEventsPanel(){
     const pools=dexEventPools(),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
     if(!n)return panel('Liquidity additions & removals','Actual pool events, not changes in marked inventory.',`<p class="empty">No verified event scan windows published yet.</p><p class="sub">Run the independent DEX event backfill. Missing scans are not zero activity.</p>`+dexEventCoverageNote('dex_event_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_event_history'));
     const actions=['add','remove','collect'],labels={add:'Added principal',remove:'Removed principal',collect:'Collected tokens'},summary=[];
-    for(const p of scanned){for(const k of actions){if(k==='collect'&&p.kind!=='v3')continue;const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));summary.push({p,k,values});}}
+    for(const p of scanned){for(const k of actions){if(k==='collect'&&p.kind!=='v3')continue;const values=dexEventValues(p,k);summary.push({p,k,values});}}
     const row=(p)=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
-    return panel('Liquidity additions & removals','Observed pool-wide Mint/Burn and Liquidity Book deposit/withdrawal events. V3 removed principal is credited before collection; collections can include withdrawn principal and fees.',`<p class="sub">${scanned.length}/${pools.length} supported pools have retained scans · ${n} block windows. These are scanned-window subtotals, not complete daily or lifetime totals. No ownership attribution. Unsupported architectures are excluded.</p>`+dexEventCoverageNote('dex_event_history',pools)+dexObservedDailyFlowPanel(scanned)+
+    return panel('Liquidity additions & removals','Observed pool-wide Mint/Burn and Liquidity Book deposit/withdrawal events. V3 removed principal is credited before collection; collections can include withdrawn principal and fees.',`<p class="sub">${scanned.length}/${pools.length} supported pools have retained scans · ${n} published detail windows. These are scanned-window subtotals, not complete daily or lifetime totals. No ownership attribution. Unsupported architectures are excluded.</p>`+dexEventCoverageNote('dex_event_history',pools)+dexEventAccountingNote(scanned)+dexObservedDailyFlowPanel(scanned)+
         table(['Pool','Event','GNS units','Quote units','Quote token','Events'],summary,r=>[row(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),addressLink(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,8)+'…'+r.p.quote_token.slice(-4)),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0)])+
         researchDetails('dex/event-days','Daily observations by scan window',()=>table(['Date','Pool','Event','GNS units','Quote units','Events','Scanned blocks'],scanned.flatMap(p=>p.windows.flatMap(w=>arr(w.days).flatMap(d=>actions.filter(k=>d.actions?.[k]).map(k=>({p,w,d,k,v:d.actions[k]}))))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),row(r.p),labels[r.k],vaultAmount(r.v.gns),vaultAmount(r.v.quote),fmt(r.v.events,0),esc(r.w.from_block+'–'+r.w.to_block)]))+
         researchDetails('dex/event-coverage','Scan coverage and exclusions',()=>dexEventCoverageTable(pools,row)+dexEventExclusions('dex_event_history')));
@@ -1061,7 +1089,7 @@ function dexLiquidityEventsPanel(){
 // These are observed quote-side marks, not a sum of both legs or execution-time USD.
 function dexSwapMarked(values){
     const priced=values.filter(v=>v.quote_turnover_usd_estimate!=null&&dexEventAmount([v],'quote_turnover_usd_estimate')!==null);
-    return {value:priced.length?dexEventAmount(priced,'quote_turnover_usd_estimate'):null,priced:priced.length,total:values.length};
+    return {value:priced.length?dexEventAmount(priced,'quote_turnover_usd_estimate'):null,priced:priced.reduce((n,v)=>n+(v.priced_observations??1),0),total:values.reduce((n,v)=>n+(v.observations??1),0)};
 }
 function dexSwapFeeRows(pools){
     return pools.filter(p=>p.kind==='lb_v2_1').map(p=>{
@@ -1074,12 +1102,12 @@ function dexSwapHistoryPanel(){
     const pools=dexEventPools('dex_swap_history'),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
     if(!n)return panel('Historical pool turnover','Native Swap event amounts; USD marks and fee evidence where available.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>'+dexEventCoverageNote('dex_swap_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_swap_history'));
     const labels={buy:'GNS buys',sell:'GNS sells',ambiguous:'Ambiguous legs'},kinds=Object.keys(labels),rows=[];
-    for(const p of scanned)for(const k of kinds){const values=p.windows.flatMap(w=>arr(w.days).flatMap(d=>d.actions?.[k]?[d.actions[k]]:[]));rows.push({p,k,values});}
+    for(const p of scanned)for(const k of kinds){const values=dexEventValues(p,k);rows.push({p,k,values});}
     const poolLabel=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
     const quoteLabel=p=>addressLink(p.chain,p.quote_token,p.quote_token.slice(0,8)+'…'+p.quote_token.slice(-4));
     const totals=k=>rows.filter(r=>r.k===k).flatMap(r=>r.values),marked=dexSwapMarked([...totals('buy'),...totals('sell')]),feeRows=dexSwapFeeRows(scanned);
     return panel('Historical pool turnover','Observed Swap logs in supported pools. Liquidity Book can emit multiple bin-level logs per trade. GNS buys and sells are relative to the pool. Gross ambiguous legs are not included in directed turnover.',
-        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} block windows. Not unique trader transactions or complete daily totals. USD estimates use one historical quote-token mark near midday for each observed day, not execution prices. Unpriced observations are excluded from the USD subtotal.</p>`+dexEventCoverageNote('dex_swap_history',pools)+dexObservedDailyFlowPanel(scanned,true)+
+        `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} published detail windows. Not unique trader transactions or complete daily totals. USD estimates use one historical quote-token mark near midday for each observed day, not execution prices. Unpriced observations are excluded from the USD subtotal.</p>`+dexEventCoverageNote('dex_swap_history',pools)+dexEventAccountingNote(scanned)+dexObservedDailyFlowPanel(scanned,true)+
         kpis(tokenKpi('Observed GNS bought',dexEventAmount(totals('buy'),'gns'),'Scanned pool windows'),tokenKpi('Observed GNS sold',dexEventAmount(totals('sell'),'gns'),'Scanned pool windows'),kpi('Marked turnover',marked.value===null?'—':compact(Number(marked.value)),marked.priced+'/'+marked.total+' directed day-window observations priced'),kpi('Observed swap fees',feeRows.some(r=>r.covered)?'LB only':'—','Event evidence; not Gains revenue'))+
         table(['Pool','Direction','GNS units','Quote units','Quote token','Swap logs','Marked USD subtotal','Priced observations'],rows,r=>{const m=dexSwapMarked(r.values);return [poolLabel(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quoteLabel(r.p),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0),r.k==='ambiguous'?'—':vaultDollar(m.value),r.k==='ambiguous'?'—':m.priced+'/'+m.total];})+
         '<h3>Liquidity Book swap fees</h3><p class="sub">Native fee amounts emitted by LB v2.1 Swap events. DEX protocol fees belong to the DEX, not Gains; LP fees are total less DEX protocol fees. Older windows and other pool types have no verified fee evidence. Values are covered-window subtotals. <a href="https://developers.lfj.gg/guides/tracking-volume" target="_blank" rel="noopener noreferrer">Fee event methodology</a>.</p>'+
