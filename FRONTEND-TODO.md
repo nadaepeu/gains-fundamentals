@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.60: display significant inventory changes with coverage caveats; production validation pending.
+
 - [x] v6.59: display historical liquidity distribution by DEX; production validation pending.
 
 - [x] v6.58: display historical liquidity distribution by network; production validation pending.

@@ -149,3 +149,5 @@ assert.equal(run(`migrationCamelotPanel({})`),"");assert.equal(run(`migrationCoh
 assert.equal(run(`migrationGroupKeys([{concentration:{chain:{base:{},arbitrum:{}}}}],"chain").join(",")`),"arbitrum,base");assert.equal(run(`migrationGroupPanel({},"chain")`),"");
 
 assert.equal(run(`migrationGroupKeys([{concentration:{venue:{Uniswap:{},Camelot:{}}}}],"venue").join(",")`),"Camelot,Uniswap");
+
+assert.equal(run(`migrationInventoryChanges({latest_inventory_changes:[{chain:"base",pool:migrationCasePool,before_gns:100,after_gns:120,relative_change:0.2}]}).length`),1);assert.equal(run(`migrationInventoryChanges({latest_inventory_changes:[{chain:"base",pool:migrationCasePool,before_gns:100,after_gns:120,relative_change:0.5}]}).length`),0);
