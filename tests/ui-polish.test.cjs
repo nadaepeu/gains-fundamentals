@@ -31,3 +31,5 @@ assert.equal(run(`reconciliationGapDates([],"2026-12-01","2026-12-12")`),"None")
 assert.equal(run(`reconciliationGapDates(["2026-12-05","2026-12-05","2026-12-99"],"2026-12-01","2026-12-12Z")`),"2026-12-05");
 
 assert.equal(run(`siloDailyHistory([],"2026-12-12").length`),0);
+
+assert.ok(run(`distribution.toString().indexOf("depthPanel+researchDetails")>=0`));

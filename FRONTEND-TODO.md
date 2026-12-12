@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.98: prioritize CEX order-book liquidity and defer comparison details; production validation pending.
+
 - [x] v5.97: prioritize Silo lending liquidity and utilization history; production validation pending.
 
 - [x] v5.96: expose missing daily DEX liquidity observations; production validation pending.
