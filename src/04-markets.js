@@ -288,7 +288,8 @@ function marketSummary(){let g=gains(),p=valuationPeriod,n=nativeVolume(),growth
 const valuationReasonLabels={policy_excluded:'Distribution unverified',scope_mismatch:'Scope mismatch',market_cap_unavailable:'Market cap unavailable',flow_unavailable:'Flow unavailable',incomplete_window:'Incomplete window',zero_flow:'Zero denominator'};
 function valuationPeriodCell(r,field,p){
     if(['fees','revenue'].includes(field)&&revenueMultipleUnderReview(r,p))return '—'+info('Provider anomaly · withheld');
-    const status=r.valuation_period_status?.[p]?.[field],v=num(r['p_'+field+'_'+p]);
+    const status=r.valuation_period_status?.[p]?.[field],v=num(r['p_'+field+'_'+p]),days=overviewPeriodDays(p),coverage=num(r[field+'_coverage_'+p]);
+    if(days&&Number.isInteger(coverage)&&coverage>=0&&coverage<days)return '—'+info('Incomplete window · '+coverage+'/'+days+' '+field+' days');
     if(status&&status!=='available')return '—'+info(valuationReasonLabels[status]||'Unavailable');
     if(v!==null&&v>=0&&num(r.market_cap)>0&&r.valuation_scope_eligible!==false)return mul(v);
     return '—'+info('No valid multiple in this snapshot');
@@ -296,7 +297,7 @@ function valuationPeriodCell(r,field,p){
 function allPeriodValuation(){
     const g=gains(),periods=periodOptions.map(([p,label])=>({p,label}));
     const reference=table(['Separate reference','Fees','Revenue','P / fees','P / revenue'],[g],r=>['Provider-reported 30d',compact(r.reported_fees_30d),compact(r.reported_revenue_30d),mul(reported30dMultiple(r,'fees')),mul(reported30dMultiple(r,'revenue'))])+'<p class="sub">Reference uses provider total30d, not 30 completed UTC days. Excluded from rankings and calendar totals.</p>';
-    return panel('gTrade valuation across all periods','Current effective-supply market cap. Day, week, month and year are annualized run rates; all time is an unannualized lifetime ratio. Missing flows and zero denominators are not zero multiples.',table(['Period','Fees','Revenue','P / fees','P / revenue','Revenue days'],periods,r=>[esc(r.label),compact(g['fees_'+r.p]),compact(g['revenue_'+r.p]),valuationPeriodCell(g,'fees',r.p),valuationPeriodCell(g,'revenue',r.p),r.p==='all'?(num(g.revenue_all)!==null?'Source lifetime':'—'):(num(g['revenue_coverage_'+r.p])===null?'—':fmt(g['revenue_coverage_'+r.p],0)+' / '+parseInt(r.p,10))])+reference);
+    return panel('gTrade valuation across all periods','Current effective-supply market cap. Day, week, month and year are annualized run rates; all time is an unannualized lifetime ratio. Missing flows and zero denominators are not zero multiples.',table(['Period','Fees','Revenue','P / fees','P / revenue','Revenue days'],periods,r=>[esc(r.label),compact(g['fees_'+r.p]),compact(g['revenue_'+r.p]),valuationPeriodCell(g,'fees',r.p),valuationPeriodCell(g,'revenue',r.p),r.p==='all'?(num(g.revenue_all)!==null?'Source lifetime':'—'):(num(g['revenue_coverage_'+r.p])===null?'—':fmt(g['revenue_coverage_'+r.p],0)+' / '+parseInt(r.p,10))])+revenueWindowReference(g,'7d')+reference);
 }
 function retainedFinancialGaps(){
     const fields=a().recovered_financial_windows?.fields;

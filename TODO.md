@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v5.27: Explicit incomplete valuation period coverage; separate previous complete revenue multiple reference using current market cap, with dates. Never substitutes for current-period multiples. Production browser verification pending.
+
 
 - [x] v5.26: Combined CEX/DEX depth graphs and native GNS comparisons for all five bands; coverage, stale/duplicate guards, common reference USD equivalents (not quote amounts).
 

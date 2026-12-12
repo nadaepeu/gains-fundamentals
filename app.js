@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.26';
+const DASHBOARD_VERSION='5.27';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2165,6 +2165,14 @@ function overviewFinancialAvailabilityPanel(rows){
     const refs=rows.filter(r=>r.reference);
     return '<div class="overview-financial-availability"><p class="sub"><strong>Selected period unavailable or incomplete.</strong> '+rows.map(r=>esc(r.label+': '+(r.count===null?'coverage unavailable':r.count+'/'+r.days+' days')+(r.latest?' · last retained '+r.latest:'')+(r.missingDates.length?' · missing '+r.missingDates.slice(0,3).join(', ')+(r.missingDates.length>3?' +'+(r.missingDates.length-3)+' more':''):''))).join(' · ')+'</p>'+(refs.length?'<p class="sub"><strong>Previous complete periods · reference only</strong> (not the selected reporting period)</p>'+table(['Metric','Completed dates','Reported value','Source'],refs,r=>[esc(r.label),esc(r.reference.from+' – '+r.reference.to),compact(r.reference.value),esc(r.source)]):'')+'</div>';
 }
+function revenueWindowReference(g,p){
+    const days=overviewPeriodDays(p),cap=num(g.market_cap);
+    if(!days||!(cap>0)||g.valuation_scope_eligible===false||revenueMultipleUnderReview(g,p))return '';
+    const r=overviewFinancialAvailability(g,p,{volume:0,fees:0,revenue:overviewFinancialPeriod(g,p).revenue}).find(x=>x.key==='revenue');
+    if(!r)return '';
+    const ref=r.reference, ratio=ref?.value>0?cap/(ref.value*365/days):null;
+    return '<p class="sub"><strong>P / revenue unavailable for selected period.</strong> '+esc(r.count===null?'Revenue coverage unknown':r.count+'/'+days+' revenue days')+(r.latest?' · last retained '+esc(r.latest):'')+(r.missingDates.length?' · missing '+esc(r.missingDates.slice(0,7).join(', ')+(r.missingDates.length>7?' +'+(r.missingDates.length-7)+' more':'')):'')+'.'+(ratio!==null&&Number.isFinite(ratio)?' <strong>Previous complete '+days+'-day reference: '+esc(mul(ratio))+'</strong> ('+esc(ref.from+' – '+ref.to)+', current market cap / annualized historical revenue; not the selected period).':'')+'</p>';
+}
 function overviewPeriodFinancialPanel(g,p,f){
     const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', multiple=overviewRevenueMultiple(g,p),availability=overviewFinancialAvailability(g,p,f);
     const missing=(key,normal)=>{const r=availability.find(x=>x.key===key);return r?((r.partial?'Partial subtotal · ':'')+(r.count===null?'Coverage unavailable':r.count+'/'+r.days+' days')+' · '+r.source):normal;};
@@ -2175,7 +2183,7 @@ function overviewPeriodFinancialPanel(g,p,f){
         kpi('Protocol revenue · '+label,display('revenue'),missing('revenue',basis+' · DeFiLlama')),
         kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':f.revenue===null?'Unavailable · revenue window incomplete':'Annualized · provider reported','Not P/E.'))+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
-        overviewFinancialAvailabilityPanel(availability)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
+        overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
@@ -5244,7 +5252,8 @@ function marketSummary(){let g=gains(),p=valuationPeriod,n=nativeVolume(),growth
 const valuationReasonLabels={policy_excluded:'Distribution unverified',scope_mismatch:'Scope mismatch',market_cap_unavailable:'Market cap unavailable',flow_unavailable:'Flow unavailable',incomplete_window:'Incomplete window',zero_flow:'Zero denominator'};
 function valuationPeriodCell(r,field,p){
     if(['fees','revenue'].includes(field)&&revenueMultipleUnderReview(r,p))return '—'+info('Provider anomaly · withheld');
-    const status=r.valuation_period_status?.[p]?.[field],v=num(r['p_'+field+'_'+p]);
+    const status=r.valuation_period_status?.[p]?.[field],v=num(r['p_'+field+'_'+p]),days=overviewPeriodDays(p),coverage=num(r[field+'_coverage_'+p]);
+    if(days&&Number.isInteger(coverage)&&coverage>=0&&coverage<days)return '—'+info('Incomplete window · '+coverage+'/'+days+' '+field+' days');
     if(status&&status!=='available')return '—'+info(valuationReasonLabels[status]||'Unavailable');
     if(v!==null&&v>=0&&num(r.market_cap)>0&&r.valuation_scope_eligible!==false)return mul(v);
     return '—'+info('No valid multiple in this snapshot');
@@ -5252,7 +5261,7 @@ function valuationPeriodCell(r,field,p){
 function allPeriodValuation(){
     const g=gains(),periods=periodOptions.map(([p,label])=>({p,label}));
     const reference=table(['Separate reference','Fees','Revenue','P / fees','P / revenue'],[g],r=>['Provider-reported 30d',compact(r.reported_fees_30d),compact(r.reported_revenue_30d),mul(reported30dMultiple(r,'fees')),mul(reported30dMultiple(r,'revenue'))])+'<p class="sub">Reference uses provider total30d, not 30 completed UTC days. Excluded from rankings and calendar totals.</p>';
-    return panel('gTrade valuation across all periods','Current effective-supply market cap. Day, week, month and year are annualized run rates; all time is an unannualized lifetime ratio. Missing flows and zero denominators are not zero multiples.',table(['Period','Fees','Revenue','P / fees','P / revenue','Revenue days'],periods,r=>[esc(r.label),compact(g['fees_'+r.p]),compact(g['revenue_'+r.p]),valuationPeriodCell(g,'fees',r.p),valuationPeriodCell(g,'revenue',r.p),r.p==='all'?(num(g.revenue_all)!==null?'Source lifetime':'—'):(num(g['revenue_coverage_'+r.p])===null?'—':fmt(g['revenue_coverage_'+r.p],0)+' / '+parseInt(r.p,10))])+reference);
+    return panel('gTrade valuation across all periods','Current effective-supply market cap. Day, week, month and year are annualized run rates; all time is an unannualized lifetime ratio. Missing flows and zero denominators are not zero multiples.',table(['Period','Fees','Revenue','P / fees','P / revenue','Revenue days'],periods,r=>[esc(r.label),compact(g['fees_'+r.p]),compact(g['revenue_'+r.p]),valuationPeriodCell(g,'fees',r.p),valuationPeriodCell(g,'revenue',r.p),r.p==='all'?(num(g.revenue_all)!==null?'Source lifetime':'—'):(num(g['revenue_coverage_'+r.p])===null?'—':fmt(g['revenue_coverage_'+r.p],0)+' / '+parseInt(r.p,10))])+revenueWindowReference(g,'7d')+reference);
 }
 function retainedFinancialGaps(){
     const fields=a().recovered_financial_windows?.fields;

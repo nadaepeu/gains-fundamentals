@@ -63,6 +63,9 @@ assert.equal(get("overviewFinancialAvailability({...midnightG,fees_coverage_7d:5
 assert.ok(available.every(r=>r.reference.from==='2026-12-02'&&r.reference.to==='2026-12-08'));
 let midnightHtml=run("overviewPeriodFinancialPanel(midnightG,'7d',midnightF)");
 assert.match(midnightHtml,/Partial subtotal · 6\/7 days · DeFiLlama/);assert.match(midnightHtml,/missing 2026-12-09/);assert.match(midnightHtml,/revenue window incomplete/);
+assert.match(run("revenueWindowReference({...midnightG,market_cap:3650},'7d')"),/Previous complete 7-day reference: 1.25×/);
+assert.match(run("valuationPeriodCell({market_cap:3650,revenue_coverage_7d:6,p_revenue_7d:2},'revenue','7d')"),/Incomplete window · 6\/7 revenue days/);
+assert.equal(run("revenueWindowReference({...midnightG,market_cap:3650,valuation_scope_eligible:false},'7d')"),'');
 assert.match(midnightHtml,/Previous complete periods · reference only/);assert.match(midnightHtml,/2026-12-02 – 2026-12-08/);assert.match(midnightHtml,/6\/7 days/);
 assert.equal(run("overviewFinancialAvailability(midnightG,'all',midnightF).length"),0);
 run(`a().market_history.protocols['gains-network'].fees.days=[...midnightDays,['2026-12-08',100],['2026-12-09',100],['2026-12-02',1]]`);

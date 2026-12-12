@@ -1820,6 +1820,14 @@ function overviewFinancialAvailabilityPanel(rows){
     const refs=rows.filter(r=>r.reference);
     return '<div class="overview-financial-availability"><p class="sub"><strong>Selected period unavailable or incomplete.</strong> '+rows.map(r=>esc(r.label+': '+(r.count===null?'coverage unavailable':r.count+'/'+r.days+' days')+(r.latest?' · last retained '+r.latest:'')+(r.missingDates.length?' · missing '+r.missingDates.slice(0,3).join(', ')+(r.missingDates.length>3?' +'+(r.missingDates.length-3)+' more':''):''))).join(' · ')+'</p>'+(refs.length?'<p class="sub"><strong>Previous complete periods · reference only</strong> (not the selected reporting period)</p>'+table(['Metric','Completed dates','Reported value','Source'],refs,r=>[esc(r.label),esc(r.reference.from+' – '+r.reference.to),compact(r.reference.value),esc(r.source)]):'')+'</div>';
 }
+function revenueWindowReference(g,p){
+    const days=overviewPeriodDays(p),cap=num(g.market_cap);
+    if(!days||!(cap>0)||g.valuation_scope_eligible===false||revenueMultipleUnderReview(g,p))return '';
+    const r=overviewFinancialAvailability(g,p,{volume:0,fees:0,revenue:overviewFinancialPeriod(g,p).revenue}).find(x=>x.key==='revenue');
+    if(!r)return '';
+    const ref=r.reference, ratio=ref?.value>0?cap/(ref.value*365/days):null;
+    return '<p class="sub"><strong>P / revenue unavailable for selected period.</strong> '+esc(r.count===null?'Revenue coverage unknown':r.count+'/'+days+' revenue days')+(r.latest?' · last retained '+esc(r.latest):'')+(r.missingDates.length?' · missing '+esc(r.missingDates.slice(0,7).join(', ')+(r.missingDates.length>7?' +'+(r.missingDates.length-7)+' more':'')):'')+'.'+(ratio!==null&&Number.isFinite(ratio)?' <strong>Previous complete '+days+'-day reference: '+esc(mul(ratio))+'</strong> ('+esc(ref.from+' – '+ref.to)+', current market cap / annualized historical revenue; not the selected period).':'')+'</p>';
+}
 function overviewPeriodFinancialPanel(g,p,f){
     const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', multiple=overviewRevenueMultiple(g,p),availability=overviewFinancialAvailability(g,p,f);
     const missing=(key,normal)=>{const r=availability.find(x=>x.key===key);return r?((r.partial?'Partial subtotal · ':'')+(r.count===null?'Coverage unavailable':r.count+'/'+r.days+' days')+' · '+r.source):normal;};
@@ -1830,7 +1838,7 @@ function overviewPeriodFinancialPanel(g,p,f){
         kpi('Protocol revenue · '+label,display('revenue'),missing('revenue',basis+' · DeFiLlama')),
         kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':f.revenue===null?'Unavailable · revenue window incomplete':'Annualized · provider reported','Not P/E.'))+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
-        overviewFinancialAvailabilityPanel(availability)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
+        overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
