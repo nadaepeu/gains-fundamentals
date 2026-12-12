@@ -133,3 +133,5 @@ assert.match(run(`capitalMigrationStages()`),/Investigation stages, not confirme
 assert.match(run(`capitalMigrationLeads()`),/Reported transaction leads/);assert.match(run(`capitalMigrationLeads()`),/0x647ced45/);
 
 assert.deepEqual(Array.from(run(`migrationFundingRows({})`)),[]);assert.equal(run(`migrationAsset(migrationBaseUsdc)[1]`),6);assert.equal(run(`migrationRaw("0")`),true);assert.equal(run(`migrationRaw("-1")`),false);
+
+assert.equal(run(`migrationDecimal("1E-8")`),true);assert.equal(run(`migrationDecimal("Infinity")`),false);assert.equal(run(`migrationPositionRows({}).length`),0);
