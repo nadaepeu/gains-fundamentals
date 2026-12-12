@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.44: expose filtered transfer valuation coverage and missing prices; production validation pending.
+
 - [x] v6.43: separate movements outside the two monitored wallets; production validation pending.
 
 - [x] v6.42: highlight receipt-matched depletion without asserting OC purpose; production validation pending.

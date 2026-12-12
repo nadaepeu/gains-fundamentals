@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.43';
+const DASHBOARD_VERSION='6.44';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6660,7 +6660,7 @@ function fundNewsFilterSummary(dayRows,rows){return `<p class="sub">Showing ${ro
 function fundNewsWeekPanel(retained,selected){
     const rows=fundNewsMovementFilter(fundNewsPeriodRows(retained,selected,7),fundNewsChain,fundNewsWallet,fundNewsAsset,fundNewsKind);
     const days=new Set(rows.map(r=>localTimestamp(r.timestamp*1000).slice(0,10))).size;
-    return researchDetails('news/fund-week','Seven-day observed wallet movement summary',()=>`<p class="sub">Seven local calendar dates ending on the selected date. ${rows.length} retained movements on ${days}/7 dates; dates without observations are not confirmed inactive. Same movement filters as above. No historical USD conversion without verified transaction-date prices.</p>`+fundNewsTotalsPanel(rows));
+    return researchDetails('news/fund-week','Seven-day observed wallet movement summary',()=>`<p class="sub">Seven local calendar dates ending on the selected date. ${rows.length} retained movements on ${days}/7 dates; dates without observations are not confirmed inactive. Same movement filters as above. Native-unit totals; individual same-day USD estimates are shown separately when available.</p>`+fundNewsTotalsPanel(rows));
 }
 function fundNewsUsd(r){
     const m=r.usd_mark,v=r.usd_estimate;
@@ -6668,6 +6668,7 @@ function fundNewsUsd(r){
     const n=Number(v),price=Number(m.price_usd),expected=Number(r.raw)/10**r.decimals*price;
     return Number.isFinite(n)&&Number.isFinite(expected)&&price>0&&Math.abs(n-expected)<=Math.max(n,expected)*1e-10?n:null;
 }
+function fundNewsValuationCoverage(rows){const marked=rows.filter(r=>fundNewsUsd(r)!==null).length;return `<p class="sub">USD estimates: ${marked}/${rows.length} retained movements valued; ${rows.length-marked} unpriced. Same UTC-day marks, not execution prices. Missing values are not zero.</p>`;}
 function fundNewsUsdCell(r){const v=fundNewsUsd(r);return v===null?'—':esc(usd(v))+'<br><small>Same-day estimate · '+esc(dt(new Date(r.usd_mark.price_timestamp*1000).toISOString()))+'</small>';}
 function fundNewsMovementHeadline(r){
     const amount=signedWalletRawUnits(r.raw,r.decimals),asset=walletKnownToken(r)||'token';
@@ -6699,7 +6700,7 @@ function dailyFundNewsPanel(){
     const endpoint=(r,side)=>addressLink(r.chain,r[side],(side==='from'?r.source:r.recipient)||r[side]);
     return panel(selected==='today'?"Today's fund movements":'Fund movements · '+selected,'Observed supported-token transfers involving identified DAO treasury or operating wallets, and retained vault collateral receipts, using your local calendar day. OC purpose and expenditure are not inferred.',
         controls+(newsView==='funds'?fundNewsFilterSummary(dayRows,rows)+fundNewsTimelinePanel(retained,selected):'')+`<p class="sub">Latest retained wallet scan: ${esc(dt(dailyLatestInterval))} · ${esc(dailyGovernanceMessage||'Retained evidence; coverage may be incomplete.')}</p>`+
-        `<p class="sub">${rows.length} retained movements · ${evidence.conflicts} conflicting collateral log identities excluded · Wallet archive ${Array.isArray(report?.events)?'available':'unavailable'} · Collateral receipt archive ${evidence.receiptAvailable?'available':'unavailable'}. Availability does not imply full-day coverage.</p>`+fundNewsTotalsPanel(rows)+(newsView==='funds'?fundNewsExternalPanel(rows):'')+(newsView==='funds'?fundNewsWeekPanel(retained,selected):'')+(rows.length?table(['Time','Network','Asset','Amount · exact','USD estimate','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),fundNewsUsdCell(r),endpoint(r,'from'),endpoint(r,'to'),esc(fundNewsDepletion(r)?'Receipt-matched vault depletion · OC purpose unverified':r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
+        `<p class="sub">${rows.length} retained movements · ${evidence.conflicts} conflicting collateral log identities excluded · Wallet archive ${Array.isArray(report?.events)?'available':'unavailable'} · Collateral receipt archive ${evidence.receiptAvailable?'available':'unavailable'}. Availability does not imply full-day coverage.</p>`+fundNewsValuationCoverage(rows)+fundNewsTotalsPanel(rows)+(newsView==='funds'?fundNewsExternalPanel(rows):'')+(newsView==='funds'?fundNewsWeekPanel(retained,selected):'')+(rows.length?table(['Time','Network','Asset','Amount · exact','USD estimate','From','To','Classification','Transaction'],rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(signedWalletRawUnits(r.raw,r.decimals)),fundNewsUsdCell(r),endpoint(r,'from'),endpoint(r,'to'),esc(fundNewsDepletion(r)?'Receipt-matched vault depletion · OC purpose unverified':r.vault?'Vault collateral receipt · OC purpose unverified':r.scope),txLink(r.chain,r.transaction)]):'<p class="empty">No eligible movements retained for the selected date. This does not establish zero activity.</p>')+'<p class="sub"><a href="#treasury/transactions">Wallet transaction evidence →</a></p>');
 }
 function fundNewsClaimRows(){return arr(recentFundGovernance?.events).filter(r=>r.kind==='claim'&&r.role==='governance_claim');}
 function fundNewsLegacyRows(){return ['polygon','arbitrum'].flatMap(network=>arr(developmentFeeEvidence(network).rows).map(r=>({...r,chain:network})));}
