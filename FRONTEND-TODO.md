@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.74: chart fixed cohort depth and observed concentration; production validation pending.
+
 - [x] v6.73: add Liquidity news and Product updates tabs; production validation pending.
 
 - [x] v6.72: give News and Releases its own navigation group; production validation pending.

@@ -175,3 +175,5 @@ assert.equal(run(`migrationMatched({matched_books:1,before_gns:5,after_gns:0,del
 assert.match(run(`distributionView="capital-migration";delistingTabs()`),/data-distribution-view="delisting-dex"/);assert.equal(run(`activeNavHash("distribution")`),"#distribution/delisting");
 
 assert.ok(run(`viewState("news")[1].includes("liquidity")`));
+
+assert.equal(run(`migrationFixedRows({},"2","buy").length`),0);assert.equal(run(`migrationHhi({},"2","buy")`),null);assert.equal(run(`migrationFixedRows({fixed_cohort:{status:"available",days:["2026-12-10T00:00:00Z","2026-12-11T00:00:00Z"],candidate_counts:[1,1],depth:{"2":{buy:{matched_pools:1,gns:[0,5]}}}}},"2","buy",Date.parse("2026-12-12")).length`),2);
