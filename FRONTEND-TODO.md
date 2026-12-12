@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.86: display independent earnings evidence readiness in financials; production validation pending.
+
 - [x] v6.85: show Arbitrum and Polygon development discovery progress; production validation pending.
 
 - [x] v6.84: surface incomplete fixed-target advancement review signals; production validation pending.
