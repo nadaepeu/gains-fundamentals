@@ -93,3 +93,5 @@ h.coverage={status:"observed",start:10,end:100,reviewed_blocks:1,requested_block
 arb.indexed_discovery={schema:1,start:10,end:100,next_block:50,requests:3,hints:4,pending:3,reviewed:1};assert.match(run("developmentFeeClaimsPanel(\"arbitrum\")"),/Hint review progress/);assert.match(run("developmentFeeClaimsPanel(\"arbitrum\")"),/25\.00%/);
 
 assert.equal(run(`developmentReceiptMonths([{month:"2021-10"},{month:"2022-02"}]).expected`),5);assert.equal(run(`developmentReceiptMonths([]).expected`),0);
+
+arb.rows[0].block=10;assert.match(run("developmentFeeClaimsPanel(\"arbitrum\")"),/Monthly receipt chart/);

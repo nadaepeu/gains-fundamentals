@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.88';
+const DASHBOARD_VERSION='5.89';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2795,6 +2795,14 @@ function developmentReceiptMonths(months){
     const index=m=>Number(m.slice(0,4))*12+Number(m.slice(5,7));
     return {observed:sorted.length,expected:index(sorted.at(-1).month)-index(sorted[0].month)+1,first:sorted[0].month,last:sorted.at(-1).month};
 }
+function developmentReceiptChart(months,amount){
+    const sorted=[...months].sort((a,b)=>a.month.localeCompare(b.month));
+    if(!sorted.length)return '';
+    const values=sorted.map(m=>({source:m,month:m.month,dev:Number(amount([m],'development_dai_raw')),gov:Number(amount([m],'governance_dai_raw'))}));
+    const max=Math.max(1,...values.flatMap(r=>[r.dev,r.gov]));
+    const bars=values.map(r=>'<tr><td>'+esc(r.month)+'</td>'+['dev','gov'].map(k=>'<td><div class="dev-receipt-bar" style="width:'+Math.max(0,Math.min(100,r[k]/max*100)).toFixed(3)+'%" aria-hidden="true"></div>'+vaultAmount(amount([r.source],k==='dev'?'development_dai_raw':'governance_dai_raw'),'DAI')+'</td>').join('')+'</tr>').join('');
+    return '<details class="holdings-detail"><summary>Monthly receipt chart</summary><p class="sub">Common linear scale in DAI. Only months with retained claims; other months unknown.</p><div class="tablewrap"><table><thead><tr><th>Month</th><th>Development DAI</th><th>Governance DAI</th></tr></thead><tbody>'+bars+'</tbody></table></div></details>';
+}
 function developmentFeeClaimsPanel(network='polygon'){
     const arb=network==='arbitrum',label=arb?'Arbitrum':'Polygon',h=arb?a().arbitrum_development_fee_claims:a().development_fee_claims,storage=arb?'0xcfa6ebd475d89db04cad5a756fff1cb2bc5be33c':'0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset=arb?'0xda10009cbd5d07dd0cecc66161fc93d7c9000da1':'0x8f3cf7ad23cd3cadbd9735aff958023239c6a063';
     const sources=developmentFeeCoverage(h,label)+developmentFeeIndexPanel(h,network)+'<p class="sub">'+(arb?link('https://arbiscan.io/token/'+asset+'?a='+storage,'Legacy storage DAI transfers'):link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical v5 source'))+' · '+addressLink(network,storage,arb?'Arbitrum legacy trading storage':'Polygon v5 trading storage')+'</p>';
@@ -2807,7 +2815,7 @@ function developmentFeeClaimsPanel(network='polygon'){
     const totals=kpis(tokenKpi('Development fund · observed DAI',amount(months,'development_dai_raw'),scopeLabel),tokenKpi('Governance fund · observed DAI',amount(months,'governance_dai_raw'),scopeLabel+' · separate claim leg'),kpi('Claim candidates',fmt(rows.length,0)+' / '+fmt(h.retained_candidates,0),'Published details / retained'),kpi('Reviewed scan windows',fmt(h.scan_windows,0),'May overlap; not complete coverage'));
     const span=developmentReceiptMonths(months);
     const spanNote=span.observed?kpis(kpi('Observed receipt period',span.first+' – '+span.last,'First and last retained receipt months'),kpi('Months with receipts',fmt(span.observed,0)+' / '+fmt(span.expected,0),'Within observed span only; other months unknown')):'';
-    return panel(title,scope,totals+spanNote+sources+(rows.length?table(['Month','Claims','Development DAI','Governance DAI'],[...months].sort((a,b)=>b.month.localeCompare(a.month)),m=>[esc(m.month),fmt(m.claims,0),vaultAmount(amount([m],'development_dai_raw'),'DAI'),vaultAmount(amount([m],'governance_dai_raw'),'DAI')])+'<details class="holdings-detail"><summary>Receipt evidence</summary>'+table(['Date','Block','Development DAI','Governance DAI','Transaction'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().slice(0,10)),fmt(r.block,0),vaultAmount(amount([r],'development_dai_raw'),'DAI'),vaultAmount(amount([r],'governance_dai_raw'),'DAI'),txLink(network,r.transaction)])+'</details>':callout('No matching claims retained in reviewed windows. Missing evidence is not zero compensation.'))+'<p class="sub">'+(rows.length<h.retained_candidates?(summary.full?'Receipt details are limited to the latest 500; monthly totals include all retained candidates. ':'Only the latest 500 retained candidates are published; totals cover those details only. '):'')+'Native DAI amounts only; no assumed USD conversion. Historical anchors checked at scan time, not revalidated during publication. These records are independent of the recurring wallet transfer review below.</p>');
+    return panel(title,scope,totals+spanNote+sources+developmentReceiptChart(months,amount)+(rows.length?table(['Month','Claims','Development DAI','Governance DAI'],[...months].sort((a,b)=>b.month.localeCompare(a.month)),m=>[esc(m.month),fmt(m.claims,0),vaultAmount(amount([m],'development_dai_raw'),'DAI'),vaultAmount(amount([m],'governance_dai_raw'),'DAI')])+'<details class="holdings-detail"><summary>Receipt evidence</summary>'+table(['Date','Block','Development DAI','Governance DAI','Transaction'],rows,r=>[esc(new Date(r.timestamp*1000).toISOString().slice(0,10)),fmt(r.block,0),vaultAmount(amount([r],'development_dai_raw'),'DAI'),vaultAmount(amount([r],'governance_dai_raw'),'DAI'),txLink(network,r.transaction)])+'</details>':callout('No matching claims retained in reviewed windows. Missing evidence is not zero compensation.'))+'<p class="sub">'+(rows.length<h.retained_candidates?(summary.full?'Receipt details are limited to the latest 500; monthly totals include all retained candidates. ':'Only the latest 500 retained candidates are published; totals cover those details only. '):'')+'Native DAI amounts only; no assumed USD conversion. Historical anchors checked at scan time, not revalidated during publication. These records are independent of the recurring wallet transfer review below.</p>');
 }
 // Receipt-matched sends and historical wallet ledgers are evidence of funding movements,
 // never evidence of severance purpose or beneficial ownership. The June date is a
