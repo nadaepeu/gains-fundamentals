@@ -17,3 +17,5 @@ assert.match(run(`metricHelpDefinition("Observed buckets", "")`),/does not estab
 assert.deepEqual(JSON.parse(run(`recordRenderTiming("overview",10);recordRenderTiming("vaults",20);JSON.stringify(renderTimingSummary())`)),{count:2,last:20,median:15});
 
 assert.equal(run(`diskCacheDiagnostics().hits`),0);assert.equal(run(`diskCacheDiagnostics().pending`,),0);
+
+assert.equal(run(`shouldRenderArchiveChange("vaults","overview")`),true);assert.equal(run(`shouldRenderArchiveChange("overview","overview")`),false);
