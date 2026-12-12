@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.80: surface consecutive lock skips and overdue unfinished attempts; production validation pending.
+
 - [x] v6.79: display associated historical coverage per worker and network; production validation pending.
 
 - [x] v6.78: support expanded worker registry and dynamic reference totals; production validation pending.
