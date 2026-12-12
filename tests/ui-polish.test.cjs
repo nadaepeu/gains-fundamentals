@@ -57,3 +57,5 @@ assert.deepEqual(JSON.parse(run(`JSON.stringify(spotOverviewVolume("CEX",{},{tic
 assert.deepEqual(JSON.parse(run(`JSON.stringify(venueHistoryWindow([{day:"2026-12-05"},{day:"2026-12-06"},{day:"2026-12-12"}],Date.parse("2026-12-12T12:00Z"),"7").map(r=>r.day))`)),["2026-12-06","2026-12-12"]);
 
 assert.equal(run(`spotObservedShare(null,10)`),null);assert.equal(run(`spotObservedShare(0,10)`),0);assert.equal(run(`spotObservedShare(0,0)`),null);assert.equal(run(`spotObservedShare(10,30)`),25);
+
+assert.deepEqual(JSON.parse(run(`JSON.stringify(historicalObservedShare([{history:[{CEX:10,DEX:30},{CEX:null,DEX:20},{CEX:0,DEX:0}]}])[0].history.map(r=>r.cexShare))`)),[25,null,null]);
