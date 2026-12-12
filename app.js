@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.29';
+const DASHBOARD_VERSION='5.30';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -4062,6 +4062,54 @@ function cexDepthEvidence(rows){
         return [esc(r.label),esc(state)+(spread!==null?' · '+esc(pct(spread)):''),widths.length?esc(widths.map(w=>'±'+w+'%').join(', ')):'—',vaultAmount(x?.g,'GNS'),esc(note)];
     });
 }
+// Match CEX books to the exact retained DEX collection, not merely its date.
+// A fixed endpoint cohort per band and side prevents changes in venue count
+// from being mistaken for liquidity changes. Historical CEX bounds are excluded.
+function historicalVenueDepth(days,marks,scope='all',cutoff=Infinity){
+    const grouped=new Map();
+    for(const m of arr(marks)){const t=Date.parse(m?.observed_at);if(!Number.isFinite(t)||t>cutoff||!Array.isArray(m.books))continue;const g=grouped.get(t)||[];g.push(m);grouped.set(t,g);}
+    const inputs=[];
+    for(const d of days){const t=Date.parse(d.observed_at),matches=grouped.get(t)||[];if(!Number.isFinite(t)||t>cutoff||!matches.length)continue;
+        // Daily and hourly marks can coexist. Accept identical observations or
+        // a superset of missing fields; conflicting values exclude that book.
+        const books=new Map(),conflicts=new Set(),statuses=new Map();
+        for(const m of matches){const seen=new Set();for(const b of m.books){const venue=String(b.venue||'').trim().toLowerCase(),currency=String(b.quote_currency||'').toUpperCase(),pair=String(b.pair||'GNS/'+currency).toUpperCase(),bt=Date.parse(b.observed_at);if(!venue||!currency||pair!=='GNS/'+currency)continue;const k=venue+'/'+pair;if(seen.has(k)){conflicts.add(k);continue;}seen.add(k);if(statuses.has(k)&&statuses.get(k)!==b.status)conflicts.add(k);statuses.set(k,b.status);if(b.status!=='observed'||!Number.isFinite(bt)||bt<t-3600000||bt>Math.min(t+3600000,cutoff))continue;
+            const previous=books.get(k);if(previous&&Date.parse(previous.observed_at)!==bt){conflicts.add(k);continue;}
+            if(previous&&VENUE_DEPTH_BANDS.some(w=>['buy','sell'].some(side=>{const a=cexStandardDepth(previous,w,side),z=cexStandardDepth(b,w,side);return a&&z&&(a.g!==z.g||a.q!==z.q||a.status!==z.status);})))conflicts.add(k);
+            if(previous&&['spread_pct','midpoint','bid','ask'].some(f=>num(previous[f])!==null&&num(b[f])!==null&&num(previous[f])!==num(b[f])))conflicts.add(k);
+            if(previous&&VENUE_DEPTH_BANDS.some(w=>['buy','sell'].some(side=>{const a=previous.depth_bands?.[w]??(w===2?previous:null),z=b.depth_bands?.[w]??(w===2?b:null);return ['gns','quote'].some(f=>num(a?.[side+'_'+f])!==null&&num(z?.[side+'_'+f])!==null&&num(a[side+'_'+f])!==num(z[side+'_'+f]))||(typeof a?.[side+'_band_covered']==='boolean'&&typeof z?.[side+'_band_covered']==='boolean'&&a[side+'_band_covered']!==z[side+'_band_covered']);})))conflicts.add(k);
+            // Merge only non-conflicting, measured sides; never infer from midpoint.
+            const merged={...(previous||{}),...b,depth_bands:{...(previous?.depth_bands||{}),...(b.depth_bands||{})}};
+            for(const w of VENUE_DEPTH_BANDS){const band={};for(const side of ['buy','sell']){const x=cexStandardDepth(b,w,side)||cexStandardDepth(previous,w,side);if(x){band[side+'_gns']=x.g;band[side+'_quote']=x.q;band[side+'_band_covered']=x.status==='Returned band';}}
+                if(Object.keys(band).length)merged.depth_bands[w]=band;}
+            if(num(merged.spread_pct)===null&&num(previous?.spread_pct)!==null)merged.spread_pct=previous.spread_pct;
+            books.set(k,merged);
+        }}
+        for(const k of conflicts)books.delete(k);
+        const pools=new Map(),seen=new Set();for(const p of dexScope(d.pools,scope)){const k=dexHistoryPoolKey(p),pt=num(p.timestamp);if(!k||!Number.isSafeInteger(p.block)||p.block<1||!/^0x[0-9a-f]{64}$/i.test(p.block_hash||'')||pt===null||Math.abs(pt*1000-t)>3600000||pt*1000>cutoff)continue;if(seen.has(k)){pools.delete(k);continue;}seen.add(k);pools.set(k,p);}
+        inputs.push({day:d.day,observed_at:d.observed_at,books,pools});
+    }
+    inputs.sort((a,b)=>a.day.localeCompare(b.day));
+    const value=(p,type,band,side)=>{if(type==='CEX'){const r=cexStandardDepth(p,band,side);return r?.status==='Returned band'?r.g:null;}const r=p?.depth?.[band]?.[side],v=num(r?.gns),q=num(r?.quote_usd);return v!==null&&q!==null&&v>=0&&q>=0?v:null;};
+    const series=[];
+    for(const band of VENUE_DEPTH_BANDS)for(const side of ['sell','buy']){
+        const valid=(m,type,k)=>value(m[type==='CEX'?'books':'pools'].get(k),type,band,side)!==null;
+        const candidates=inputs.filter(m=>[...m.books.keys()].some(k=>valid(m,'CEX',k))&&[...m.pools.keys()].some(k=>valid(m,'DEX',k)));
+        const first=candidates[0],last=candidates.at(-1),keys={CEX:[],DEX:[]};
+        if(first&&last)for(const type of ['CEX','DEX'])keys[type]=[...first[type==='CEX'?'books':'pools'].keys()].filter(k=>valid(first,type,k)&&valid(last,type,k));
+        const history=inputs.map(m=>{const totals={};for(const type of ['CEX','DEX'])totals[type]=keys[type].length&&keys[type].every(k=>valid(m,type,k))?keys[type].reduce((sum,k)=>sum+value(m[type==='CEX'?'books':'pools'].get(k),type,band,side),0):null;return {day:m.day,...totals};});
+        series.push({band,side,keys,history});
+    }
+    return {inputs,series};
+}
+function historicalVenueDepthPanel(scope){
+    const end=Date.parse(data.observed_at),cutoff=Date.parse(data.completed_at||data.observed_at),watch=a().delisting_watch||{},days=dexHistoryDays(),marks=[...arr(watch.history),...arr(watch.liquidity_daily),{observed_at:data.observed_at,books:arr(watch.books)}];
+    if(!days.length||!Number.isFinite(end)||!Number.isFinite(cutoff))return '';
+    const {inputs,series}=historicalVenueDepth(days,marks,scope,cutoff),sell=series.filter(r=>r.side==='sell'),buy=series.filter(r=>r.side==='buy'),last=r=>r.history.filter(x=>x.CEX!==null&&x.DEX!==null).at(-1),first=r=>r.history.find(x=>x.CEX!==null&&x.DEX!==null),fmtChange=(a,b)=>a>0&&b!==null?pct(100*(b/a-1)):'—';
+    const charts=rs=>chartGroup(...rs.filter(r=>r.keys.CEX.length&&r.keys.DEX.length).flatMap(r=>['CEX','DEX'].map(type=>chart(type+' · '+(r.side==='sell'?'sell −':'buy +')+r.band+'% · GNS',r.history.map(x=>({...x,[type]:x.CEX!==null&&x.DEX!==null?x[type]:null})),type,compactAmountLabel,'linear'))));
+    const summaries=rs=>table(['Band','Matched books / pools','First paired day','Last paired day','CEX GNS','CEX change','DEX GNS','DEX change'],rs,r=>{const x=first(r),z=last(r);return [(r.side==='sell'?'−':'+')+r.band+'%',r.keys.CEX.length+' / '+r.keys.DEX.length,x?.day||'—',z?.day||'—',vaultAmount(z?.CEX),x?.day!==z?.day?fmtChange(x?.CEX,z?.CEX??null):'—',vaultAmount(z?.DEX),x?.day!==z?.day?fmtChange(x?.DEX,z?.DEX??null):'—'];});
+    return panel('Historical CEX vs DEX sell capacity','Same retained collection timestamp; fixed endpoint cohort separately for each side and band. Only returned CEX bands; DEX modeled local-spot movement (Liquidity Book lower bounds). Native GNS, no currency conversion. Missing observations break both paired series; independent chart scales. Not executable routed depth.',`<p class="sub">${inputs.length}/${days.length} DEX daily observations matched to retained CEX collection marks. Older archives may contain quote amounts without GNS quantities; no midpoint estimates. Historical component evidence is not a complete Liquidity Health Index.</p>`+summaries(sell)+charts(sell)+researchDetails('venue-history/'+scope+'/buy','Historical buy capacity',summaries(buy)+charts(buy)));
+}
 function crossVenueDepthPanel(books,profiles,scope='Four core chains'){
     const start=Date.parse(data.observed_at),end=Date.parse(data.completed_at||data.observed_at),rows=crossVenueDepthRows(books,profiles,start,end),summary=crossVenueDepthSummary(rows);
     if(!rows.length)return '';
@@ -4072,7 +4120,7 @@ function crossVenueDepthPanel(books,profiles,scope='Four core chains'){
     const sell=summary.find(r=>r.band===2),legacy=rows.filter(r=>r.type==='CEX'&&r.fresh&&!r.duplicate&&r.source.status==='observed'&&r.depth(2,'sell')!==null&&VENUE_DEPTH_BANDS.filter(w=>r.depth(w,'buy')!==null||r.depth(w,'sell')!==null).length===1).length;
     const evidence=cexDepthEvidence(rows);
     const comparison=panel('CEX vs DEX liquidity depth','Sell-side capacity first · each venue uses its own midpoint or spot. Global CEX books; DEX scope: '+scope+'. Before fees; partial coverage, not executable routed depth.',kpis(tokenKpi('CEX sell depth · −2%',sell?.CEXsell.gns,sell?.CEXsell.count+'/'+sell?.CEXsell.total+' books'),tokenKpi('DEX sell depth · −2%',sell?.DEXsell.gns,sell?.DEXsell.count+'/'+sell?.DEXsell.total+' modeled pools'))+(legacy?`<p class="sub">${legacy} legacy CEX book(s) retained only ±2%. Other bands require fresh order-book collection; missing is not zero.</p>`:'')+table(header,summary,r=>['±'+r.band+'%',cell(r.CEXsell),cell(r.DEXsell),ratio(r.CEXsell,r.DEXsell),cell(r.CEXbuy),cell(r.DEXbuy),ratio(r.CEXbuy,r.DEXbuy)])+`<p class="sub">Independent chart scales below keep small CEX amounts visible. Compare numerical values in the table, not bar heights between charts.</p><div class="depth-target-grid">${crossVenueDepthChart(summary,'sell','CEX')}${crossVenueDepthChart(summary,'sell','DEX')}</div>`+researchDetails('venue-depth/'+scope+'/buy','Buy-side depth charts',`<div class="depth-target-grid">${crossVenueDepthChart(summary,'buy','CEX')}${crossVenueDepthChart(summary,'buy','DEX')}</div>`)+researchDetails('venue-depth/'+scope+'/evidence','CEX book coverage and missing data',evidence)+researchDetails('venue-depth/'+scope+'/quote','Gross quote cost and proceeds',`<p class="sub">Actual CEX quote amounts remain in native currencies; DEX values are modeled USD marks. EUR and USDT are not assumed to be USD.</p>`+table(['Band','CEX buy cost','DEX buy cost · USD','CEX sale proceeds','DEX sale proceeds · USD'],summary,r=>['±'+r.band+'%',Object.entries(r.CEXbuy.quotes).map(([k,v])=>vaultAmount(v,k)).join(' · ')||'—',vaultDollar(r.DEXbuy.usd),Object.entries(r.CEXsell.quotes).map(([k,v])=>vaultAmount(v,k)).join(' · ')||'—',vaultDollar(r.DEXsell.usd)]))+`<p class="sub">${reference!==null?'GNS reference mark: $'+esc(dexPriceText(reference))+' · '+esc(dt(new Date(ts*1000).toISOString()))+'. USD equivalents value GNS quantities only; not quote proceeds. ':''}Ratios compare available subtotals. Bounded books and discrete-bin lower bounds are incomplete. Stale and duplicate identities are excluded.</p>`);
-    return comparison+gnsLiquidityHealthPanel(rows,profiles,arr(a().gns_distribution?.dex_quotes?.rows),scope);
+    return comparison+historicalVenueDepthPanel(scope==='Four core chains'?'all':selectedChain)+gnsLiquidityHealthPanel(rows,profiles,arr(a().gns_distribution?.dex_quotes?.rows),scope);
 }
 function dexTargetDepthPanel(){
     const profiles=dexPoolProfiles(),r=dexInventoryAggregate(profiles,'25'),ref=r.reference;

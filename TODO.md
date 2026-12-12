@@ -368,3 +368,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [ ] Calibrate health targets against longer fixed-cohort history; retain comparable daily index observations.
 
 - [x] v5.26: Prominent exact native USDC and separate USDC.e protocol LP principal, one-sided subset and collectible amounts, with contract and position identity checks.
+
+- [x] v5.30: Historical CEX/DEX depth comparison at five bands; exact collection matching, fixed endpoint cohort, missing paired days and bounded book exclusion. Historical composite health index still requires six comparable component inputs.
