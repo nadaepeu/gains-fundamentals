@@ -131,3 +131,5 @@ assert.match(run(`capitalMigrationCase()`),/6884690/);assert.match(run(`capitalM
 assert.match(run(`capitalMigrationStages()`),/Investigation stages, not confirmed links/);
 
 assert.match(run(`capitalMigrationLeads()`),/Reported transaction leads/);assert.match(run(`capitalMigrationLeads()`),/0x647ced45/);
+
+assert.deepEqual(Array.from(run(`migrationFundingRows({})`)),[]);assert.equal(run(`migrationAsset(migrationBaseUsdc)[1]`),6);assert.equal(run(`migrationRaw("0")`),true);assert.equal(run(`migrationRaw("-1")`),false);

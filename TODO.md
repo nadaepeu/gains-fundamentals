@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.51: display validated case wallet transfer evidence; production validation pending.
+
 - [x] v6.50: link reported case transaction leads with explicit verification limits; production validation pending.
 
 - [x] v6.49: show capital pathway verification stages without inferred attribution; production validation pending.
