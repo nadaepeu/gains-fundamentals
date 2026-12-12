@@ -4,7 +4,7 @@ vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx),hash=n=>'0x'+n.toString(16).padStart(64,'0');
 ctx.fixture={observed_at:'2026-12-11T07:00:00Z',chains:[{chain:'polygon',block:100}],aggregates:{}};
 run('data=fixture;selectedChain="all";restoreViewHash();');assert.equal(run('treasuryView'),'previous-team');assert.equal(run('metricsProfile("treasury")'),'treasury/previous-team');
-let html=run('treasury()');assert.match(html,/Previous team/);assert.match(html,/Historical development fund/);assert.match(html,/1,000,000 GNS/);assert.match(html,/not yet available/);assert.match(html,/POL/);assert.doesNotMatch(html,/Liquidity positions/);
+let html=run('treasury()');assert.match(html,/Previous team/);assert.match(html,/Historical development fund/);assert.match(html,/1,000,000 GNS/);assert.match(html,/not yet available/);assert.match(html,/Previous team costs/);assert.doesNotMatch(html,/data-treasury-view="activity"/);assert.doesNotMatch(html,/Liquidity positions/);
 const row=(block,n)=>({block,transaction:hash(n),block_hash:hash(block),timestamp:1600000000+block,development_dai_raw:'1000000000000000000',governance_dai_raw:'2000000000000000000'});
 ctx.fixture.aggregates.development_fee_claims={schema:1,chain:'polygon',storage:'0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset:'0x8f3cf7ad23cd3cadbd9735aff958023239c6a063',decimals:18,status:'observed',retained_candidates:2,scan_windows:4,rows:[row(10,1),row(11,2)]};
 html=run('developmentFeeClaimsPanel()');assert.match(html,/2\.000000000000000000/);assert.match(html,/4\.000000000000000000/);assert.match(html,/Receipt evidence/);assert.match(html,/not revalidated/);assert.match(html,/polygonscan\.com\/tx\//);

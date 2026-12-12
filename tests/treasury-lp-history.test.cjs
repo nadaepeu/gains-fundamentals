@@ -18,3 +18,18 @@ assert.match(run('data=fixture;treasuryLpHistoryPanel("30d")'),/Historical DAO l
 assert.match(run('treasuryEffectsPanel(null,h)'),/Treasury valuation changes/);
 if(process.argv[2]&&process.argv[3]){ctx.real=JSON.parse(fs.readFileSync(process.argv[2]));ctx.real.aggregates.treasury_lp_history=JSON.parse(fs.readFileSync(process.argv[3]));assert.equal(run('treasuryLpRows(real).registry.length'),16);assert.ok(Math.abs(run('let realLp=treasuryLpRows(real);treasuryCompositionValue(realLp.rows.at(-1),realLp.registry,"principal_usd")')-51152.16573498278)<1e-6);console.log('Real snapshot LP registry and principal total matched.');}
 console.log('LP inventory, valuation attribution, missing marks and scope checks passed.');
+
+// Use exact native USDC identity and preserve distinct GNS and quote balances.
+const q='0xaf88d065e77c8cc2239327c5edb3a432268e5831',oldKey=registry[1].key,newKey=oldKey.replace(quote,q);
+registry[1].token=q;registry[1].key=newKey;ctx.fixture.dex_positions[0].tokens[1].token=q;
+const h0=ctx.fixture.aggregates.treasury_lp_history;
+for(const r of h0.rows){r.assets[newKey]=r.assets[oldKey];delete r.assets[oldKey];}
+const mk=(hour,g,u)=>({hour,observed_at:hour,assets:{[registry[0].key]:{principal:g,collectible:'0',principal_usd:'20'},[newKey]:{principal:u,collectible:'0',principal_usd:u}}});
+h0.hourly_rows=[mk('2026-12-11T05:00:00Z','123.000000000000000001','20.000001'),mk('2026-12-11T06:00:00Z','0','30'),mk('2026-12-11T08:00:00Z','1','1')];
+assert.equal(run('treasuryLpRows(fixture).hourlyRows.length'),2);
+assert.equal(run('polPrincipalHistorySeries({registry:treasuryLpRows(fixture).registry,rows:treasuryLpRows(fixture).hourlyRows}).rows[0].gns'),'123.000000000000000001');
+assert.equal(run('polUsdcHistorySeries({registry:treasuryLpRows(fixture).registry,rows:treasuryLpRows(fixture).hourlyRows}).rows[1].oneSided'),'30.000000');
+let html=run('data=fixture;polInventoryHistoryPanel("7d","all")');assert.match(html,/2 hourly observations/);assert.match(html,/GNS in native USDC pairs/);assert.match(html,/123\.000000000000000001/);assert.match(html,/USDC-only LP principal/);
+h0.hourly_rows.push(mk('2026-12-11T06:00:00Z','9','30'));assert.equal(run('treasuryLpRows(fixture).hourlyRows.length'),1);
+assert.match(run('polInventoryHistoryPanel("30d","all")'),/2 daily observations/);
+console.log('Native GNS and USDC hourly comparison, exact amounts, future and conflicting marks passed.');

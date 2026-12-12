@@ -352,7 +352,16 @@ function treasuryLpRows(snapshot,p='all'){
     if([...managers.values()].some(n=>n!==0))return null;
     for(const r of h.registry){const t=addressKey(r.token),c=chains.get(r.chain);if(!t||r.key!==[r.chain,addressKey(r.owner),addressKey(r.manager),String(r.id),addressKey(r.pool),t].join('/')||!current.has(r.key)||keys.has(r.key)||r.native_gns!==(t===addressKey(c?.token)))return null;keys.add(r.key);}
     if(keys.size!==current.size)return null;
-    return {registry:h.registry,rows:financialHistoryRows(h.rows,p,snapshot.observed_at).filter(r=>r.assets&&Object.keys(r.assets).length===keys.size&&[...keys].every(k=>r.assets[k]&&typeof r.assets[k]==='object'))};
+    const validAssets=r=>r.assets&&Object.keys(r.assets).length===keys.size&&[...keys].every(k=>r.assets[k]&&typeof r.assets[k]==='object');
+    const hours=new Map(),conflicts=new Set(),end=Date.parse(snapshot.observed_at),step=3600000,edge=Math.floor(end/step)*step;
+    for(const r of arr(h.hourly_rows)){
+        const t=Date.parse(r?.observed_at),k=Date.parse(r?.hour);
+        if(!Number.isFinite(t)||t>end||!Number.isFinite(k)||k!==Math.floor(t/step)*step||k<edge-167*step||!validAssets(r))continue;
+        const old=hours.get(k),row={...r,day:new Date(k).toISOString()};
+        if(!old||t>Date.parse(old.observed_at)){hours.set(k,row);conflicts.delete(k);}
+        else if(t===Date.parse(old.observed_at)&&JSON.stringify(old)!==JSON.stringify(row))conflicts.add(k);
+    }
+    return {registry:h.registry,rows:financialHistoryRows(h.rows,p,snapshot.observed_at).filter(validAssets),hourlyRows:[...hours.entries()].filter(([k])=>!conflicts.has(k)).sort((a,b)=>a[0]-b[0]).map(([,r])=>r),hourlyPending:h.hourly_pending_sources};
 }
 // Symmetric two-endpoint attribution: price effect plus quantity effect equals USD change.
 // A zero-to-positive transition lacks one implied price; keep the change unattributed.
@@ -740,6 +749,22 @@ function polUsdcHistorySeries(h,chainFilter='all'){
     const sum=(r,variant,field)=>{const xs=selected.filter(x=>POL_USDC_CONTRACTS[x.chain]?.[addressKey(x.token)]===variant),values=xs.map(x=>polUsdcRaw(r.assets?.[x.key]?.[field]));return values.length&&values.every(x=>x!==null)?polUsdcText(values.reduce((a,b)=>a+b,0n)):null;};
     const one=r=>{const xs=selected.filter(x=>POL_USDC_CONTRACTS[x.chain]?.[addressKey(x.token)]==='USDC'),values=xs.map(x=>{const g=reg.filter(y=>key(y)===key(x)&&y.native_gns===true),p=polUsdcRaw(r.assets?.[x.key]?.principal),gns=g.length===1?num(r.assets?.[g[0].key]?.principal):null;return p===null||gns===null||gns<0?null:gns===0?p:0n;});return values.length&&values.every(x=>x!==null)?polUsdcText(values.reduce((a,b)=>a+b,0n)):null;};
     return {positions:selected.length,rows:arr(h?.rows).map(r=>({day:r.day,native:sum(r,'USDC','principal'),collectible:sum(r,'USDC','collectible'),bridged:sum(r,'USDC.e','principal'),oneSided:one(r)}))};
+}
+function polPrincipalHistorySeries(h,chainFilter='all'){
+    const reg=arr(h?.registry),key=r=>[r.chain,r.owner,r.manager,r.id,r.pool].join('/'),usdcPositions=new Set(reg.filter(r=>POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC').map(key));
+    const gns=reg.filter(r=>r.native_gns===true&&(chainFilter==='all'||r.chain===chainFilter)),pairGns=gns.filter(r=>usdcPositions.has(key(r))),pairUsdc=reg.filter(r=>POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC'&&pairGns.some(g=>key(g)===key(r)));
+    const total=(r,items,field)=>treasuryCompositionGns({assets:Object.fromEntries(items.map(t=>[t.key,{units:r.assets?.[t.key]?.[field]}]))},items);
+    return {rows:arr(h?.rows).map(r=>({day:r.day,observed_at:r.observed_at,gns:total(r,gns,'principal'),gnsCollectible:total(r,gns,'collectible'),pairGns:total(r,pairGns,'principal'),pairGnsUsd:treasuryCompositionValue(r,pairGns,'principal_usd'),pairUsdcUsd:treasuryCompositionValue(r,pairUsdc,'principal_usd')})),gnsPositions:gns.length,pairPositions:pairGns.length};
+}
+function polInventoryHistoryPanel(p=assetsPeriod,chainFilter=selectedChain){
+    const h=treasuryLpRows(data,p);if(!h)return panel('Historical POL token inventory','Comparable configured DAO positions only.','<p class="sub">No validated comparable LP history.</p>');
+    const hourly=['1d','7d'].includes(p)&&h.hourlyRows.length>0,step=hourly?3600000:86400000,end=Math.floor(Date.parse(data.observed_at)/step)*step;
+    const rows=hourly?h.hourlyRows.filter(r=>Date.parse(r.day)>=end-((p==='1d'?24:168)-1)*step):h.rows;
+    const g=polPrincipalHistorySeries({...h,rows},chainFilter),u=polUsdcHistorySeries({...h,rows},chainFilter),combined=g.rows.map((r,i)=>({...r,...u.rows[i],observed_at:r.observed_at}));
+    const fmtG=v=>compactAmountLabel(v)+' GNS',fmtU=v=>compactAmountLabel(v)+' USDC',fmtE=v=>compactAmountLabel(v)+' USDC.e';
+    const graph=(title,k,f)=>chart(title,combined,k,f,null,step),last=combined.at(-1),first=combined[0];
+    const changes=[['All GNS LP principal','gns',fmtG],['GNS in native USDC pairs','pairGns',fmtG],['Native USDC principal','native',fmtU],['Bridged USDC.e principal','bridged',fmtE]];
+    return panel('Historical POL token inventory','Same validated position registry; native principal, including one-sided positions, is separate from collectibles. No current price substitutions or interpolation.',`<p class="sub">${combined.length} ${hourly?'hourly':'daily'} observations · ${g.gnsPositions} GNS position assets · ${g.pairPositions} native USDC pairs${!hourly&&['1d','7d'].includes(p)?' · hourly evidence not yet published; showing daily marks':''}${hourly?' · '+esc(h.hourlyPending??'—')+' archive sources pending':''}.</p>`+table(['Principal','First observed','Latest observed','Change %'],changes,([label,k,f])=>{const a=num(first?.[k]),b=num(last?.[k]);return [esc(label),a===null?'—':esc(f(a)),b===null?'—':esc(f(b)),combined.length>1&&a>0&&b!==null?pct((b-a)/a*100):'—'];})+chartGroup(graph('GNS LP principal','gns',fmtG),graph('Native USDC LP principal','native',fmtU),graph('GNS in native USDC pairs','pairGns',fmtG),graph('USDC-only LP principal','oneSided',fmtU))+researchDetails('treasury/pol-composition-detail','Collectibles, bridged USDC and matched-pair valuation',()=>chartGroup(graph('Collectible GNS','gnsCollectible',fmtG),graph('Collectible USDC','collectible',fmtU),graph('Bridged USDC.e LP principal','bridged',fmtE),graph('GNS side of native USDC pairs (USD)','pairGnsUsd',compact),graph('USDC side of native USDC pairs (USD)','pairUsdcUsd',compact),chart('GNS share of native USDC pair principal value',combined,r=>r.pairGnsUsd!==null&&r.pairUsdcUsd!==null?safeRatio(r.pairGnsUsd,r.pairGnsUsd+r.pairUsdcUsd,100):null,pct,null,step)))+researchDetails('treasury/pol-inventory-history','Exact native historical amounts',()=>table(['Observed','GNS principal','GNS in native USDC pairs','Native USDC','USDC-only','USDC.e','Collectible GNS','Collectible USDC'],combined.slice().reverse(),r=>[esc(dt(r.observed_at||r.day)),...['gns','pairGns','native','oneSided','bridged','gnsCollectible','collectible'].map(k=>esc(r[k]??'—'))])));
 }
 function polUsdcHistoryPanel(p=assetsPeriod,chainFilter=selectedChain){
     const h=treasuryLpRows(data,p);if(!h)return panel('Historical POL USDC','Identified treasury GNS LP positions.','<p class="sub">No validated comparable LP history.</p>');
@@ -1928,6 +1953,11 @@ function overviewVaultOwnership(){
     const known=positive>0||complete?identified:null;
     return {total:priced?total:null,identified:known,share:safeRatio(known,priced?total:null,100),matched,priced,count:vaults.length,positive,complete,usdmClaim};
 }
+function polHealthPanel(){
+    const d=overviewDexOwnership(),g=treasuryGnsLiquidity(data),u=polUsdcInventory(data),n=u.native;
+    const pos=g.rows.filter(r=>arr(r.position.tokens).some(t=>addressKey(t.token)===addressKey(arr(data.chains).find(c=>c.chain===r.position.chain)?.token))),known=pos.filter(r=>['in_range','below_range','above_range','out_of_range'].includes(r.range)),active=known.filter(r=>r.range==='in_range');
+    return panel('POL health','Identified DAO GNS liquidity positions; ownership of modeled principal is not ownership of active market depth.',kpis(kpi('Identified POL / DEX',pct(d.share),`${d.matched} matched · ${d.priced}/${d.candidates??'—'} pools priced`),dollarKpi('Identified POL principal',d.identified,'Of '+compact(d.total)+' modeled DEX'),kpi('GNS principal',g.principal===null?'—':compactAmountLabel(g.principal)+' GNS',`${g.positionReads}/${g.positionExpected??'—'} positions read`),kpi('Native USDC principal',n.principal===null?'—':compactAmountLabel(polUsdcText(n.principal))+' USDC',`${n.reads}/${n.positions} matched position assets`),kpi('Positions in range',known.length?`${active.length}/${known.length}`:'—',`${pos.length-known.length} unknown range`),kpi('GNS outside active range',g.positionReads?compactAmountLabel(g.outRange)+' GNS':'—','Principal only; not executable depth'))+'<p class="sub">Range status is a count of positions, not a liquidity-weighted active depth share. <a href="#distribution/dex">Market depth</a> · <a href="#distribution/delisting">Delisting Watch</a></p>');
+}
 function overviewOwnershipPanel(){
     const d=overviewDexOwnership(),v=overviewVaultOwnership(),dCoverage=d.matched+' matched · '+d.priced+'/'+(d.candidates??'—')+' pools priced',vCoverage=v.matched+'/'+v.priced+' priced vaults read';
     return panel('Protocol liquidity ownership','Identified treasury positions only; OC excluded from vault claims.',kpis(
@@ -1935,10 +1965,10 @@ function overviewOwnershipPanel(){
         dollarKpi('Identified POL',d.identified,'Of '+compact(d.total)+' modeled DEX','GNS and quote-token principal at common GNS and pinned quote price marks. Address custody is not proof of beneficial ownership.'),
         kpi('Treasury / vault claims',pct(v.share),vCoverage+(v.complete?'':' · partial'),'Identified configured-treasury vault redemption claims divided by priced aggregate LP redemption claims, not physical vault balances or OC. Missing holdings are not assumed zero. Legacy positive-only inventories have incomplete coverage. Current claims include share-price gains or losses, not original deposit cost. '+v.priced+'/'+v.count+' vaults priced.'),
         dollarKpi('Treasury vault claims',v.identified,'Of '+compact(v.total)+' LP claims','Separate from OC and the historical gross asset series. Treasury-held gUSDm included in current gross assets; other holdings and withdrawal restrictions unverified. '+v.positive+' positive vault positions.')
-    )+(v.usdmClaim===null?'':`<p class="sub">${assetContractCell('megaeth',GUSDM_VAULT,'gUSDm')} · ${usd(v.usdmClaim)} protocol claim ${info(usdmAttribution+'; redemption restrictions unverified. Excluded from the historical gross asset series.')}</p>` )+'<p class="sub"><a href="#distribution/dex">DEX ownership</a> · <a href="#treasury/liquidity">Vault share positions</a></p>');
+    )+(v.usdmClaim===null?'':`<p class="sub">${assetContractCell('megaeth',GUSDM_VAULT,'gUSDm')} · ${usd(v.usdmClaim)} protocol claim ${info(usdmAttribution+'; redemption restrictions unverified. Excluded from the historical gross asset series.')}</p>` )+'<p class="sub"><a href="#distribution/dex">DEX ownership</a> · <a href="#treasury">Vault share positions</a></p>');
 }
 // A change in the priced or matched asset set is not a change in ownership.
-function overviewOwnershipHistory(p=valuationPeriod,detailKey='overview/ownership-history'){
+function overviewOwnershipHistory(p=valuationPeriod,detailKey='overview/ownership-history',dexOnly=false){
     const h=a().ownership_history, end=Date.parse(data.observed_at), days=overviewPeriodDays(p), cutoff=days?Date.parse(String(data.observed_at).slice(0,10))-days*86400000:-Infinity;
     if(h?.schema!==1)return panel('Ownership history','Daily treasury-attributed principal and claims; OC excluded.','<p class="sub">No retained ownership observations yet.</p>');
     const daily=new Map();
@@ -1948,7 +1978,7 @@ function overviewOwnershipHistory(p=valuationPeriod,detailKey='overview/ownershi
     const share=x=>x?safeRatio(num(x.identified_usd),num(x.total_usd),100):null;
     const trend=(k,title)=>{const last=rows.at(-1),basis=last&&valid(last,k);const comparable=basis?rows.filter(r=>valid(r,k)?.coverage_key===basis.coverage_key):[];return [chart(title+' (%)',comparable,r=>share(valid(r,k)),pct),chart(title+' (USD)',comparable,r=>num(valid(r,k)?.identified_usd),compact)];};
     const coverage=x=>x?`${x.matched}/${x.priced}/${x.candidates}`:'—';
-    return panel('Ownership history','Latest daily observation; charts use the latest day’s matched and priced asset set only. Changes in value are not deposits or withdrawals.', chartGroup(...trend('dex','Identified POL'),...trend('vault','Treasury vault claims'))+researchDetails(detailKey,'Daily ownership &amp; coverage',()=>table(['Date','POL share','POL USD','DEX coverage','Vault share','Vault USD','Vault coverage'],rows.slice().reverse(),r=>{const d=valid(r,'dex'),v=valid(r,'vault');return [esc(r.day),pct(share(d)),compact(num(d?.identified_usd)),coverage(r.dex),pct(share(v)),compact(num(v?.identified_usd)),coverage(r.vault)];})+'<p class="sub">Coverage: matched / priced / candidates. Missing observations are not zero.</p>'));
+    return panel(dexOnly?'POL ownership history':'Ownership history','Latest daily observation; charts use the latest day’s matched and priced asset set only. Changes in value are not deposits or withdrawals.', chartGroup(...trend('dex','Identified POL'),...(dexOnly?[]:trend('vault','Treasury vault claims')))+researchDetails(detailKey,'Daily ownership &amp; coverage',()=>table(['Date','POL share','POL USD','DEX coverage',...(dexOnly?[]:['Vault share','Vault USD','Vault coverage'])],rows.slice().reverse(),r=>{const d=valid(r,'dex'),v=valid(r,'vault');return [esc(r.day),pct(share(d)),compact(num(d?.identified_usd)),coverage(r.dex),...(dexOnly?[]:[pct(share(v)),compact(num(v?.identified_usd)),coverage(r.vault)])];})+'<p class="sub">Coverage: matched / priced / candidates. Missing observations are not zero.</p>'));
 }
 // A compact directory of the configured financial accounts, not every protocol contract.
 function protocolWalletDirectoryRows(){

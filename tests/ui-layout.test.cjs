@@ -39,7 +39,7 @@ assert.match(gfHTML,/4,585\.324617/);assert.match(gfHTML,/378,997\.24/);assert.m
 assert.match(run(`multichainNftClaimsPanel({multichain_claims:{schema:1,coverage_complete:false,chains:{polygon:{fresh:true,coverage_pct:0,redemption_era_covered_blocks:5,redemption_era_requested_blocks:100}},rows:[]}})`),/Redemption-era search coverage/);
 const nftClaimHTML=run(`multichainNftClaimsPanel({multichain_claims:{schema:1,status:'partial',coverage_complete:false,totals:{nfts:2,claim_gns:'1400',minted_gns:'1600',locked_claim_gns:'800',unlocked_claim_gns:'600',penalty_gns:'200'},tiers:[{tier:'Bronze',original_cap:500,by_chain:{arbitrum:1,polygon:1},matched_nfts:2,unaccounted_original_nfts:498,unaccounted_original_gns:398400}],chains:{polygon:{fresh:true,coverage_pct:20}},rows:[{chain:'polygon',tx:'0x'+'1'.repeat(64),handler:'0x'+'2'.repeat(40),observed_at:'2023-10-01T00:00:00Z',nfts:[{tier:'Bronze',token_id:'7'}],claim_gns:'600',penalty_gns:'200',minted_gns:'800',locked:false}]}})`);
 assert.match(nftClaimHTML,/Historical scan incomplete/);assert.match(nftClaimHTML,/398,400/);assert.match(nftClaimHTML,/1,600/);assert.match(nftClaimHTML,/polygonscan.com\/tx\//);assert.match(nftClaimHTML,/not confirmed remaining redeemable/);
-assert.match(run('distributionView="delisting";distribution()'),/Delisting watch/);
+assert.match(run('distributionView="delisting";distribution()'),/Delisting Watch/);
 // The publication fixture changes hourly; exercise both collection states explicitly.
 const missingDelistingHTML=run(`(()=>{const state=a(),old=state.delisting_watch,had=Object.prototype.hasOwnProperty.call(state,'delisting_watch');try{delete state.delisting_watch;return delistingWatch();}finally{if(had)state.delisting_watch=old;else delete state.delisting_watch;}})()`);
 assert.match(missingDelistingHTML,/New Monitor collection required/);
@@ -340,7 +340,7 @@ const chainArchive=run(`exchangeFlowsPanel({exchange_flow_archive:{chain_coverag
 assert.match(chainArchive,/Distinct windows/);assert.match(chainArchive,/Conflicting windows/);assert.match(chainArchive,/Base/);assert.doesNotMatch(chainArchive,/Polygon/);
 
 assert.ok(run("protocolAssetsPanel()").includes("Total including operating wallet"));
-assert.match(shell,/<a href="#treasury">Treasury<\/a><a href="#treasury\/liquidity">POL<\/a><a href="#vaults">Vault health<\/a><a href="#distribution\/staking">Staking<\/a><a href="#distribution">GNS markets<\/a><a href="#supply">Token supply<\/a>/);
+assert.match(shell,/<a href="#treasury">Treasury<\/a><a href="#treasury\/liquidity">POL<\/a><a href="#vaults">Vault health<\/a><a href="#distribution\/staking">Staking<\/a><a href="#distribution">GNS markets<\/a><a href="#distribution\/delisting">Delisting Watch<\/a><a href="#supply">Token supply<\/a>/);
 const treasuryPol=run("treasuryView='balances';treasury()");
 assert.match(treasuryPol,/<h1>Treasury<\/h1>/);
 assert.equal(count(treasuryPol,/Protocol assets &amp; GNS exposure/g),1);
@@ -765,11 +765,11 @@ run(`yieldPeriod='7d'`);
 // subroutes. No extra data route or hash rewriting is needed.
 for(const [hash,active,title,tab,excluded] of [
  ['#treasury/liquidity','#treasury/liquidity','Protocol-owned liquidity (POL)',null,'data-treasury-view="liquidity"'],
- ['#treasury/previous-team','#treasury','Treasury','data-treasury-view="previous-team"','data-treasury-view="liquidity"'],
+ ['#treasury/previous-team','#treasury/previous-team','Previous team costs',null,'data-treasury-view="liquidity"'],
  ['#distribution/staking','#distribution/staking','Staking','data-distribution-view="staking"','data-distribution-view="dex"'],
  ['#distribution/vault','#distribution/staking','Staking','data-distribution-view="vault"','data-distribution-view="cex"'],
  ['#distribution/dex','#distribution','GNS markets','data-distribution-view="dex"','data-distribution-view="staking"'],
- ['#distribution/delisting','#distribution','GNS markets','data-distribution-view="delisting"','data-distribution-view="vault"'],
+ ['#distribution/delisting','#distribution/delisting','Delisting Watch',null,'data-distribution-view="vault"'],
  ['#distribution/hourly','#distribution','GNS markets','data-distribution-view="all"','data-distribution-view="staking"']
 ]){
  ctx.testHash=hash;run('restoreViewHash(testHash)');const route=hash.split('/')[0].slice(1);
@@ -780,6 +780,6 @@ console.log('Separate Treasury/POL and Staking/markets navigation: old deep link
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 
-assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]).slice(-4),["news","timelocks","timelocks/contests","sources"]);
+assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]).slice(-5),["news","timelocks","timelocks/contests","treasury/previous-team","sources"]);
 
 assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#history">On-chain history</a>'));
