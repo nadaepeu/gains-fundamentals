@@ -153,3 +153,5 @@ assert.equal(run(`migrationGroupKeys([{concentration:{venue:{Uniswap:{},Camelot:
 assert.equal(run(`migrationInventoryChanges({latest_inventory_changes:[{chain:"base",pool:migrationCasePool,before_gns:100,after_gns:120,relative_change:0.2}]}).length`),1);assert.equal(run(`migrationInventoryChanges({latest_inventory_changes:[{chain:"base",pool:migrationCasePool,before_gns:100,after_gns:120,relative_change:0.5}]}).length`),0);
 
 assert.doesNotMatch(run(`(()=>{const old=data;try{data={aggregates:{gns_distribution:{trader_stake_history:{rows:[{day:"2026-12-12",complete_gns:443.01775700530584,chains:[]}]}}}};return traderStakeHistoryPanel();}finally{data=old;}})()`),/&lt;span class=&quot;vault-amount/);assert.match(run(`tokenKpi("Latest complete observation",443.01775700530584)`),/443\.02/);
+
+assert.doesNotMatch(run(`tokenKpi("Supply residual",0)`),/&lt;span/);assert.match(run(`tokenKpi("Supply residual",0)`),/>0<\/div>/);

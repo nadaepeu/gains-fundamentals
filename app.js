@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.61';
+const DASHBOARD_VERSION='6.62';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -862,7 +862,7 @@ function apeHolderCensus(au){
     const rows=usable?arr(c.rows).filter(r=>addressKey(r.address)).slice(0,103):[];
     const complete=usable&&c.status==='reconciled'&&c.coverage_complete===true;
     const supply=num(c.supply_gns);
-    return '<details class="holdings-detail" data-pref="supply/ape-holder-census"><summary>ApeChain holder census</summary>'+kpis(kpi('Discovered addresses',valid?fmt(c.discovered,0):'—'),kpi('Balances read',valid?fmt(c.read_count,0):'—',valid&&num(c.candidate_count)!==null?'Of '+fmt(c.candidate_count,0)+' queried':''),kpi('Observed GNS',usable?vaultAmount(c.observed_gns):'—'),kpi('Supply residual',usable?vaultAmount(c.residual_gns):'—'))+
+    return '<details class="holdings-detail" data-pref="supply/ape-holder-census"><summary>ApeChain holder census</summary>'+kpis(kpi('Discovered addresses',valid?fmt(c.discovered,0):'—'),kpi('Balances read',valid?fmt(c.read_count,0):'—',valid&&num(c.candidate_count)!==null?'Of '+fmt(c.candidate_count,0)+' queried':''),tokenKpi('Observed GNS',usable?c.observed_gns:null),tokenKpi('Supply residual',usable?c.residual_gns:null))+
         '<p class="sub">'+esc(complete?'Exact pinned supply reconciliation':valid?'Incomplete holder evidence · '+String(c.status||'unavailable'):'No current pinned census. Enable APE_HOLDER_CENSUS=1 on the Monitor.')+'</p>'+
         (complete&&supply>0?kpis(...[1,5,10].map(n=>kpi('Top '+n+' share',num(c.top_gns?.[n])!==null?fmt(100*num(c.top_gns[n])/supply,2)+'%':'—'))):'')+
         (rows.length?table(['Holder','Pinned GNS','Attribution'],rows,r=>[assetContractCell('apechain',r.address,r.address.slice(0,8)+'…'+r.address.slice(-4)),vaultAmount(r.balance_gns),esc(apeCustodyRole(r)||(r.configured_wallet_match===true?'Configured wallet address match':'Unattributed'))]):'')+

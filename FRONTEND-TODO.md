@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.62: fix holder census KPI escaped HTML; production validation pending.
+
 - [x] v6.61: fix trader staking KPI escaped HTML; production validation pending.
 
 - [x] v6.60: display significant inventory changes with coverage caveats; production validation pending.
