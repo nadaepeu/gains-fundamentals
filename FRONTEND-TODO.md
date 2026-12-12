@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.45: include qualified valuation and depletion evidence in news headlines; production validation pending.
+
 - [x] v6.44: expose filtered transfer valuation coverage and missing prices; production validation pending.
 
 - [x] v6.43: separate movements outside the two monitored wallets; production validation pending.

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.44';
+const DASHBOARD_VERSION='6.45';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6672,7 +6672,7 @@ function fundNewsValuationCoverage(rows){const marked=rows.filter(r=>fundNewsUsd
 function fundNewsUsdCell(r){const v=fundNewsUsd(r);return v===null?'—':esc(usd(v))+'<br><small>Same-day estimate · '+esc(dt(new Date(r.usd_mark.price_timestamp*1000).toISOString()))+'</small>';}
 function fundNewsMovementHeadline(r){
     const amount=signedWalletRawUnits(r.raw,r.decimals),asset=walletKnownToken(r)||'token';
-    return `${r.source||'External address'} → ${r.recipient||'External address'}${amount===null?'':' · '+amount+' '+asset}`;
+    const value=fundNewsUsd(r);return `${r.source||'External address'} → ${r.recipient||'External address'}${amount===null?'':' · '+amount+' '+asset}${value===null?'':' (≈ '+usd(value)+', same-day mark)'}${fundNewsDepletion(r)?' · Receipt-matched depletion; OC purpose unverified':''}`;
 }
 function fundNewsTimelineRows(movements,claims,legacy,executions,supply){
     const groups=new Map();

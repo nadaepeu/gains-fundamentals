@@ -119,3 +119,5 @@ assert.equal(run(`fundNewsDepletion({log_index:2,vault_depletion_evidence:{log_i
 assert.equal(run(`fundNewsExternalRows([{source:"DAO treasury",recipient:"Operating wallet"},{source:"DAO treasury",recipient:"Vault: gUSDC"}]).length`),1);
 
 assert.match(run(`fundNewsValuationCoverage([{},{}])`),/0\/2 retained movements valued; 2 unpriced/);
+
+assert.match(run(`fundNewsMovementHeadline({source:"DAO treasury",recipient:"Operating wallet",raw:"100",decimals:0})`),/DAO treasury → Operating wallet/);
