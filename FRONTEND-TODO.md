@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.69: display significant retained LP events in news; production validation pending.
+
 - [x] v6.68: show network and DEX observed depth shares; production validation pending.
 
 - [x] v6.67: display validated pool liquidity concentration; production validation pending.

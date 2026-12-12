@@ -167,3 +167,5 @@ assert.equal(run(`migrationMatched({before_gns:0,after_gns:5,delta_gns:5,matched
 assert.equal(run(`migrationPoolShareRows({pool_shares:[{band:"2",side:"buy",observed:1,expected:2,total_gns:5,shares:[{chain:"base",pool:migrationCasePool,gns:5,share_pct:100}]}]},"2","buy").length`),1);assert.equal(run(`migrationPoolShareRows({},"2","buy").length`),0);
 
 assert.equal(run(`migrationGroupShare({},"chain","base","2","buy")`),null);assert.equal(run(`(()=>{const g={pools:1,depth:{"2":{buy:{gns:5,observed:1,expected:1,share_pct:100}}}};return migrationGroupShare({cohorts:{all_observed:g},concentration:{chain:{base:g}}},"chain","base","2","buy")})()`),100);
+
+assert.equal(run(`migrationSignificantRows({significant_lp_events:{threshold_gns:10000,rows:[{chain:"base",pool:migrationCasePool,day:"2026-12-12",action:"add",gns:"10000",events:1}]}},Date.parse("2026-12-12T12:00:00Z")).length`),1);
