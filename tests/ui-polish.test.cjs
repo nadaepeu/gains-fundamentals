@@ -157,3 +157,5 @@ assert.doesNotMatch(run(`(()=>{const old=data;try{data={aggregates:{gns_distribu
 assert.doesNotMatch(run(`tokenKpi("Supply residual",0)`),/&lt;span/);assert.match(run(`tokenKpi("Supply residual",0)`),/>0<\/div>/);
 
 assert.equal(run(`spotOverviewVolume("DEX",{},{dex_volume_pools:[{chain:"base",address:"0x"+"a".repeat(40),reported_volume_24h_usd:10},{chain:"polygon",address:"0x"+"b".repeat(40),reported_volume_24h_usd:20}]},"base").groups[0].value`),10);
+
+assert.match(run(`spotMarketKpis("CEX",{band:2,CEXbuy:{gns:10,count:1,total:2},CEXsell:{gns:20,count:1,total:2}})`),/Reported 24h volume[\s\S]*GNS buy capacity[\s\S]*GNS sell capacity/);

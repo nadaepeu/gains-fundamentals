@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.64: align detailed CEX and DEX market summaries; production validation pending.
+
 - [x] v6.63: share spot KPI layout and scoped volume calculations; production validation pending.
 
 - [x] v6.62: fix holder census KPI escaped HTML; production validation pending.
