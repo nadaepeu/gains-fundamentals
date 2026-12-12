@@ -1,5 +1,7 @@
 # Gains Fundamentals — development backlog
 
+- [x] v6.04: share relative price band selector across spot markets; production validation pending.
+
 - [x] v6.03: align CEX and DEX overview depth cards; production validation pending.
 
 - [x] v6.02: report fixed-cohort paired market depth coverage; production validation pending.
