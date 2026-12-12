@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v5.54: Show fee totals grouped by network and token contract; production validation pending.
+
 - [x] v5.53: Add lazy per-pool daily and cumulative native fee charts; production validation pending.
 
 - [x] v5.52: Merge same-day fee observations exactly per pool; production validation pending.

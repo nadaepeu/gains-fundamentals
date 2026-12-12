@@ -8,3 +8,5 @@ ctx.fixture={observed_at:'2026-12-12T12:00:00Z',aggregates:{dex_fee_history:{sch
 assert.deepEqual(JSON.parse(run(`JSON.stringify(dexExplicitFeeDaily({windows:[{from_timestamp:${t},to_timestamp:${t+1},days:[{day:"2026-12-09",actions:{fee:{gns:"0.1",quote:"2",events:1}}}]},{from_timestamp:${t},to_timestamp:${t+1},days:[{day:"2026-12-09",actions:{fee:{gns:"0.2",quote:"3",events:2}}}]}]}))`)),[{day:"2026-12-09",gns:"0.3",quote:"5",events:3}]);
 
 assert.equal(run(`dexExplicitFeeTrend({windows:[{from_timestamp:${t},to_timestamp:${t+86400},days:[{day:"2026-12-09",actions:{fee:{gns:"0.1",quote:"2",events:1}}},{day:"2026-12-10",actions:{fee:{gns:"0.2",quote:"3",events:1}}}]}]}).at(-1).cumulativeGns`),"0.3");
+
+assert.equal(run(`dexExplicitFeeTokenTotals([{chain:"base",gns_token:fixture.aggregates.dex_fee_history.pools[0].gns_token,quote_token:fixture.aggregates.dex_fee_history.pools[0].quote_token,retainedDaily:{days:[{actions:{fee:{gns:"1",quote:"2"}}}]}}]).length`),2);
