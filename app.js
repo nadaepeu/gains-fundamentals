@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='5.54';
+const DASHBOARD_VERSION='5.55';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -4714,12 +4714,16 @@ function dexExplicitFeeTokenTotals(pools){
     return [...groups.values()].map(g=>({...g,total:dexEventAmount(g.values,g.role)}));
 }
 function dexExplicitFeeTokenPanel(pools){const rows=dexExplicitFeeTokenTotals(pools);return rows.length?'<h3>Fee totals by network and token</h3><p class="sub">Observed event subtotals; pools can have different scan periods. Token contracts are not combined across chains or converted to USD.</p>'+table(['Network','Token contract','Role','Pools with events','Observed fees'],rows,r=>[esc(chain(r.chain)),addressLink(r.chain,r.token),r.role==='gns'?'GNS':'Counter-token',r.pools,vaultAmount(r.total)]):'';}
+function dexExplicitFeeScanSummary(pools){
+    const scanned=pools.filter(p=>p.windows.length),active=scanned.filter(p=>dexEventValues(p,'fee').length),silent=scanned.length-active.length;
+    return kpis(kpi('Validated scanned pools',fmt(scanned.length,0),'Of '+pools.length+' accepted pools'),kpi('Pools with retained fee events',fmt(active.length,0),'Observed activity'),kpi('Scanned pools without retained events',fmt(silent,0),'Not proof of zero lifetime fees'),kpi('Pools without published scans',fmt(pools.length-scanned.length,0),'Unknown fees'));
+}
 function dexExplicitFeeHistoryPanel(){
     const field='dex_fee_history',pools=dexEventPools(field),scanned=pools.filter(p=>p.windows.length);
     const label=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address),quote=p=>addressLink(p.chain,p.quote_token);
     const rows=scanned.map(p=>({p,values:dexEventValues(p,'fee')}));
     return panel('Historical DEX trading fees','Explicit Aerodrome Fees events only. Gross pool fee accrual in native tokens; not LP claims, Gains protocol revenue or USD valuation.',
-        dexEventCoverageNote(field,pools)+(rows.length?dexEventAccountingNote(scanned)+table(['Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],rows,r=>[label(r.p),vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quote(r.p),fmt(r.values.reduce((n,v)=>n+v.events,0),0)])+researchDetails('dex/explicit-fee-days','Daily native fee observations',()=>table(['Event date','Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],scanned.flatMap(p=>dexExplicitFeeDaily(p).map(d=>({p,d,v:d}))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),label(r.p),vaultAmount(r.v.gns),vaultAmount(r.v.quote),quote(r.p),fmt(r.v.events,0)])):'<p class="empty">No verified explicit fee scan windows published. Missing coverage is not zero fees.</p>')+
+        dexEventCoverageNote(field,pools)+dexExplicitFeeScanSummary(pools)+(rows.length?dexEventAccountingNote(scanned)+table(['Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],rows,r=>[label(r.p),vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quote(r.p),fmt(r.values.reduce((n,v)=>n+v.events,0),0)])+researchDetails('dex/explicit-fee-days','Daily native fee observations',()=>table(['Event date','Pool','GNS fees','Counter-token fees','Counter-token contract','Fee events'],scanned.flatMap(p=>dexExplicitFeeDaily(p).map(d=>({p,d,v:d}))).sort((a,b)=>b.d.day.localeCompare(a.d.day)),r=>[esc(r.d.day),label(r.p),vaultAmount(r.v.gns),vaultAmount(r.v.quote),quote(r.p),fmt(r.v.events,0)])):'<p class="empty">No verified explicit fee scan windows published. Missing coverage is not zero fees.</p>')+
         dexExplicitFeeTokenPanel(scanned)+(scanned.length?researchDetails('dex/explicit-fee-charts','Daily and cumulative fee charts by pool',()=>scanned.map(dexExplicitFeeCharts).join('')):'')+researchDetails('dex/explicit-fee-coverage','Fee scan coverage and exclusions',()=>dexEventCoverageTable(pools,label)+dexEventExclusions(field)));
 }
 const liveVaultRPC={arbitrum:[42161,'https://arb1.arbitrum.io/rpc'],base:[8453,'https://mainnet.base.org'],polygon:[137,'https://polygon-bor-rpc.publicnode.com'],megaeth:[4326,'https://mainnet.megaeth.com/rpc']};
