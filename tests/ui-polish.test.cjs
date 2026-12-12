@@ -105,3 +105,5 @@ assert.equal(run(`(()=>{const r={chain:"base",transaction:"0x"+"a".repeat(64),ti
 assert.equal(run(`fundNewsMovementFilter([{chain:"base",source:"DAO treasury"},{chain:"arbitrum",recipient:"Operating wallet"}],"base","DAO treasury").length`),1);
 
 assert.equal(run(`fundNewsMovementFilter([{chain:"base",token:"x",scope:"Outflow"},{chain:"base",token:"y",scope:"Outflow"}],"all","all","base/x","Outflow").length`),1);
+
+assert.equal(run(`fundNewsPeriodRows([{timestamp:1797076800},{timestamp:1796990400},{timestamp:1796200000}],"2026-12-12",7,1797080400000,"2026-12-12T13:00:00Z").length`),2);
