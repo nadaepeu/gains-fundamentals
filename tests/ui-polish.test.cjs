@@ -25,3 +25,5 @@ assert.equal(run(`localTimestamp("2026-12-12")`),"2026-12-12");assert.equal(run(
 assert.equal(run(`reviewedEarningsCell({},"7d").multiple`),null);assert.equal(run(`reviewedEarningsCell({market_cap_basis:"x",valuation_scope_eligible:true,earnings_coverage:{"1d":{expected_days:1,operator_reviewed_days:1,operator_reviewed_net_earnings_usd:10,market_cap_usd:3650,market_cap_basis:"x",operator_reviewed_status:"estimate_available",operator_reviewed_p_e:1}}},"1d").multiple`),1);
 
 assert.equal(run(`reviewedPeHistoryRows([{day:"2026-12-10",market_cap_basis:"x",market_cap_usd:3650,periods:{"1d":{reviewed_days:1,net_earnings_usd:10,p_e_estimate:1}}}],"1d","2026-12-12","x").length`),1);assert.equal(run(`reviewedPeHistoryRows([],"1d","2026-12-12","x").length`),0);
+
+assert.equal(run(`reconciliationGapDates([],"2026-12-01","2026-12-12")`),"None");assert.equal(run(`reconciliationGapDates(undefined,"2026-12-01","2026-12-12")`),"—");
