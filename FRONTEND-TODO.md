@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v6.84: surface incomplete fixed-target advancement review signals; production validation pending.
+
 - [x] v6.83: show fixed-target recovery throughput and remaining blocks; production validation pending.
 
 - [x] v6.82: display explicitly observed network-specific worker health; production validation pending.
