@@ -13,3 +13,6 @@ assert.match(run('reviewedCostComponentsPanel({earnings_coverage:{}})'),/Only co
 
 ctx.e.h.daily_candidates[0].development_dai_raw='2';
 assert.match(run('data={observed_at:"2026-02-01"};developmentDailyPanel(e)'),/Cumulative observed development claims/);
+
+assert.match(run('settlementRetainedHistoryPanel([{chain:"arbitrum",vault:"gUSDC",retained_history:{from_block:10,to_block:20,reviewed_blocks:5,missing_blocks:5,gap_count:1}}])'),/50/);
+assert.equal(run('settlementRetainedHistoryPanel([{retained_history:{from_block:10,to_block:20,reviewed_blocks:6,missing_blocks:5,gap_count:1}}])'),"");

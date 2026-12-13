@@ -687,3 +687,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.92: Display historical claim valuation coverage and reviewed cost components.
 
 - [x] v6.93: Add interactive daily and cumulative development claim plots.
+
+- [x] v6.94: Display retained settlement coverage and liquidation input readiness.
