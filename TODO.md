@@ -681,3 +681,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.89: support bounded governance archive partitions and selective swap reads.
 
 - [x] v6.90: show retained governance publication status and verify partition references.
+
+- [x] v6.91: Show reconciled daily and cumulative development claim candidates by network.

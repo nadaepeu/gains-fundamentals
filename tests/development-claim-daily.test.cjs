@@ -1,0 +1,8 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/previous-team'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.e={h:{daily_candidates:[{day:'2026-01-03',claims:1,development_dai_raw:'2',governance_dai_raw:'0'},{day:'2026-01-01',claims:1,development_dai_raw:'3',governance_dai_raw:'1'}]},summary:{full:true,months:[{month:'2026-01',claims:2,development_dai_raw:'5',governance_dai_raw:'1'}]}};
+assert.equal(run('developmentDailyHistory(e,Date.parse("2026-02-01")/1000)[1].cumulative_raw'),'5');
+assert.equal(run('e.h.daily_candidates[0].development_dai_raw="4";developmentDailyHistory(e,Date.parse("2026-02-01")/1000)'),null);
+console.log('Daily development claim reconciliation passed');
