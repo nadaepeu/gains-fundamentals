@@ -406,3 +406,7 @@
 - [x] v7.16: gTrade financials prioritizes selected-period metrics; all-period, earnings, claims and peer tables remain expandable via the existing research mechanism. Existing route retained.
 
 - [x] v7.17: Treasury balances prioritize assets and wallet accounts, defer vault claims, network totals and ApeChain evidence. Link financial claims and current costs; explicitly qualify unavailable selected-period flows.
+
+- [x] v7.18: Five primary vault tabs, specialist links and preserved legacy routes; remove duplicated health navigation.
+
+- [x] v7.19: Construct only the requested vault panels; defer unused history charts and accounting tables without changing data or controls.
