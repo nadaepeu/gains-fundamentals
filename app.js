@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.43';
+const DASHBOARD_VERSION='7.44';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1711,7 +1711,7 @@ function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     return panel('Recent trader realized P&L history','Last 30 completed UTC days · signed vault-counter settlement proxy, not verified net trader profit.',
         (context==='overview'?'<p class="overview-basis">Fixed 30 completed UTC days · independent of reporting period</p>':'')+kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest fully priced day',latestLabel,latest?'Configured vault scope · end-observation marks':'No complete days; partial subtotals shown separately'))+
         signedDailyFlowChart('Daily trader realized P&L proxy · configured vault scope',history.rows)+
-        '<p class="sub">This uses changes in the signed vault totalClosedPnl counter with end-of-day collateral marks. Missing days remain gaps; outlined bars are partial vault subtotals, not protocol totals. <a href="#trading/history">Full history and coverage →</a></p>');
+        '<p class="sub">This uses changes in the signed vault totalClosedPnl counter with end-of-day collateral marks. Missing days remain gaps; outlined bars are partial vault subtotals, not protocol totals. <a href="#trading/settlements">Full history and coverage →</a></p>');
 }
 function traderDailyStatusLabel(r){
     if(r.expected===null)return 'No valid daily row';
@@ -1813,7 +1813,7 @@ function dailyOpenPnlPanel(){
         '<p class="sub">Missing or partial observations remain gaps in the financial chart. Position-price coverage is shown only when all four networks are observed. Open P&L is a stock and must not be summed across dates.</p>');
 }
 let tradingView='overview';
-const tradingViews=[['overview','Overview'],['open-pnl','Open P&L'],['settlements','Settlements'],['positions','Positions'],['financials','Volume & fees'],['history','History'],['coverage','Data coverage']];
+const tradingViews=[['overview','Overview'],['open-pnl','Open P&L'],['settlements','Realized P&L'],['positions','Positions'],['financials','Volume & fees'],['history','History'],['coverage','Data coverage']];
 function tradingExposureSummary(showLink=false,d=pnlCoverageSummary()){
     const gross=d.priced>0&&d.rows.every(r=>r.priced!==null&&(r.priced===0||Number.isFinite(r.gross)))?d.rows.reduce((n,r)=>n+(r.priced===0?0:r.gross),0):null;
     return panel('Current trader exposure','Current returned positions · gross estimates before fees and realized adjustments; not a complete on-chain census.',
@@ -1973,7 +1973,7 @@ function trading(view=tradingView){
     const links=specialist.map(([key,label])=>`<a href="#trading/${esc(key+query)}"${view===key?' aria-current="page"':''}>${esc(key==='open-pnl'?'Open P&L breakdown':label)}</a>`).join(' · ');
     const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,primaryTabs)+`<p class="sub">More trading analysis: ${links}</p>`;
     const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions and network activity. Global financial totals and historical activity remain global.</p></div>';
-    if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+settlementReconciliationPanel()+settlementEventPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
+    if(view==='settlements')return heading+dailyTraderCounterPanel()+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+settlementReconciliationPanel()+settlementEventPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
     if(view==='positions')return heading+scoped()+liquidationReadinessPanel(filtered(data.chains))+positionRiskPanel();
     if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)));}
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+settlementReconciliationPanel()+dailyOpenPnlPanel()+traderStakeHistoryPanel('all');
@@ -1984,7 +1984,7 @@ function trading(view=tradingView){
         researchDetails('trading/rolling-markets','Rolling market volumes & size-model evidence',()=>nativeGranularVolume())+
         researchDetails('trading/activity-records','Reconciled trading activity records',()=>reconciledActivityPanel());
     if(view==='coverage')return heading+scoped()+p.positionPanel+openPositionCoverage()+revenueReconciliationPanel(stats)+researchDetails('trading/volume-evidence','Volume sources & reconciliation',()=>volumeEvidence());
-    return heading+p.core+traderPnlPanel(true,valuationPeriod,false)+'<p><a href="#timelocks/contests">Trading contests →</a> · <a href="#trading/settlements">Vault settlement comparison →</a></p>'+scoped()+tradingExposureSummary(true)+researchDetails('trading/recent-pnl','Recent trader realized P&L history',()=>traderRealizedPnlHistoryPreviewPanel('trading'))+'<p class="sub"><a href="#distribution/staking">GNS staked by active traders →</a> · <a href="#trading/history">Historical trader stake →</a></p>';
+    return heading+traderRealizedPnlHistoryPreviewPanel('trading')+p.core+traderPnlPanel(true,valuationPeriod,false)+'<p><a href="#timelocks/contests">Trading contests →</a> · <a href="#trading/settlements">Vault settlement comparison →</a></p>'+scoped()+tradingExposureSummary(true)+'<p class="sub"><a href="#distribution/staking">GNS staked by active traders →</a> · <a href="#trading/history">Historical trader stake →</a></p>';
 }
 // Overview owns the combined identified-holdings trend. Detail tabs retain balances and evidence.
 function overviewHoldingsHistory(p=valuationPeriod){
