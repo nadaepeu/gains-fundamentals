@@ -436,3 +436,5 @@
 - [x] v7.31: Strengthen keyboard focus, touch targets and reduced-motion support.
 
 - [x] v7.32: Show USD preset depth charts together; defer token-unit charts while retaining both units in the target table.
+
+- [x] v7.33: Bring vault risk beside the current snapshot before period financials and remove repeated snapshot KPIs from detailed evidence.

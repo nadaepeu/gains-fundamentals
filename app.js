@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.32';
+const DASHBOARD_VERSION='7.33';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2472,7 +2472,7 @@ function protocolWalletDirectory(){
 function overview(){
     const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume(),vp=valuationPeriod,f=overviewFinancialPeriod(g,vp);
     const priced=currentPricedAssets(), collateral=vaultCashDisplay();
-    const summary=panel('Protocol balance sheet & market','Current snapshot, independent of the selected reporting period.','<p class="overview-basis">Current snapshot · independent of reporting period</p>'+kpis(
+    const summary=panel('Protocol balance sheet & market','Current snapshot · independent of reporting period',kpis(
         kpi('Est. gross assets',compact(priced.combined),priced.partial?'Priced subtotal · incomplete valuation':'Gross identified assets','Includes confirmed gUSDm claims if verified, standard vault OC and operating wallet; excludes ownership-unknown OC.'),
         dollarKpi('Protocol vault assets',currentProtocolAssets().vault,'Excludes OC','Confirmed treasury gUSDm redemption claim; withdrawal restrictions unverified.'),
         kpi('Total vault collateral',compact(collateral.usd),collateral.partial?'Priced subtotal · '+collateral.covered+'/'+collateral.total+' vaults':'Physical token balances · LP capital included','Not protocol-owned assets or LP claims. Unpriced balances excluded from subtotal.'),
@@ -2480,7 +2480,7 @@ function overview(){
         kpi('GNS price',num(priceMark())===null?'—':'$'+fmt(priceMark(),6),'Arbitrum price mark'),
         kpi('Trading volume · 24h',compact(n.volume_usd),'Rolling Gains API · '+n.covered_chains+'/4 chains')
     )+`<p class="sub overview-qualification">Gross assets include conditional vault OC ownership. Standard vault shortfalls are not netted: ${usd(oc.shortfall)} · Ownership-unknown OC excluded: ${usd(oc.unknown)} · OC coverage ${oc.covered}/${oc.count} standard vaults. <a href="#sources/history">Historical retrieval statistics →</a></p>`);
-    const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(kpi('Vault token balances',compact(collateral.usd),collateral.partial?'Priced subtotal · '+collateral.covered+'/'+collateral.total+' vaults':'On-chain · all configured vaults'),kpi('Trading volume · 24h',compact(n.volume_usd),'Independent rolling Gains API · '+n.covered_chains+'/4 chains'),overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Treasury gUSDm attributed to protocol by maintainer; other holdings and withdrawal restrictions unverified.'))+overviewChainFees(vp);
+    const financialEvidence=()=>protocolAssetsPanel()+researchDetails('overview/all-period-evidence','All-period provider comparison (reference only)',()=>protocolTotals(false))+marketCapPanel(vp)+kpis(overviewRewardKpi(vp))+panel('Pending governance fees by chain','Current priced pending balances; not period revenue.',table(['Chain','USD','Share'],arr(ag.balances_by_chain).filter(x=>!String(x.chain).includes('subtotal')),r=>[esc(chain(r.chain)),usd(r.pending_gov_usd),num(r.pending_gov_share_pct)===null?shares(r.pending_gov_usd,z.pending_gov_usd):pct(r.pending_gov_share_pct)]))+kpis(tokenKpi('Effective GNS supply',audit().valuation?.effective_supply_gns??sp.sum_effective_chain_supply,'Calculated supply'),tokenKpi('Identified dead GNS',sp.sum_dead_balances),kpi('Vault positions',usd(z.address_held_vault_usd),'Address-held','Treasury gUSDm attributed to protocol by maintainer; other holdings and withdrawal restrictions unverified.'))+overviewChainFees(vp);
     const detailGroups=()=>panel('Detailed evidence & history','Expand a group to view its existing metrics and charts. The reporting period still applies where indicated.',
         researchDetails('overview/financial-history','Treasury, price & market-cap history',()=>financialHistoryPanel(vp,'overview'))+
         researchDetails('overview/ownership-evidence','Liquidity ownership & ownership history',()=>overviewOwnershipPanel()+apeCustodyPanel()+overviewOwnershipHistory(vp))+
@@ -2491,7 +2491,7 @@ function overview(){
         researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence));
     return head('Protocol overview','Current health and selected-period financials')+
         `<div class="overview-notices">${delistingBanner()}${legacySecurityBanner()}${legacyConversionBanner()}</div>`+
-        `<div class="overview-dashboard">${summary}${overviewReportingControl(vp)}${overviewPeriodFinancialPanel(g,vp,f)}${overviewVaultRisk()}${researchDetails('overview/trading-summary','Open positions & trading diagnostics',overviewTradingSummary)}${detailGroups()}</div>`;
+        `<div class="overview-dashboard">${summary}${overviewVaultRisk()}${overviewReportingControl(vp)}${overviewPeriodFinancialPanel(g,vp,f)}${researchDetails('overview/trading-summary','Open positions & trading diagnostics',overviewTradingSummary)}${detailGroups()}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.
