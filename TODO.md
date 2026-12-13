@@ -739,3 +739,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.18: Simplify vault navigation and preserve specialist routes.
 
 - [x] v7.19: Avoid rendering unused vault panels.
+
+- [x] v7.20: Simplify supply overview and defer advanced evidence.
