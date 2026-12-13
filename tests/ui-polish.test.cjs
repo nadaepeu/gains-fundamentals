@@ -185,3 +185,7 @@ assert.match(run(`migrationSynchronizedPanel({})`),/No eligible synchronized/);
 
 assert.match(run(`gnsSpotComparisonPage.toString()`),/selectedVenueHistoryPanel\(\)/);
 assert.match(run(`selectedVenueHistoryPanel.toString()`),/historicalObservedShare/);
+
+assert.match(run(`gnsSpotComparisonPage.toString()`),/fixedSellComparisonPanel\(d\)/);
+assert.match(run(`gnsSpotComparisonPage.toString()`),/comparison\/fixed-pool-history/);
+assert.match(run(`gnsSpotComparisonPage.toString()`),/delistingImpactReport\(\)/);

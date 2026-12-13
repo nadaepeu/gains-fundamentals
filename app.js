@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.68';
+const DASHBOARD_VERSION='7.69';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7849,8 +7849,8 @@ function gnsSpotComparisonPage(){
     return head('GNS markets','CEX vs DEX · Global observed CEX books and four core-chain DEX pools.')+distributionSectionTabs('comparison')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+
         `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+
-        selectedVenueHistoryPanel()+spotVolumeHistoryPanel(w)+researchDetails('comparison/all-bands','All current depth bands & liquidity health',()=>crossVenueDepthPanel(books,profiles,'Four core chains',false))+
-        researchDetails('comparison/fixed-sell','Equal-input sell execution by venue',()=>fixedSellComparisonPanel(d));
+        crossVenueDepthPanel(books,profiles,'Four core chains',false)+fixedSellComparisonPanel(d)+selectedVenueHistoryPanel()+spotVolumeHistoryPanel(w)+
+        researchDetails('comparison/fixed-pool-history','Fixed-pool comparison · before Bitvavo and Binance delistings',()=>delistingImpactReport());
 }
 function gnsSpotMarketsOverview(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=arr(d.rows),price=num(audit().valuation?.price_usd),supply=num(audit().four_chain_effective_supply);
