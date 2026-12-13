@@ -482,3 +482,5 @@
 - [x] v7.61: Independent historical turnover period control. Live publication validation pending.
 
 - [x] v7.62: Update browser smoke coverage for dedicated CEX vs DEX comparison and turnover controls. Live publication validation pending.
+
+- [x] v7.66: Show recipient identification coverage by chain and fund role. Live publication validation pending.

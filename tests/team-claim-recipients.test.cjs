@@ -14,3 +14,9 @@ assert.equal(run('teamMonthlyReceiptRows(e,"polygon")[0].raw.toString()'),'10000
 assert.equal(run('teamMonthlyReceiptRows(e,"polygon")[0].month'),'2026-01');
 assert.match(run('teamMonthlyReceiptPanel()'),/1 \/ 1 retained claim details/);
 ctx.e.rows[0].development_recipient='bad';assert.equal(run('teamMonthlyReceiptRows(e,"polygon")'),null);
+
+ctx.e.h.recipient_totals.pop();ctx.e.rows[0].development_recipient=addr;
+assert.match(run('teamClaimRecipientsPanel()'),/Recipient identification coverage/);
+assert.match(run('teamClaimRecipientsPanel()'),/1 \/ 1/);
+assert.match(run('teamClaimRecipientsPanel()'),/0 \/ 1/);
+assert.match(run('teamClaimRecipientsPanel()'),/does not establish full historical scan coverage/);

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.65';
+const DASHBOARD_VERSION='7.66';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2909,8 +2909,16 @@ function teamClaimRecipientsPanel(){
     const networks=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n), results=networks.map(n=>({network:n,rows:teamClaimRecipientEvidence(n)})), rows=results.flatMap(r=>r.rows||[]);
     const label=r=>r.address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':r.address===null?'Unattributed legacy receipt':'Other recipient · ownership unverified';
     const subtotal=(role,filter)=>{const a=rows.filter(r=>r.role===role&&filter(r));return a.length?signedWalletRawUnits(a.reduce((n,r)=>n+BigInt(r.dai_raw),0n).toString(),18):null;};
+    const coverage=results.flatMap(({network,rows})=>['development','governance'].map(role=>{
+        if(!rows)return {network,role,known:null,total:null,knownRaw:null,unknownRaw:null};
+        const legs=rows.filter(r=>r.role===role), known=legs.filter(r=>r.address!==null), unknown=legs.filter(r=>r.address===null);
+        const amount=rs=>signedWalletRawUnits(rs.reduce((n,r)=>n+BigInt(r.dai_raw),0n).toString(),18);
+        return {network,role,known:known.reduce((n,r)=>n+r.claims,0),total:legs.reduce((n,r)=>n+r.claims,0),knownRaw:amount(known),unknownRaw:amount(unknown)};
+    }));
+    const coverageTable=table(['Network','Fund role','Attributed claims','Identified DAI','Unattributed DAI'],coverage,r=>[esc(chain(r.network)),esc(r.role),r.total===null?'—':fmt(r.known,0)+' / '+fmt(r.total,0),vaultAmount(r.knownRaw,'DAI'),vaultAmount(r.unknownRaw,'DAI')]);
     return panel('Development and governance fund recipients','All retained matched claims by chain and recipient, where published. These are fund receipts, not verified salaries or personal compensation.',
         kpis(tokenKpi('Seb-associated development DAI',subtotal('development',r=>r.address===SEB_ASSOCIATED_ADDRESS),'Retained receipts only'),tokenKpi('Other identified development DAI',subtotal('development',r=>r.address!==null&&r.address!==SEB_ASSOCIATED_ADDRESS),'Not verified former-team compensation'),tokenKpi('Unattributed development DAI',subtotal('development',r=>r.address===null),'Legacy claims pending recipient recovery'))+
+        '<h3>Recipient identification coverage</h3>'+coverageTable+'<p class="sub">Coverage applies only to retained matched claims; it does not establish full historical scan coverage or personal ownership.</p>'+
         results.map(r=>'<p class="sub">'+esc(chain(r.network))+' · '+esc(r.rows?'Recipient summary reconciled':'Recipient summary unavailable or inconsistent')+'</p>').join('')+
         table(['Network','Fund role','Recipient wallet','Attribution','Claims','DAI received'],rows,r=>[esc(chain(r.network)),esc(r.role),r.address?addressLink(r.network,r.address,r.address):'—',esc(label(r)),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.dai_raw,18),'DAI')])+'<p class="sub">Governance and development legs are separate. No downstream transfer or compensation is counted here. Missing recipient summaries do not establish zero receipts.</p>');
 }
