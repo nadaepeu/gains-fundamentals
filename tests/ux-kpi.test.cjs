@@ -8,3 +8,7 @@ assert.doesNotMatch(run("kpi('Test','$0')"),/Unavailable/);
 assert.doesNotMatch(run("kpi('Test','0')"),/Unavailable/);
 assert.match(run("kpi('Test','<img>')"),/&lt;img&gt;/);
 console.log('Shared KPI availability tests passed');
+
+assert.match(run("kpi('Test','N/A','', '', 5)"),/class="kpi kpi-unavailable"/);
+assert.doesNotMatch(run("kpi('Test','N/A','', '', 5)"),/metric-good|>N\/A</);
+assert.doesNotMatch(run("kpi('Test',0)"),/kpi-unavailable/);

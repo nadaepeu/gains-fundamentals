@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.33';
+const DASHBOARD_VERSION='7.34';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -37,7 +37,7 @@ const info=t=>t?`<button type="button" class="info" data-info="${esc(t)}" aria-l
 const tone=(v,higher=true)=>num(v)===null||Number(v)===0?'':(Number(v)>0)===higher?' metric-good':' metric-bad';
 const colored=(text,v,higher=true)=>`<span class="metric-change${tone(v,higher)}">${esc(text)}</span>`;
 const kpiUnavailable=v=>v==null||v==='—'||v==='N/A';
-const kpi=(l,v,s='',tip='',change=null,higher=true,sources=[])=>`<div class="kpi${tone(change,higher)}"><div class="label">${esc(l)}${info(tip)}</div><div class="value${/^[−$+\d][\d,.%× GNSMKBT$−+-]*$/i.test(String(v))?' numeric-value':''}" style="--value-len:${Math.max(1,String(v??'—').length)}">${esc(v??'—')}</div><small>${esc(s|| (kpiUnavailable(v)?'Unavailable':''))}</small>${sources.length?`<div class="kpi-sources">${sources.map(([url,label])=>link(url,label)).join(' · ')}</div>`:''}</div>`;
+const kpi=(l,v,s='',tip='',change=null,higher=true,sources=[])=>`<div class="kpi${kpiUnavailable(v)?' kpi-unavailable':tone(change,higher)}"><div class="label">${esc(l)}${info(tip)}</div><div class="value${/^[−$+\d][\d,.%× GNSMKBT$−+-]*$/i.test(String(v))?' numeric-value':''}" style="--value-len:${Math.max(1,String(v??'—').length)}">${esc(kpiUnavailable(v)?'—':v)}</div><small>${esc(s|| (kpiUnavailable(v)?'Unavailable':''))}</small>${sources.length?`<div class="kpi-sources">${sources.map(([url,label])=>link(url,label)).join(' · ')}</div>`:''}</div>`;
 const tokenKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);if(n===null)return kpi(label,'—',sub,tip,change,higher,sources);const short=compactAmountLabel(n);return kpi(label,short,sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value))+'" class="value');};
 // KPI values are plain text. Use this adapter, not the table-cell HTML formatter.
 const dollarKpi=(label,value,sub='',tip='',change=null,higher=true,sources=[])=>{const n=num(value);return n===null?kpi(label,'—',sub,tip,change,higher,sources):kpi(label,compact(n),sub,tip,change,higher,sources).replace('<div class="value','<div title="'+esc(String(value)+' USD')+'" class="value');};
