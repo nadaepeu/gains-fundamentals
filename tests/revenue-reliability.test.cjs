@@ -110,3 +110,6 @@ assert.equal(run("revenueHeadline({...g,valuation_scope_eligible:false},'30d').v
 assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:30},'30d').reference"),false);
 assert.equal(run("revenueHeadline(g,'all').reference"),false);
 assert.equal(run("peerRankValue(g,'p_revenue','30d',30)"),null);
+assert.match(run("revenueHeadline(g,'30d').label"),/Reference only/);
+assert.equal(run("revenueHeadline({...g,reported_revenue_30d:0},'30d').value"),null);
+assert.match(src,/function marketSummary\(\)[^\n]+headline=revenueHeadline\(g,p\)/);

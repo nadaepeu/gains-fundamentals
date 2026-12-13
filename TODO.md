@@ -717,3 +717,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.07: Compare two selected retained matched liquidity snapshots.
 
 - [x] v7.08: Display labelled provider revenue reference in Overview.
+
+- [x] v7.09: Consistent revenue reference and coverage in Market Benchmarks.
