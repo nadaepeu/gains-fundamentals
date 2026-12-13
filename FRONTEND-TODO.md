@@ -440,3 +440,5 @@
 - [x] v7.33: Bring vault risk beside the current snapshot before period financials and remove repeated snapshot KPIs from detailed evidence.
 
 - [x] v7.34: Normalize unavailable KPI values and suppress misleading direction styling; preserve zero and evidence.
+
+- [x] v7.35: Defer provider history chart construction until requested; clarify shared history period scope.
