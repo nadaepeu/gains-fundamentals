@@ -55,8 +55,12 @@ def main():
                         expect(page.locator('#governanceReload')).not_to_be_visible()
                     if section == 'supply':
                         page.locator('[data-supply-view="legacy"]').click()
-                        expect(page.locator('#content')).to_contain_text('Legacy token & NFT conversion exposure')
-                        expect(page.locator('#content')).to_contain_text('GNS + GFARM2 + NFTs')
+                        headings = page.locator('#content h2')
+                        for title in ['GFARM2 migration', 'Legacy NFTs', 'Conditional supply scenario']:
+                            expect(page.get_by_role('heading', name=title, exact=True)).to_be_visible()
+                        titles = headings.all_text_contents()
+                        assert titles.index('GFARM2 migration') < titles.index('Legacy NFTs') < titles.index('Conditional supply scenario')
+                        expect(page.get_by_text('Combined legacy allocation', exact=True)).to_be_visible()
                         page.locator('[data-supply-view="mint"]').click()
                         expect(page.locator('#content')).to_contain_text('Mint & burn reconciliation')
                         page.locator('[data-supply-view="overview"]').click()
@@ -79,7 +83,7 @@ def main():
                         expect(page.get_by_role('heading', name='Executed timelock news', exact=True)).to_be_visible()
                         expect(page.get_by_role('heading', name="Today's fund movements", exact=True)).to_be_visible()
                         page.locator('[data-news-view="news"]').click()
-                        expect(page.get_by_role('heading', name="Today's fund movements", exact=True)).to_be_visible()
+                        expect(page.get_by_role('heading', name="Today's fund movements", exact=True)).to_have_count(0)
                     if section == 'overview':
                         group = page.locator('details[data-pref="overview/holdings-detail"]')
                         expect(group).to_be_visible()
@@ -131,7 +135,7 @@ def main():
                 expect(page.locator('#navToggle')).to_have_attribute('aria-expanded', 'false')
                 expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#supply')
                 assert not errors, '\n'.join(errors)
-                print('Chromium: all ten routes, legacy scenarios, ranking scale toggle, theme and mobile navigation passed.')
+                print('Chromium: all eleven routes, legacy scenarios, ranking scale toggle, theme and mobile navigation passed.')
             finally:
                 browser.close()
     finally:
