@@ -93,3 +93,7 @@ assert.deepEqual(JSON.parse(run(`JSON.stringify(realizedPnlCumulativeRows({rows:
 assert.match(run('realizedHistoryPeriod="7";dailyTraderCounterPanel()'),/Last 7 completed UTC days/);
 assert.match(run('dailyTraderCounterPanel()'),/Cumulative realized P&amp;L proxy/);
 assert.match(run('dailyTraderCounterPanel()'),/Incomplete daily coverage/);
+
+assert.match(run('settlementCalendarPanel()'),/Network settlement breakdown/);
+assert.match(run('settlementCalendarPanel()'),/Complete network proxy/);
+assert.match(run('settlementCalendarPanel()'),/not a daily network series/);

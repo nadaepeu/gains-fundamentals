@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.49';
+const DASHBOARD_VERSION='7.50';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1678,8 +1678,13 @@ function settlementCalendarPanel(){
     valid.forEach((p,i)=>{const seen=new Set();for(const r of arr(p?.rows)){if(!r?.chain||!r.vault)continue;const k=identity(r);if(!rows.has(k))rows.set(k,{chain:r.chain,vault:r.vault,asset:r.asset,values:Array(5).fill(null),evidence:Array(5).fill(null)});const row=rows.get(k);if(seen.has(k)){row.values[i]=null;row.evidence[i]={status:'conflicting observations'};continue;}seen.add(k);row.evidence[i]=r;row.values[i]=r.status==='counter_delta_observed'?num(r.end_mark_usd):null;}});
     const selected=Math.max(0,['1d','7d','30d','365d','all'].indexOf(valuationPeriod)),list=[...rows.values()].sort((a,b)=>((b.values[selected]===null?-1:Math.abs(b.values[selected]))-(a.values[selected]===null?-1:Math.abs(a.values[selected])))||a.chain.localeCompare(b.chain)||a.vault.localeCompare(b.vault)),max=Math.max(0,...list.map(r=>Math.abs(r.values[selected]??0)));
     const money=v=>v===null?'—':positionSignedCell(v,compact);
+    const networks=[...new Set(list.map(r=>r.chain))].sort().map(network=>{
+        const members=list.filter(r=>r.chain===network),priced=members.filter(r=>r.values[selected]!==null),subtotal=priced.length?priced.reduce((n,r)=>n+r.values[selected],0):null;
+        return {network,expected:members.length,priced:priced.length,subtotal,complete:priced.length===members.length?subtotal:null};
+    });
+    const networkSummary='<h3>Network settlement breakdown · '+esc(labels[selected])+'</h3>'+table(['Network','Vaults priced','Complete network proxy','Observed subtotal'],networks,r=>[esc(chain(r.network)),r.priced+'/'+r.expected,money(r.complete),money(r.subtotal)])+'<p class="sub">Completeness is relative to the displayed vault registry. Missing vaults are not zero. Period-end marks differ from daily historical marks; this is a period comparison, not a daily network series.</p>';
     return panel('Vault settlement comparison','Signed changes in totalClosedPnl, valued at end-boundary collateral marks. Not verified net trader profit. All recovered uses common recovered history, not protocol inception.',
-        '<p class="sub">Completed UTC periods · All configured networks · Select a reporting period to highlight its signed P&amp;L. Missing baselines remain unavailable.</p>'+selector('valuationPeriod',periodOptions,valuationPeriod)+
+        '<p class="sub">Completed UTC periods · All configured networks · Select a reporting period to highlight its signed P&amp;L. Missing baselines remain unavailable.</p>'+selector('valuationPeriod',periodOptions,valuationPeriod)+networkSummary+
         table(['Vault',...labels],list,r=>[esc(chain(r.chain)+' / '+r.vault),...r.values.map((v,i)=>i===selected?pnlNetBar(v,max):money(v))])+ '<p class="sub">Negative = trader loss on the counter proxy; positive = trader gain. Zero is observed, dash is missing. Periods overlap; do not sum them.</p>'+
         researchDetails('trading/calendar-counter-evidence','Selected period · vault evidence',()=>table(['Vault','Native counter change','End-mark USD','Elapsed hours','Status'],list,r=>{const e=r.evidence[selected];return [esc(chain(r.chain)+' / '+r.vault),esc(e?.status==='counter_delta_observed'?signed(e.delta_units):'—'),money(r.values[selected]),esc(num(e?.elapsed_seconds)===null?'—':fmt(num(e.elapsed_seconds)/3600)),esc(e?.status?.replaceAll('_',' ')||'Missing matching boundary')];})));
 }
