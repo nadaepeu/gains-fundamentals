@@ -412,3 +412,5 @@
 - [x] v7.19: Construct only the requested vault panels; defer unused history charts and accounting tables without changing data or controls.
 
 - [x] v7.20: Supply overview prioritizes current network inventory and selected history; defer circulation reconciliation, holdings and advanced legacy evidence with existing research controls.
+
+- [x] v7.21: Render staking, gGNS and CEX panels only on active routes; defer trader staking evidence and avoid hidden chart construction.

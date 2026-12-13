@@ -741,3 +741,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.19: Avoid rendering unused vault panels.
 
 - [x] v7.20: Simplify supply overview and defer advanced evidence.
+
+- [x] v7.21: Render only active staking and exchange panels.
