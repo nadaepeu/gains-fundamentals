@@ -711,3 +711,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.04: Share partial asset subtotal between overview and treasury.
 
 - [x] v7.05: Show priced vault collateral subtotal with explicit coverage.
+
+- [x] v7.06: Display completed historical claim price recovery summaries.

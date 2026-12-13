@@ -31,3 +31,6 @@ assert.match(run(`recoveryAdvancementPanel({shared_index_review:{chains:["base"]
 assert.match(run(`recoveryDevelopmentPanel({development_fee_review:{rows:[{chain:"polygon",status:"compared",reviewed_blocks:20,requested_blocks:100,net_reviewed_blocks:10}]}})`),/20%|20\.00%/);assert.doesNotMatch(run(`recoveryDevelopmentPanel({development_fee_review:{rows:[{chain:"polygon",status:"observed",reviewed_blocks:120,requested_blocks:100}]}})`),/120%/);
 
 assert.match(run(`independentEarningsReadinessPanel({earnings_coverage:{"7d":{verified_earnings_days:0,provider_revenue_days:7,operator_reviewed_days:7,missing_evidence:["operating costs"]}}})`),/0 \/ 7/);assert.match(run(`independentEarningsReadinessPanel({earnings_coverage:{"7d":{missing_evidence:["operating costs"]}}})`),/operating costs/);
+
+assert.match(run(`claimPriceRecoveryPanel({claim_price_runs:{rows:[{chain:"polygon",status:"completed_observed",completed_at:"2026-12-13T10:00:00Z",attempted:4,stored:2,total_timestamps:10,missing_timestamps:3,time_budget_reached:false}]}})`),/7 \/ 10/);
+assert.doesNotMatch(run(`claimPriceRecoveryPanel({claim_price_runs:{rows:[{chain:"polygon",status:"completed_observed",completed_at:"2026-12-13T10:00:00Z",attempted:4,stored:5,total_timestamps:10,missing_timestamps:3,time_budget_reached:false}]}})`),/7 \/ 10/);
