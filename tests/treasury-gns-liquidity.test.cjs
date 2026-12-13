@@ -81,3 +81,16 @@ for(const pair of [[null,20000000],[100,null],[100,0],[-1,100],[101,100]]){ctx.s
 assert.match(run('data=operatingFixture;protocolAssetsPanel()'),/Own GNS \/ effective supply/);
 assert.match(run('protocolAssetsPanel()'),/GNS share of assets/);
 console.log('Protocol GNS supply share: native basis, zero, missing and inconsistent denominators passed.');
+
+// An unrelated missing token mark must not erase the native GNS balance.
+ctx.partialFixture={...ctx.operatingFixture,aggregates:{operating_wallet:{...ctx.operatingFixture.aggregates.operating_wallet,chains:[{...ctx.operatingFixture.aggregates.operating_wallet.chains[0],tokens:[{token:a,amount:'12',usd:6,symbol:'GNS'},{token:m,amount:'3',usd:null,symbol:'BTCUSD'}]}]}}};
+assert.equal(run('data=partialFixture;operatingSubtotal()'),null);
+assert.equal(run('operatingPricedEvidence().usd'),6);
+assert.equal(run('operatingPricedEvidence().complete'),false);
+assert.equal(run('ownGnsComposition().op.units'),12);
+assert.equal(run('ownGnsComposition().op.usd'),6);
+assert.match(run('protocolAssetsPanel()'),/Priced subtotal · incomplete valuation/);
+assert.match(run('protocolAssetsPanel()'),/BTCUSD/);
+assert.equal(run('data.aggregates.operating_wallet.chains[0].block=43;operatingPricedEvidence().usd'),null);
+assert.equal(run('ownGnsComposition().op.units'),null);
+if(process.argv[2]){ctx.snapshot=JSON.parse(fs.readFileSync(process.argv[2]));run('data=validate(snapshot)');assert.ok(Math.abs(run('operatingPricedEvidence().usd')-112274.56980054913)<0.01);assert.ok(Math.abs(run('ownGnsComposition().combined.units')-808716)<100);console.log('Uploaded snapshot:',run('ownGnsComposition().combined'),run('operatingPricedEvidence()'));}
