@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import statistics
+import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -57,12 +58,20 @@ def isolated(browser, assets, publication, viewport, runs):
     end = 'restoreViewHash();showUpdate();load();'
     assert end in code
     code = code.replace(end, 'restoreViewHash();showUpdate();')
-    core = json.loads((publication/'metrics.json').read_text())
-    spec = core['aggregates'].pop('_publication_parts', None)
-    if spec:
-        for field in spec['fields']:
-            value = json.loads(''.join(json.loads((publication/p['file']).read_text()) for p in field['parts']))
-            (core if field['scope']=='root' else core['aggregates'])[field['key']] = value
+    # Resolve logical parts through the checksum-validating compact reader.
+    # The publication directory can contain either raw JSON or gzip chunks.
+    reader = assets / 'scripts' / 'public-data.cjs'
+    core = json.loads(subprocess.check_output(['node', '-e', """
+      const p=require(process.argv[1]).openPublication(process.argv[2]);
+      const core=JSON.parse(p.logical('metrics.json'));
+      const spec=core.aggregates._publication_parts;
+      delete core.aggregates._publication_parts;
+      if(spec)for(const field of spec.fields){
+        const value=JSON.parse(field.parts.map(x=>JSON.parse(p.logical(x.file))).join(''));
+        (field.scope==='root'?core:core.aggregates)[field.key]=value;
+      }
+      process.stdout.write(JSON.stringify(core));
+    """, str(reader.resolve()), str(publication.resolve())]))
     raw = json.dumps(core, separators=(',', ':'), ensure_ascii=False)
     measurements = []
     for _ in range(runs):

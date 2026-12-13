@@ -723,3 +723,9 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.10: Display reported DEX pool universe changes.
 
 - [x] v7.11: Display retained pool discovery change history.
+
+- [x] v7.12: Repair compact publication benchmark and document UX baseline.
+
+- [x] v7.13: Consolidate sidebar navigation and preserve contextual research access.
+
+- [x] v7.14: Simplify Overview and defer trading diagnostics.

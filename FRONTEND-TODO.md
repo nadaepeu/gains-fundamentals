@@ -390,3 +390,13 @@
 - [x] v5.85: separate observed trader subset history from complete-cohort history.
 
 - [x] v5.91: prioritize delisting deadlines and market readings, group custody and alternative liquidity, defer detailed impact and depth panels, and localize banner cutoffs.
+
+## UX redesign phase 1
+- [x] Repair isolated performance benchmark for compact publications; baseline 7.11 (Chromium 144, local CPU, 3 runs): desktop 1440×900 median 111.4 ms; mobile viewport 390×844 median 155.5 ms; no notification displacement or document overflow. Excludes network, cache, real-device and throttling effects.
+- [ ] Consolidate navigation without changing existing hashes; retain contextual entrances to POL, staking, delisting, team costs and contests.
+- [ ] Reduce Overview default density while retaining material qualifications, risk and lazy evidence.
+- [ ] Dedicated Financials, unified Liquidity and GNS domains, shared KPI/status/period components, canonical detailed evidence, Treasury/Vaults/Trading/News redesign, real-device and HTTP benchmarks, keyboard/accessibility checks.
+
+- [x] v7.13: 11 sidebar destinations instead of 16; original subroute hashes retained; contextual liquidity, staking and delisting links.
+
+- [x] v7.14: remove eight duplicate Overview navigation links; keep rolling 24h volume visible and defer position diagnostics. Compact-aware route fixture; selective render parity verified. Local Chromium 3-run medians after changes: desktop 126.4 ms, mobile viewport 119.4 ms; no document overflow. No general speed claim.

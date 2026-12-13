@@ -1,10 +1,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const {webcrypto}=require('node:crypto');
 const root=path.join(__dirname,'..'),src=fs.readFileSync(path.join(root,'app.js'),'utf8'),loads=[];
+const publication=require('../scripts/public-data.cjs').openPublication(root);
 const fixtureClock=Date.parse(JSON.parse(fs.readFileSync(path.join(root,'metrics.json'),'utf8')).observed_at)+3600000;
 class FixedDate extends Date {constructor(...args){super(...(args.length?args:[fixtureClock]));}static now(){return fixtureClock;}}
 const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,{setAttribute(){}});return nodes.get(id)};
-const ctx=vm.createContext({console,Date:FixedDate,TextEncoder,AbortSignal,URL,crypto:webcrypto,document:{addEventListener(){},getElementById:get},window:{addEventListener(){}},location:{hash:'#news'},fetch:async url=>{const name=url.split('?')[0];loads.push(name);return {ok:true,text:async()=>fs.readFileSync(path.join(root,name),'utf8')};}});
+const ctx=vm.createContext({console,Date:FixedDate,TextEncoder,AbortSignal,URL,crypto:webcrypto,document:{addEventListener(){},getElementById:get},window:{addEventListener(){}},location:{hash:'#news'},fetch:async url=>{const name=url.split('?')[0];loads.push(name);return {ok:true,text:async()=>publication.logical(name).toString('utf8')};}});
 vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
 const run=s=>vm.runInContext(s,ctx);
 (async()=>{
@@ -25,7 +26,7 @@ const run=s=>vm.runInContext(s,ctx);
  const fullExpected=await require('./metrics-fixture.cjs').readMetricsFixture(root);
  assert.equal(await run('ensureFullMetrics()'),true);assert.equal(run('overviewMetricsOnly'),false);assert.deepEqual(JSON.parse(run('loadedMetricsText')),fullExpected);
  // Compare rendered HTML for every view on each selective route. Sources loads everything.
- ctx.full=fullExpected;ctx.archive=JSON.parse(fs.readFileSync(path.join(root,'governance_daily.json'),'utf8'));run('dailyGovernance=archive;data=validate(JSON.parse(JSON.stringify(full)))');
+ ctx.full=fullExpected;ctx.archive=JSON.parse(publication.logical('governance_daily.json').toString('utf8'));run('dailyGovernance=archive;data=validate(JSON.parse(JSON.stringify(full)))');
  const fullData=run('data');ctx.fullData=fullData;
  for(const route of run('pages')){
    if(route==='sources')continue;
@@ -54,9 +55,9 @@ const run=s=>vm.runInContext(s,ctx);
  const lazy=run('lazyResearchActive=true;overview()');assert.ok(lazy.length<eager.length);assert.match(lazy,/data-lazy-research="overview\/financial-detail"/);assert.equal(run('lazyResearchBodies.get("overview/financial-detail").snapshot===data'),true);
  // Overview keeps high-level health visible and all secondary evidence available on demand.
  assert.ok(lazy.indexOf('Protocol balance sheet &amp; market')<lazy.indexOf('Protocol financials'));
- assert.match(lazy,/Vault risk watch/);assert.match(lazy,/Trading activity/);
- assert.match(lazy,/href="#distribution\/delisting"/);
- for(const key of ['financial-history','ownership-evidence','vault-detail','trading-detail','holdings-detail','wallet-directory','financial-detail']){
+ assert.match(lazy,/Vault risk watch/);assert.match(lazy,/Trading volume · 24h/);assert.match(lazy,/Open positions &amp; trading diagnostics/);assert.doesNotMatch(lazy,/overview-shortcuts/);
+ assert.match(lazy,/data-delisting-open="1"/);
+ for(const key of ['trading-summary','financial-history','ownership-evidence','vault-detail','trading-detail','holdings-detail','wallet-directory','financial-detail']){
    const k='overview/'+key;ctx.detailKey=k;
    assert.ok(lazy.includes('data-lazy-research="'+k+'"'),k);
    const html=run('lazyResearchBodies.get(detailKey).body()');assert.ok(html.length>0,k);
