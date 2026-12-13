@@ -490,3 +490,5 @@
 - [x] v7.68: Integrate reconciled full retained monthly recipient accounting. Live publication validation pending.
 
 - [x] v7.69: Expose cross-venue depth and fixed-input sell comparison with pre-delisting fixed-pool history. Live publication validation pending.
+
+- [x] v7.70: Show current trader-staked GNS on the staking page. Live publication validation pending.
