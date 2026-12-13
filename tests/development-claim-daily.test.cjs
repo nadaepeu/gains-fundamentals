@@ -42,3 +42,8 @@ assert.match(run('rekuServiceHistory({})'),/Reku service observation history/);
 ctx.rw={reku:{service_history:[{observed_at:'2026-01-01T01:00:00Z',status:'observed',services:{deposit:'offline',withdraw:'active',buy:'offline',sell:'offline'}},{observed_at:'2026-01-01T02:00:00Z',status:'unavailable'}]}};
 assert.equal(run('rekuDailyAccessibility(rw,Date.parse("2026-01-02"))[0].services.withdraw'),'active');
 assert.equal(run('rekuDailyAccessibility(rw,Date.parse("2025-01-01")).length'),0);
+
+ctx.mr={days:[{observed_at:'2026-01-01T00:00:00Z',cohorts:{}},{observed_at:'2026-01-02T00:00:00Z',cohorts:{},matched_previous_at:'2026-01-01T00:00:00Z',matched_previous:{'2':{buy:{before_gns:100,after_gns:120,delta_gns:20,matched_pools:1,before_pools:2,after_pools:3}}}}]};
+assert.equal(run('migrationMatchedHistoryRows(mr)[0].r.delta_gns'),20);
+assert.equal(run('migrationMatchedHistoryRows(mr)[1].r'),null);
+assert.match(run('migrationMatchedHistoryTable(mr)'),/20%/);
