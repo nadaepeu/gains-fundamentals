@@ -462,3 +462,5 @@
 - [x] v7.54: Historical rolling CEX and DEX turnover by fixed latest-report cohort, with native currency separation and coverage.
 
 - [x] v7.55: Previous-team community payroll estimate and proposed transition terms, separate from actual wallet evidence.
+
+- [x] v7.56: Group matched-date reconciliation and latest-day revenue evidence. Live publication validation pending.
