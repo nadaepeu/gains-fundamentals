@@ -446,3 +446,5 @@
 - [x] v7.36: Keep comparable asset and LP history primary; defer supporting movements, inventory and operating history.
 
 - [x] v7.37: Keep vault readings first and provide direct withdrawal and accounting links; defer redundant coverage bars.
+
+- [x] v7.38: Keep the custom target prominent; defer secondary fixed-sell and cross-venue depth comparisons.
