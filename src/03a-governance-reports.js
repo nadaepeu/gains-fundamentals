@@ -391,6 +391,24 @@ function teamClaimRecipientsPanel(){
         results.map(r=>'<p class="sub">'+esc(chain(r.network))+' · '+esc(r.rows?'Recipient summary reconciled':'Recipient summary unavailable or inconsistent')+'</p>').join('')+
         table(['Network','Fund role','Recipient wallet','Attribution','Claims','DAI received'],rows,r=>[esc(chain(r.network)),esc(r.role),r.address?addressLink(r.network,r.address,r.address):'—',esc(label(r)),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.dai_raw,18),'DAI')])+'<p class="sub">Governance and development legs are separate. No downstream transfer or compensation is counted here. Missing recipient summaries do not establish zero receipts.</p>');
 }
+// Monthly detail is bounded by the published transaction rows, not lifetime totals.
+function teamMonthlyReceiptRows(e,network){
+    if(e.error||!Array.isArray(e.rows))return [];
+    const groups=new Map();
+    for(const r of e.rows)for(const role of ['development','governance']){
+        const address=r[role+'_recipient']??null;
+        if(address!==null&&(typeof address!=='string'||!/^0x[0-9a-f]{40}$/i.test(address)))return null;
+        const wallet=address?.toLowerCase()??null,month=new Date(r.timestamp*1000).toISOString().slice(0,7),key=[month,role,wallet].join('/');
+        const g=groups.get(key)||{network,month,role,wallet,claims:0,raw:0n};g.claims++;g.raw+=BigInt(r[role+'_dai_raw']);groups.set(key,g);
+    }
+    return [...groups.values()].sort((a,b)=>b.month.localeCompare(a.month)||a.role.localeCompare(b.role)||String(a.wallet).localeCompare(String(b.wallet)));
+}
+function teamMonthlyReceiptPanel(){
+    const sources=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n).map(n=>({n,e:developmentFeeEvidence(n)}));
+    const groups=sources.map(({n,e})=>({n,e,rows:teamMonthlyReceiptRows(e,n)}));
+    const rows=groups.flatMap(g=>g.rows||[]).sort((a,b)=>b.month.localeCompare(a.month));
+    return panel('Monthly fund receipts by wallet','Published transaction details only; not verified payroll. Missing months and truncated archives are not zero.',groups.map(({n,e,rows})=>'<p class="sub">'+esc(chain(n)+' · '+(e.error||rows===null?'Unavailable / invalid evidence':e.rows.length+' / '+e.h.retained_candidates+' retained claim details'))+'</p>').join('')+table(['Month','Network','Fund role','Recipient','Attribution','Claims','DAI'],rows,r=>[esc(r.month),esc(chain(r.network)),esc(r.role),r.wallet?addressLink(r.network,r.wallet,r.wallet):'—',esc(r.wallet===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':r.wallet?'Other recipient · ownership unverified':'Unattributed'),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.raw.toString(),18),'DAI')]));
+}
 function developmentFeeCombinedPanel(){
     const sources=['polygon','arbitrum'].map(network=>({network,...developmentFeeEvidence(network)}));
     const available=sources.filter(r=>!r.error), counted=available.filter(r=>r.summary.months.length>0);

@@ -9,3 +9,8 @@ assert.match(run('teamClaimRecipientsPanel()'),/Seb-associated/);assert.match(ru
 ctx.e.h.recipient_totals[0].dai_raw='2';assert.equal(run('teamClaimRecipientEvidence("polygon")'),null);
 ctx.e.h.recipient_totals[0].dai_raw='1000000000000000000';ctx.e.h.recipient_totals.push(ctx.e.h.recipient_totals[0]);assert.equal(run('teamClaimRecipientEvidence("polygon")'),null);
 console.log('Team recipient reconciliation: exact amounts, known and unattributed recipients, inconsistent totals and duplicates passed.');
+ctx.e.rows[0].timestamp=Date.parse('2026-01-15T00:00:00Z')/1000;
+assert.equal(run('teamMonthlyReceiptRows(e,"polygon")[0].raw.toString()'),'1000000000000000000');
+assert.equal(run('teamMonthlyReceiptRows(e,"polygon")[0].month'),'2026-01');
+assert.match(run('teamMonthlyReceiptPanel()'),/1 \/ 1 retained claim details/);
+ctx.e.rows[0].development_recipient='bad';assert.equal(run('teamMonthlyReceiptRows(e,"polygon")'),null);

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.50';
+const DASHBOARD_VERSION='7.51';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2915,6 +2915,24 @@ function teamClaimRecipientsPanel(){
         results.map(r=>'<p class="sub">'+esc(chain(r.network))+' · '+esc(r.rows?'Recipient summary reconciled':'Recipient summary unavailable or inconsistent')+'</p>').join('')+
         table(['Network','Fund role','Recipient wallet','Attribution','Claims','DAI received'],rows,r=>[esc(chain(r.network)),esc(r.role),r.address?addressLink(r.network,r.address,r.address):'—',esc(label(r)),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.dai_raw,18),'DAI')])+'<p class="sub">Governance and development legs are separate. No downstream transfer or compensation is counted here. Missing recipient summaries do not establish zero receipts.</p>');
 }
+// Monthly detail is bounded by the published transaction rows, not lifetime totals.
+function teamMonthlyReceiptRows(e,network){
+    if(e.error||!Array.isArray(e.rows))return [];
+    const groups=new Map();
+    for(const r of e.rows)for(const role of ['development','governance']){
+        const address=r[role+'_recipient']??null;
+        if(address!==null&&(typeof address!=='string'||!/^0x[0-9a-f]{40}$/i.test(address)))return null;
+        const wallet=address?.toLowerCase()??null,month=new Date(r.timestamp*1000).toISOString().slice(0,7),key=[month,role,wallet].join('/');
+        const g=groups.get(key)||{network,month,role,wallet,claims:0,raw:0n};g.claims++;g.raw+=BigInt(r[role+'_dai_raw']);groups.set(key,g);
+    }
+    return [...groups.values()].sort((a,b)=>b.month.localeCompare(a.month)||a.role.localeCompare(b.role)||String(a.wallet).localeCompare(String(b.wallet)));
+}
+function teamMonthlyReceiptPanel(){
+    const sources=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n).map(n=>({n,e:developmentFeeEvidence(n)}));
+    const groups=sources.map(({n,e})=>({n,e,rows:teamMonthlyReceiptRows(e,n)}));
+    const rows=groups.flatMap(g=>g.rows||[]).sort((a,b)=>b.month.localeCompare(a.month));
+    return panel('Monthly fund receipts by wallet','Published transaction details only; not verified payroll. Missing months and truncated archives are not zero.',groups.map(({n,e,rows})=>'<p class="sub">'+esc(chain(n)+' · '+(e.error||rows===null?'Unavailable / invalid evidence':e.rows.length+' / '+e.h.retained_candidates+' retained claim details'))+'</p>').join('')+table(['Month','Network','Fund role','Recipient','Attribution','Claims','DAI'],rows,r=>[esc(r.month),esc(chain(r.network)),esc(r.role),r.wallet?addressLink(r.network,r.wallet,r.wallet):'—',esc(r.wallet===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':r.wallet?'Other recipient · ownership unverified':'Unattributed'),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.raw.toString(),18),'DAI')]));
+}
 function developmentFeeCombinedPanel(){
     const sources=['polygon','arbitrum'].map(network=>({network,...developmentFeeEvidence(network)}));
     const available=sources.filter(r=>!r.error), counted=available.filter(r=>r.summary.months.length>0);
@@ -3697,7 +3715,7 @@ function governanceFeesByCollateralPanel(){
 }
 function treasury(){const heading=treasuryView==='liquidity'?head('Protocol-owned liquidity (POL)','Identified LP positions, deployed collateral, collectible balances and historical ownership.')+'<p class="sub"><a href="#treasury">Treasury balances</a> · <a href="#treasury/history">Asset &amp; LP history</a></p>':treasuryView==='previous-team'?head('Previous team costs','Historical development fund and compensation research; not current operating expenditure.')+'<p class="sub"><a href="#treasury">Treasury</a> · <a href="#treasury/activity">Current operational costs</a></p>':head('Treasury','Identified assets, accrued governance fees, wallet movements and historical balances.')+sectionTabs('treasury-view',treasuryView,[['balances','Balances'],['history','Asset history'],['fees','Governance fees'],['activity','Operational costs'],['swaps','Swaps'],['transactions','Wallet tx']])+'<p class="sub"><a href="#treasury/liquidity">Protocol-owned liquidity (POL)</a> · <a href="#treasury/previous-team">Previous team costs</a></p>';
 if(treasuryView==='swaps')return heading+chooseChain()+treasurySwapsPage();
-if(treasuryView==='previous-team')return heading+chooseChain()+teamWalletBalancesPanel()+teamClaimRecipientsPanel()+developmentFeeCombinedPanel()+developmentFeeClaimsPanel()+developmentFeeClaimsPanel('arbitrum')+arbitrumDevelopmentResearchPanel()+dailyMovementPanel('treasury','compensation');
+if(treasuryView==='previous-team')return heading+chooseChain()+teamWalletBalancesPanel()+teamClaimRecipientsPanel()+researchDetails('treasury/team-monthly-receipts','Monthly fund receipts by wallet',()=>teamMonthlyReceiptPanel())+developmentFeeCombinedPanel()+developmentFeeClaimsPanel()+developmentFeeClaimsPanel('arbitrum')+arbitrumDevelopmentResearchPanel()+dailyMovementPanel('treasury','compensation');
 if(treasuryView==='activity')return heading+chooseChain()+dailyMovementPanel('treasury','external');
 if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',()=>delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',()=>protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel());
 if(treasuryView==='history')return heading+assetHistory()+financialHistoryPanel(assetsPeriod)+panel('Wallet &amp; LP history network','Applies to the following wallet, LP and valuation attribution panels.',chooseChain())+treasuryCompositionPanel(assetsPeriod)+treasuryLpHistoryPanel(assetsPeriod)+treasuryEffectsPanel(treasuryCompositionRows(data,assetsPeriod),treasuryLpRows(data,assetsPeriod))+researchDetails('treasury/history-movements','Historical treasury movements',()=>treasuryMovementsPanel())+researchDetails('treasury/history-inventory','Historical inventory evidence',()=>treasuryInventoryPanel())+researchDetails('treasury/history-operating','Operating wallet history',()=>operatingHistoryPanel());
