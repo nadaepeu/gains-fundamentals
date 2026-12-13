@@ -470,3 +470,5 @@
 - [x] v7.58: Keep realized P&L prominent and group settlement audit evidence. Live publication validation pending.
 
 - [x] v7.59: Defer individual POL positions and fee evidence. Live publication validation pending.
+
+- [x] v7.60: Group individual wallet reads and development claim evidence. Live publication validation pending.
