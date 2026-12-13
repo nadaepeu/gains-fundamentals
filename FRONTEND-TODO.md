@@ -428,3 +428,5 @@
 - [x] v7.27: Put current Trading exposure ahead of history; defer market activity and fee-efficiency evidence, keep shared lookback visible and scoped.
 
 - [x] v7.28: Prioritize active governance, move terminal operations to history and defer vault configuration.
+
+- [x] v7.29: Replace duplicated fund and liquidity panels on News overview with contextual links; defer older release sections.

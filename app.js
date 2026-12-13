@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.28';
+const DASHBOARD_VERSION='7.29';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -6875,7 +6875,7 @@ function news(){
     if(newsView==='releases')return heading+majorReleasePanel();
     if(newsView==='pairs')return heading+pairStatusPanel(n)+selector('newsPeriod',newsPeriods,newsPeriod)+panel('Pair registry changes','Observed changes, not necessarily effective dates.',newsTimeline(pairEvents.map(r=>({date:r.observed_at,kind:pairTransitionLabel(r),title:r.title,detail:r.detail,source:r.source})))+coverage);
     const retained=arr(n.official_releases).map(r=>r.published_date).filter(t=>Number.isFinite(Date.parse(t))).sort();
-    return heading+(newsView==='product'?'':dailyFundNewsPanel()+migrationNewsPanel()+migrationSignificantNews(a().delisting_watch?.liquidity_cohorts))+legacySecurityBanner()+delistingBanner()+panel('Official product updates','All retained release notes grouped by UTC publication day. Older heading-only sections may be incomplete. Major releases and pair changes have separate tabs.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.reduce((sum,r)=>sum+newsItemCount(r),0)} recorded items · ${releases.length} release sections</strong><span>${retained.length?'Retained: '+esc(newsDate(retained[0]))+' – '+esc(newsDate(retained.at(-1))):'No dated entries retained'}</span></div>`+newsTimeline(releases.map(r=>({date:r.published_date,kind:'Product update',title:r.title,notes:r.notes,notes_retrieved_at:r.notes_retrieved_at,source:r.source||url})))+coverage);
+    return heading+(newsView==='product'?'':'<div class="linklist"><a href="#news/funds">Fund movements →</a><a href="#news/liquidity">Liquidity news →</a><a href="#news/governance">Governance news →</a></div>')+legacySecurityBanner()+delistingBanner()+panel('Official product updates','All retained release notes grouped by UTC publication day. Older heading-only sections may be incomplete. Major releases and pair changes have separate tabs.',selector('newsPeriod',newsPeriods,newsPeriod)+`<div class="news-summary"><strong>${releases.reduce((sum,r)=>sum+newsItemCount(r),0)} recorded items · ${releases.length} release sections</strong><span>${retained.length?'Retained: '+esc(newsDate(retained[0]))+' – '+esc(newsDate(retained.at(-1))):'No dated entries retained'}</span></div>`+newsTimeline(releases.slice(0,5).map(r=>({date:r.published_date,kind:'Product update',title:r.title,notes:r.notes,notes_retrieved_at:r.notes_retrieved_at,source:r.source||url})))+(releases.length>5?researchDetails('news/older-product','Older release sections ('+(releases.length-5)+')',()=>newsTimeline(releases.slice(5).map(r=>({date:r.published_date,kind:'Product update',title:r.title,notes:r.notes,notes_retrieved_at:r.notes_retrieved_at,source:r.source||url})))):'')+coverage);
 }
 
 function sourceAgeState(stamp, now=Date.now()){
