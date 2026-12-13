@@ -430,3 +430,5 @@
 - [x] v7.28: Prioritize active governance, move terminal operations to history and defer vault configuration.
 
 - [x] v7.29: Replace duplicated fund and liquidity panels on News overview with contextual links; defer older release sections.
+
+- [x] v7.30: Group monitoring diagnostics into expandable evidence sections; retain the recovery summary.
