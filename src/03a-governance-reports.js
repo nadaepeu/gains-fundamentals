@@ -368,6 +368,29 @@ function developmentFeeEvidence(network){
     if(!summary)return {error:'Invalid or conflicting retained monthly summary; totals withheld.'};
     return {h,rows,summary,amount};
 }
+// Recipient totals are a partition of the retained claims, not additional receipts.
+function teamClaimRecipientEvidence(network){
+    const e=developmentFeeEvidence(network);
+    if(e.error||!e.summary.full||!Array.isArray(e.h.recipient_totals))return null;
+    const rows=e.h.recipient_totals, count=e.h.retained_candidates, seen=new Set(), totals={development:0n,governance:0n},counts={development:0,governance:0}, byKey=new Map();
+    for(const r of rows){
+        if(!r||!Object.hasOwn(totals,r.role)||!(r.address===null||typeof r.address==='string'&&/^0x[0-9a-f]{40}$/i.test(r.address))||!Number.isSafeInteger(r.claims)||r.claims<1||r.claims>count-counts[r.role]||typeof r.dai_raw!=='string'||!/^\d{1,95}$/.test(r.dai_raw)||BigInt(r.dai_raw)>BigInt(r.claims)*(2n**256n-1n))return null;
+        const address=r.address?.toLowerCase()??null,key=r.role+'/'+address;if(seen.has(key))return null;seen.add(key);counts[r.role]+=r.claims;totals[r.role]+=BigInt(r.dai_raw);byKey.set(key,{...r,address,network});
+    }
+    for(const role of ['development','governance'])if(counts[role]!==count||totals[role]!==e.summary.months.reduce((n,m)=>n+BigInt(m[role+'_dai_raw']),0n))return null;
+    const detail=new Map();for(const r of e.rows)for(const role of ['development','governance']){const address=r[role+'_recipient']??null;if(address!==null&&(typeof address!=='string'||!/^0x[0-9a-f]{40}$/i.test(address)))return null;const key=role+'/'+(address?.toLowerCase()??null),v=detail.get(key)||[0,0n];v[0]++;v[1]+=BigInt(r[role+'_dai_raw']);detail.set(key,v);}
+    for(const [key,[n,v]] of detail){const r=byKey.get(key);if(!r||r.claims<n||BigInt(r.dai_raw)<v||(r.claims===n&&BigInt(r.dai_raw)!==v))return null;}
+    return [...byKey.values()];
+}
+function teamClaimRecipientsPanel(){
+    const networks=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n), results=networks.map(n=>({network:n,rows:teamClaimRecipientEvidence(n)})), rows=results.flatMap(r=>r.rows||[]);
+    const label=r=>r.address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':r.address===null?'Unattributed legacy receipt':'Other recipient · ownership unverified';
+    const subtotal=(role,filter)=>{const a=rows.filter(r=>r.role===role&&filter(r));return a.length?signedWalletRawUnits(a.reduce((n,r)=>n+BigInt(r.dai_raw),0n).toString(),18):null;};
+    return panel('Development and governance fund recipients','All retained matched claims by chain and recipient, where published. These are fund receipts, not verified salaries or personal compensation.',
+        kpis(tokenKpi('Seb-associated development DAI',subtotal('development',r=>r.address===SEB_ASSOCIATED_ADDRESS),'Retained receipts only'),tokenKpi('Other identified development DAI',subtotal('development',r=>r.address!==null&&r.address!==SEB_ASSOCIATED_ADDRESS),'Not verified former-team compensation'),tokenKpi('Unattributed development DAI',subtotal('development',r=>r.address===null),'Legacy claims pending recipient recovery'))+
+        results.map(r=>'<p class="sub">'+esc(chain(r.network))+' · '+esc(r.rows?'Recipient summary reconciled':'Recipient summary unavailable or inconsistent')+'</p>').join('')+
+        table(['Network','Fund role','Recipient wallet','Attribution','Claims','DAI received'],rows,r=>[esc(chain(r.network)),esc(r.role),r.address?addressLink(r.network,r.address,r.address):'—',esc(label(r)),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.dai_raw,18),'DAI')])+'<p class="sub">Governance and development legs are separate. No downstream transfer or compensation is counted here. Missing recipient summaries do not establish zero receipts.</p>');
+}
 function developmentFeeCombinedPanel(){
     const sources=['polygon','arbitrum'].map(network=>({network,...developmentFeeEvidence(network)}));
     const available=sources.filter(r=>!r.error), counted=available.filter(r=>r.summary.months.length>0);
