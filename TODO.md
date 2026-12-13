@@ -701,3 +701,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.99: Preserve native GNS exposure and label partial asset valuations.
 
 - [x] v7.00: Add Reku delisting schedule and reported service availability.
+
+- [x] v7.01: Expose Reku service history and delisting news.

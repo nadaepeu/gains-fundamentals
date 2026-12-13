@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.00';
+const DASHBOARD_VERSION='7.01';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7676,7 +7676,11 @@ function rekuWatchPanel(w){
     return panel('Reku GNS/IDR · delisting watch','Scheduled restrictions and reported service availability are separate. No verified custody or market-depth evidence.',
         '<p class="sub">'+link(rekuNotice,'Official announcement')+' · '+link(rekuStatusSource,'Official coin status')+'</p>'+table(['Service','Scheduled policy','Latest observation','Last successful observation'],keys,k=>[esc(({deposit:'Deposits',withdraw:'Withdrawals',buy:'Buying',sell:'Selling'})[k]),esc(k==='buy'?'8 December 2026 (date only)':k==='sell'?dt(rekuSellCutoff):k==='withdraw'?'Permitted after delisting; no final deadline announced':'Not specified'),esc(rekuStatusValue(latest,k)),esc(rekuStatusValue(prior,k))])+'<p class="sub">Latest check: '+esc(latest?.observed_at?dt(latest.observed_at):'Unavailable')+' · Last successful check: '+esc(prior?.observed_at?dt(prior.observed_at):'Unavailable')+'. Reported status may be cached by the source.</p>');
 }
-function delistingBanner(){return `<div class="callout"><strong>GNS delistings</strong><p>Bitvavo · ${esc(dt(bitvavoSchedule[1].cutoff_utc))} · Binance · ${esc(dt(a().delisting_watch?.spot_cutoff||'2026-12-22T03:00:00Z'))}. Scheduled trading cutoffs. <a href="#distribution" data-delisting-open="1">Delisting watch →</a> · ${link(bitvavoNotice,'Bitvavo')} · ${link('https://www.binance.com/en/support/announcement/detail/a9b5f94d2f3b4c8c9acf1ce01aae75de','Binance')}</p></div>`;}
+function rekuServiceHistory(w){
+    const rows=arr(w?.reku?.service_history).filter(r=>r?.status==='observed'&&r.observed_at).slice(-720).reverse();
+    return researchDetails('delisting/reku/history','Reku service observation history',()=>'<p class="sub">Successful source observations only; absent checks do not prove availability or downtime.</p>'+table(['Observed','Deposit','Withdraw','Buy','Sell'],rows,r=>[esc(dt(r.observed_at)),...['deposit','withdraw','buy','sell'].map(k=>esc(rekuStatusValue(r,k)))]));
+}
+function delistingBanner(){return `<div class="callout"><strong>GNS delistings</strong><p>Bitvavo · ${esc(dt(bitvavoSchedule[1].cutoff_utc))} · Binance · ${esc(dt(a().delisting_watch?.spot_cutoff||'2026-12-22T03:00:00Z'))} · Reku · ${esc(dt(rekuSellCutoff))}. Scheduled trading cutoffs. <a href="#distribution" data-delisting-open="1">Delisting watch →</a> · ${link(bitvavoNotice,'Bitvavo')} · ${link('https://www.binance.com/en/support/announcement/detail/a9b5f94d2f3b4c8c9acf1ce01aae75de','Binance')} · ${link(rekuNotice,'Reku')}</p></div>`;}
 // Select the latest real observation in each UTC bucket; a failed later read
 // replaces an earlier successful read. Never substitute missing data with zero.
 function delistingMarks(rows,hourly,anchor){
@@ -8029,9 +8033,9 @@ function delistingWatch(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
     const alternatives=panel('Alternative GNS spot venues','Observed books and rolling 24h volumes. USDT and EUR values are not interchangeable. DEX pool volumes are not global coverage.',table(['Venue','Currency','Bid depth ±2%','Ask depth ±2%','Spread','24h quote volume','Book observation'],books.filter(b=>!['Binance','Bitvavo'].includes(b.venue)),b=>[esc(b.venue),esc(b.quote_currency),fmt(q(b,'sell_quote')),fmt(q(b,'buy_quote')),pct(q(b,'spread_pct')),fmt(q(tickers.find(t=>t.venue===b.venue&&t.quote_currency===b.quote_currency),'volume_quote')),esc(b.status==='observed'?dt(b.observed_at):b.status)])+researchDetails('delisting/dex-volume','Observed DEX pool volumes',table(['DEX pool','Reported 24h volume (USD)'],pools,p=>[esc(chain(p.chain)+' · '+p.pair)+' '+addressLink(p.chain,p.address,'Pool'),usd(p.reported_volume_24h_usd)])));
     const bit=delistingVenueWatch('Bitvavo'),bin=delistingVenueWatch('Binance');
-    if(distributionView==='delisting-cex')return bit.market+bin.market+rekuWatchPanel(w)+bit.outflows.summary+bin.outflows.summary+bit.trends+bin.trends+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+bit.details()+bin.details()+cexSamplePanel(w,Date.parse(data.observed_at));
+    if(distributionView==='delisting-cex')return bit.market+bin.market+rekuWatchPanel(w)+rekuServiceHistory(w)+bit.outflows.summary+bin.outflows.summary+bit.trends+bin.trends+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+bit.details()+bin.details()+cexSamplePanel(w,Date.parse(data.observed_at));
     if(distributionView==='delisting-dex')return alternatives+delistingImpactReport()+crossVenueDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+fixedSellComparisonPanel(d)+standardDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+dexExecutionPrices(w.dex_notional_quotes)+delistingHistoryCoverage();
-    return bit.market+bin.market+rekuWatchPanel(w)+
+    return bit.market+bin.market+rekuWatchPanel(w)+rekuServiceHistory(w)+
         '<h3>Exchange custody & movements</h3>'+bit.outflows.summary+bin.outflows.summary+
         researchDetails('delisting/custody-history','Historical GNS balances & outflows',()=>bit.outflows.history+bin.outflows.history)+
         researchDetails('delisting/destinations','Observed transfer destinations',()=>bit.outflows.destinations+bin.outflows.destinations)+

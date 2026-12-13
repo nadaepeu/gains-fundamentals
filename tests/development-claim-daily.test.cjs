@@ -35,3 +35,6 @@ assert.match(run('rekuWatchPanel({})'),/Reku GNS\/IDR/);
 assert.equal(run('rekuStatusValue({status:"unavailable",services:{sell:"offline"}},"sell")'),"Unavailable");
 assert.equal(run('rekuStatusValue({status:"observed",services:{withdraw:"active"}},"withdraw")'),"Active");
 assert.match(run('rekuWatchPanel({reku:{service_status:{status:"unavailable"},last_observed_service_status:{status:"observed",services:{withdraw:"active"}}}})'),/Last successful observation/);
+
+assert.match(run('data={aggregates:{}};delistingBanner()'),/Reku/);
+assert.match(run('rekuServiceHistory({})'),/Reku service observation history/);
