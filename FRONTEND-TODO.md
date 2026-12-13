@@ -434,3 +434,5 @@
 - [x] v7.30: Group monitoring diagnostics into expandable evidence sections; retain the recovery summary.
 
 - [x] v7.31: Strengthen keyboard focus, touch targets and reduced-motion support.
+
+- [x] v7.32: Show USD preset depth charts together; defer token-unit charts while retaining both units in the target table.
