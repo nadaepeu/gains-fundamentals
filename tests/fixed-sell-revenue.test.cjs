@@ -21,3 +21,8 @@ assert.equal(run('data.aggregates.independent_revenue.reference_periods.periods.
 assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"independent_revenue"},"overview",{})'),false,'legacy independent evidence must load');
 if(process.env.METRICS_FIXTURE){ctx.fixture=JSON.parse(fs.readFileSync(process.env.METRICS_FIXTURE));console.log(JSON.stringify(run('data=validate(fixture);overviewOwnRevenue("7d")')));}
 console.log('Equal-input sell execution, full fills, observed FX, duplicate exclusion, partial independent accounting and route coverage passed.');
+
+assert.match(run('data.aggregates.independent_revenue.reference_periods.periods.week.to_exclusive_utc="2026-12-12";overviewOwnRevenuePanel("7d")'),/Why is accounting partial/);
+assert.match(run('overviewOwnRevenuePanel("7d")'),/7\/7 calendar days/);
+assert.match(run('overviewOwnRevenuePanel("7d")'),/Complete supported signatures/);
+assert.equal(run('overviewOwnRevenue("7d").components.find(r=>r.key==="vault").v'),null);
