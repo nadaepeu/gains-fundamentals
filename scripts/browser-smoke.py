@@ -142,6 +142,13 @@ def main():
                         expect(page.locator('#content')).to_contain_text('Governance coverage')
                         page.locator('[data-timelock-view="history"]').click()
                         expect(page.locator('#content')).to_contain_text('Governance operation history')
+                        page.locator('[data-timelock-view="proposals"]').click()
+                        expect(page.get_by_role('heading', name='Snapshot proposals', exact=True)).to_be_visible(timeout=30000)
+                        page.locator('[data-timelock-view="contests"]').click()
+                        expect(page.get_by_role('heading', name='Contest catalogue discovery', exact=True)).to_be_visible(timeout=30000)
+                        expect(page.locator('[data-timelock-view="contests"]')).to_have_attribute('aria-pressed', 'true')
+                        page.locator('[data-timelock-view="active"]').click()
+                        expect(page.get_by_role('heading', name='Active governance operations', exact=True)).to_be_visible(timeout=30000)
                     if section == 'sources':
                         page.locator('[data-source-view="history"]').click()
                         expect(page.locator('#content')).to_contain_text('Historical flow coverage')

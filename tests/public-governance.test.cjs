@@ -9,3 +9,13 @@ assert.match(html,/Yes: 0/);assert.match(html,/No: 2/);assert.equal(run('viewSta
 assert.equal(run('contestArchive.length'),19);html=run('contestPanel()');for(const name of ['Exodus','King of the Hill','Arbitrum launch contest','Polygon trading contest #1','Polygon trading contest #2','Governance campaign discovery (2 retained matches)','TechnoTrading AI'])assert.ok(html.includes(name),name);
 assert.match(html,/20K ARB/);assert.match(html,/2025-09-11/);assert.equal(run('publicGovernanceLink("snapshot","javascript:bad")'),'');assert.match(run('data={aggregates:{}};publicGovernancePanel()'),/Not collected/);
 console.log('Public governance, outage evidence, contest archive and proposal lead checks passed.');
+
+run('data=fixture;restoreViewHash("#timelocks/proposals")');
+assert.equal(run('timelockView'), 'proposals');
+assert.match(run('timelocks()'),/Snapshot proposals/);
+assert.match(run('timelocks()'),/data-timelock-view="active"/);
+assert.match(run('timelocks()'),/data-timelock-view="proposals" aria-pressed="true"/);
+run('restoreViewHash("#trading/contests")');assert.equal(run('timelockView'),'contests');
+assert.match(run('timelocks()'),/data-timelock-view="contests" aria-pressed="true"/);
+assert.match(run('timelocks()'),/data-timelock-view="history"/);
+assert.match(run('timelocks()'),/Contest catalogue discovery/);
