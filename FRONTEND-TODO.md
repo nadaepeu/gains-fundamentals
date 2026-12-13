@@ -460,3 +460,5 @@
 - [x] v7.53: Use Gains trade display terminology; preserve provider IDs and source URLs.
 
 - [x] v7.54: Historical rolling CEX and DEX turnover by fixed latest-report cohort, with native currency separation and coverage.
+
+- [x] v7.55: Previous-team community payroll estimate and proposed transition terms, separate from actual wallet evidence.

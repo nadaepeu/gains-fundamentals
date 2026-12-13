@@ -590,6 +590,26 @@ function previousTeamWalletPanel(s){
         '<details class="holdings-detail" open><summary>All observed external recipient wallets · '+wallets.size+' wallets / '+groups.length+' asset groups</summary><p class="sub">One row per network, recipient and token. Current registry labels are not historical ownership evidence. Recurring and one-off transfers are included; exchange-classified transfers are excluded. These rows overlap the compensation research below and must not be added to it.</p>'+
         table(['Network','Recipient wallet','Registry label','Asset','Observed outflow','USD · priced subset','Logs','Recurrence'],groups,g=>[esc(chain(g.chain)),link(explorers[g.chain]+'/address/'+g.receiver,g.receiver),esc(g.alias?.alias||'Unattributed'),flowAssetCell(g),vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',fmt(g.rows.length,0),recurring.has(JSON.stringify([g.chain,g.receiver,g.token]))?'Recurring candidate':'Not established'])+'</details>');
 }
+// Public proposal terms and a community payroll estimate are context, not wallet accounting.
+function teamCompensationTermsPanel(){
+    const rebirth=link('https://gov.gains.trade/t/gns-gns-rebirth-plan/222','Rebirth discussion · community comment'),transition=link('https://gov.gains.trade/t/make-gains-great-again/226','3 Jun 2026 · transition proposal');
+    const rows=[
+        ['Outgoing team','Regular payroll estimate','$99,000 / month','Community estimate; includes Atlas and Crumbs',rebirth],
+        ['Atlas','Regular payroll estimate','$24,500 / month','Community estimate; not a verified salary ledger',rebirth],
+        ['Crumbs','Regular payroll estimate','$24,500 / month','Community estimate; April reference not established',rebirth],
+        ['Other team members','Implied payroll remainder','$50,000 / month','Calculated remainder of the same estimate, not individual allocations',rebirth],
+        ['Outgoing team','Salary continuation','Through formal handover','Proposed regular pay through May and applicable June 2026 days',transition],
+        ['Long-term employees','Severance','4 months of reference pay','Proposed: 3 months at handover, 1 month after a further month',transition],
+        ['Short-term employees','Severance','2 months of reference pay','Proposed; individual classifications unknown',transition],
+        ['Atlas','Severance salary reference','$14,750 / month','Proposed tenure-average reference, not the regular payroll estimate',transition],
+        ['Other employees','Severance salary reference','April 2026 salary','Proposed; individual salary records unavailable',transition],
+        ['Crumbs','Severance and advisory','4 months full salary + $40,000 advisory','Proposed advisory: 4 × $10,000; salary amount not verified',transition],
+        ['Seb','Personal compensation','—','No individual salary, severance or advisory total established by these sources',transition]
+    ];
+    return panel('Previous-team compensation disclosures','Publicly discussed terms, not independently verified actual payments. The two sources have different evidence status.',
+        table(['Recipient / group','Payment type','Reported or proposed amount','Evidence status','Source'],rows,r=>[...r.slice(0,4).map(esc),r[4]])+
+        '<p class="sub">The community payroll estimate includes the two named individuals and the remainder; do not add those rows to the team total. The June proposal names OC Vault funds and governance fund revenue as funding sources. Adoption, individual payment dates, exact salary references and actual settlement are not established by this table. No team-wide severance total or confirmed compensation paid is calculated. Historical development receipts and wallet holdings below are separate evidence.</p>');
+}
 function compensationReviewPanel(s,activePeriod){
     const groups=recurringPaymentGroups(s),visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);
     const lead=link('https://medium.com/gains-network/gns-tokenomics-plan-q3-2023-260c64ddd560','20 Jul 2023 · Gains tokenomics plan');
