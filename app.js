@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.36';
+const DASHBOARD_VERSION='7.37';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -5414,7 +5414,7 @@ function liveVaultPanel(view='all'){
     const historyPanel=()=>panel('Coverage history','Daily or hourly retained observations. All three coverage definitions use linear axes. Zoomed axes show small changes; their ranges may differ. The dashed line marks 100% when visible.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+selector('vaultCoverageAxis',[['focus','Zoom to observations'],['full','From zero']],vaultCoverageAxis)+selector('vaultHistoryChoice',rows.map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),historyVault?historyVault.chain+'/'+historyVault.contract:'')+(historyVault?vaultCoverageComparisonPanel(historyVault,vaultCoveragePeriod)+chartGroup(...['evolving','current','epoch'].map((m,i)=>chart(['Evolving coverage history','Cash coverage history','Epoch coverage history'][i]+' · '+chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,m),'value',pct,vaultCoverageAxis==='full'?'linear':'coverage-focus',['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000))):'<p class="empty">No vault observations available.</p>'));
     const controls=()=>panel('Mint & burn controls','Read at the same pinned block as the balances.',table(['Vault','Assets/share','Mint limit','Loss-burn','Contract'],rows,r=>[vaultLink(r),amount(r,'share'),pct(r.live?.mint),pct(r.live?.burn),link(r.contract)]));
     const surplus=()=>panel(basis+' collateral surplus / shortfall','Cash uses LP claims; evolving uses validated reward-inclusive capital; epoch uses validated capital where available, otherwise a legacy approximation. Accounting OC is not confirmed recoverable assets.',table(['Vault','Surplus','Shortfall','Surplus · USD','Shortfall · USD'],rows,r=>{const n=net(r),o=n===null?null:Math.max(0,n),u=n===null?null:Math.max(0,-n);return [vaultLink(r),o===null?'Unknown':fmt(o,6)+' '+esc(r.asset_symbol),u===null?'Unknown':fmt(u,6)+' '+esc(r.asset_symbol),usd(o===null||r.price===null?null:o*r.price),usd(u===null||r.price===null?null:u*r.price)];}));
-    if(view==='overview')return readings()+byVault()+vaultCapitalHistoryPanel(filtered(data.vaults));
+    if(view==='overview')return readings()+`<p class="sub"><a href="#vaults/locks">Withdrawal timing &amp; pending requests →</a> · <a href="#vaults/accounting">Coverage reconciliation →</a></p>`+researchDetails('vault/coverage-bars','Coverage by vault · chart',byVault)+vaultCapitalHistoryPanel(filtered(data.vaults));
     if(view==='accounting')return vaultCoverageTabs('vault-coverage',vaultCoverageMode)+aggregate()+surplus()+accountingPanel();
     if(view==='capital')return vaultCapitalHistoryPanel(filtered(data.vaults),true)+vaultStakeBlocks(rows);
     if(view==='history')return historyPanel()+observedEpochHistoryPanel();

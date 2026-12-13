@@ -444,3 +444,5 @@
 - [x] v7.35: Defer provider history chart construction until requested; clarify shared history period scope.
 
 - [x] v7.36: Keep comparable asset and LP history primary; defer supporting movements, inventory and operating history.
+
+- [x] v7.37: Keep vault readings first and provide direct withdrawal and accounting links; defer redundant coverage bars.
