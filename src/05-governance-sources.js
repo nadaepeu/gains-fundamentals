@@ -1547,7 +1547,7 @@ function gnsSpotComparisonPage(){
     return head('GNS markets','CEX vs DEX · Global observed CEX books and four core-chain DEX pools.')+distributionSectionTabs('comparison')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+
         `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+
-        researchDetails('comparison/all-bands','All depth bands, historical capacity & liquidity health',()=>crossVenueDepthPanel(books,profiles,'Four core chains'))+
+        selectedVenueHistoryPanel()+researchDetails('comparison/all-bands','All current depth bands & liquidity health',()=>crossVenueDepthPanel(books,profiles,'Four core chains',false))+
         researchDetails('comparison/fixed-sell','Equal-input sell execution by venue',()=>fixedSellComparisonPanel(d));
 }
 function gnsSpotMarketsOverview(){

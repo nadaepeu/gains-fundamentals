@@ -49,7 +49,7 @@ assert.match(run(`gnsSpotMarketsOverview.toString()`),/spotOverviewBand/);
 assert.match(run(`spotOverviewComparison({band:2,CEXbuy:{quotes:{EUR:10}},CEXsell:{quotes:{}},DEXbuy:{usd:null,priced:0,count:0},DEXsell:{usd:0,priced:1,count:1}})`),/EUR/);
 
 assert.match(run(`gnsSpotMarketsOverview.toString()`),/go\('comparison'/);
-assert.match(run(`gnsSpotComparisonPage.toString()`),/crossVenueDepthPanel\(books,profiles,'Four core chains'\)/);
+assert.match(run(`gnsSpotComparisonPage.toString()`),/crossVenueDepthPanel\(books,profiles,'Four core chains',false\)/);
 assert.match(run(`crossVenueDepthPanel.toString()`),/historicalVenueDepthPanel/);
 assert.equal(run(`distributionTabs.some(([key,label])=>key==='comparison'&&label==='CEX vs DEX')`),true);
 
@@ -182,3 +182,6 @@ assert.ok(run(`viewState("news")[1].includes("liquidity")`));
 assert.equal(run(`migrationFixedRows({},"2","buy").length`),0);assert.equal(run(`migrationHhi({},"2","buy")`),null);assert.equal(run(`migrationFixedRows({fixed_cohort:{status:"available",days:["2026-12-10T00:00:00Z","2026-12-11T00:00:00Z"],candidate_counts:[1,1],depth:{"2":{buy:{matched_pools:1,gns:[0,5]}}}}},"2","buy",Date.parse("2026-12-12")).length`),2);
 
 assert.match(run(`migrationSynchronizedPanel({})`),/No eligible synchronized/);
+
+assert.match(run(`gnsSpotComparisonPage.toString()`),/selectedVenueHistoryPanel\(\)/);
+assert.match(run(`selectedVenueHistoryPanel.toString()`),/historicalObservedShare/);
