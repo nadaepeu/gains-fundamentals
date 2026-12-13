@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.46';
+const DASHBOARD_VERSION='7.47';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2496,13 +2496,13 @@ function overview(){
         researchDetails('overview/financial-history','Treasury, price & market-cap history',()=>financialHistoryPanel(vp,'overview'))+
         researchDetails('overview/ownership-evidence','Liquidity ownership & ownership history',()=>overviewOwnershipPanel()+apeCustodyPanel()+overviewOwnershipHistory(vp))+
         researchDetails('overview/vault-detail','Vault collateralization & historical yields',()=>overviewVaultCoverage(vp))+
-        researchDetails('overview/trading-detail','Trader settlement P&L & history',()=>traderPnlPanel(true,vp)+traderRealizedPnlHistoryPreviewPanel('overview'))+
+        researchDetails('overview/trading-detail','Trader settlement P&L & history',()=>traderPnlPanel(true,vp))+
         researchDetails('overview/holdings-detail','GNS holdings history',()=>overviewHoldingsHistory(vp)+'<p class="sub"><a href="#distribution/hourly">Detailed hourly history &amp; registry evidence</a></p>')+
         researchDetails('overview/wallet-directory','Protocol wallets & registry',()=>protocolWalletDirectory())+
         researchDetails('overview/financial-detail','Full financial calculations and chain breakdowns',financialEvidence));
     return head('Protocol overview','Current health and selected-period financials')+
         `<div class="overview-notices">${delistingBanner()}${legacySecurityBanner()}${legacyConversionBanner()}</div>`+
-        `<div class="overview-dashboard">${summary}${overviewVaultRisk()}${overviewReportingControl(vp)}${overviewPeriodFinancialPanel(g,vp,f)}${researchDetails('overview/trading-summary','Open positions & trading diagnostics',overviewTradingSummary)}${detailGroups()}</div>`;
+        `<div class="overview-dashboard">${summary}${overviewVaultRisk()}${overviewReportingControl(vp)}${overviewPeriodFinancialPanel(g,vp,f)}${traderRealizedPnlHistoryPreviewPanel('overview')}${researchDetails('overview/trading-summary','Open positions & trading diagnostics',overviewTradingSummary)}${detailGroups()}</div>`;
 }
 
 // Independent, read-only audit report produced by audit_governance_fees.py.

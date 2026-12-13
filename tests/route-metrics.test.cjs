@@ -55,7 +55,7 @@ const run=s=>vm.runInContext(s,ctx);
  const lazy=run('lazyResearchActive=true;overview()');assert.ok(lazy.length<eager.length);assert.match(lazy,/data-lazy-research="overview\/financial-detail"/);assert.equal(run('lazyResearchBodies.get("overview/financial-detail").snapshot===data'),true);
  // Overview keeps high-level health visible and all secondary evidence available on demand.
  assert.ok(lazy.indexOf('Protocol balance sheet &amp; market')<lazy.indexOf('Protocol financials'));
- assert.match(lazy,/Vault risk watch/);assert.match(lazy,/Trading volume · 24h/);assert.match(lazy,/Open positions &amp; trading diagnostics/);assert.doesNotMatch(lazy,/overview-shortcuts/);
+ assert.match(lazy,/Vault risk watch/);assert.match(lazy,/Recent trader realized P&amp;L history/);assert.equal((eager.match(/Recent trader realized P&amp;L history/g)||[]).length,1);assert.match(lazy,/Trading volume · 24h/);assert.match(lazy,/Open positions &amp; trading diagnostics/);assert.doesNotMatch(lazy,/overview-shortcuts/);
  assert.match(lazy,/data-delisting-open="1"/);
  for(const key of ['trading-summary','financial-history','ownership-evidence','vault-detail','trading-detail','holdings-detail','wallet-directory','financial-detail']){
    const k='overview/'+key;ctx.detailKey=k;
