@@ -426,3 +426,5 @@
 - [x] v7.26: Reduce trading primary tabs from seven to five, keep Open P&L and coverage as contextual links with network scope and active route state.
 
 - [x] v7.27: Put current Trading exposure ahead of history; defer market activity and fee-efficiency evidence, keep shared lookback visible and scoped.
+
+- [x] v7.28: Prioritize active governance, move terminal operations to history and defer vault configuration.
