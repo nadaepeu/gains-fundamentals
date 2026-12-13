@@ -1619,6 +1619,17 @@ function rekuWatchPanel(w){
     return panel('Reku GNS/IDR · delisting watch','Scheduled restrictions and reported service availability are separate. No verified custody or market-depth evidence.',
         '<p class="sub">'+link(rekuNotice,'Official announcement')+' · '+link(rekuStatusSource,'Official coin status')+'</p>'+table(['Service','Scheduled policy','Latest observation','Last successful observation'],keys,k=>[esc(({deposit:'Deposits',withdraw:'Withdrawals',buy:'Buying',sell:'Selling'})[k]),esc(k==='buy'?'8 December 2026 (date only)':k==='sell'?dt(rekuSellCutoff):k==='withdraw'?'Permitted after delisting; no final deadline announced':'Not specified'),esc(rekuStatusValue(latest,k)),esc(rekuStatusValue(prior,k))])+'<p class="sub">Latest check: '+esc(latest?.observed_at?dt(latest.observed_at):'Unavailable')+' · Last successful check: '+esc(prior?.observed_at?dt(prior.observed_at):'Unavailable')+'. Reported status may be cached by the source.</p>');
 }
+function rekuDailyAccessibility(w,now=Date.now()){
+    const days=new Map(),conflicts=new Set(),keys=['deposit','withdraw','buy','sell'];
+    for(const r of arr(w?.reku?.service_history).slice(-720)){
+        const t=Date.parse(r?.observed_at);if(r?.status!=='observed'||!Number.isFinite(t)||t>now||keys.some(k=>!['active','offline'].includes(r.services?.[k])))continue;
+        const day=new Date(t).toISOString().slice(0,10),prev=days.get(day);
+        if(prev&&prev.t===t&&keys.some(k=>prev.services[k]!==r.services[k]))conflicts.add(day);
+        if(!prev||t>prev.t){days.set(day,{day,t,services:r.services});conflicts.delete(day);}
+    }
+    return [...days.values()].filter(r=>!conflicts.has(r.day)).sort((a,b)=>a.t-b.t);
+}
+function rekuAccessibilityPanel(w){const rows=rekuDailyAccessibility(w);return researchDetails('delisting/reku/daily','Reku daily accessibility',()=>'<p class="sub">Last successful observation per UTC accounting day; not continuous uptime or historical exchange-wide coverage.</p>'+table(['Day (UTC)','Observed (local)','Deposit','Withdraw','Buy','Sell'],rows.slice().reverse(),r=>[esc(r.day),esc(dt(new Date(r.t).toISOString())),...['deposit','withdraw','buy','sell'].map(k=>esc(rekuStatusValue({status:'observed',services:r.services},k)))]));}
 function rekuServiceHistory(w){
     const rows=arr(w?.reku?.service_history).filter(r=>r?.status==='observed'&&r.observed_at).slice(-720).reverse();
     return researchDetails('delisting/reku/history','Reku service observation history',()=>'<p class="sub">Successful source observations only; absent checks do not prove availability or downtime.</p>'+table(['Observed','Deposit','Withdraw','Buy','Sell'],rows,r=>[esc(dt(r.observed_at)),...['deposit','withdraw','buy','sell'].map(k=>esc(rekuStatusValue(r,k)))]));
@@ -1976,9 +1987,9 @@ function delistingWatch(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
     const alternatives=panel('Alternative GNS spot venues','Observed books and rolling 24h volumes. USDT and EUR values are not interchangeable. DEX pool volumes are not global coverage.',table(['Venue','Currency','Bid depth ±2%','Ask depth ±2%','Spread','24h quote volume','Book observation'],books.filter(b=>!['Binance','Bitvavo'].includes(b.venue)),b=>[esc(b.venue),esc(b.quote_currency),fmt(q(b,'sell_quote')),fmt(q(b,'buy_quote')),pct(q(b,'spread_pct')),fmt(q(tickers.find(t=>t.venue===b.venue&&t.quote_currency===b.quote_currency),'volume_quote')),esc(b.status==='observed'?dt(b.observed_at):b.status)])+researchDetails('delisting/dex-volume','Observed DEX pool volumes',table(['DEX pool','Reported 24h volume (USD)'],pools,p=>[esc(chain(p.chain)+' · '+p.pair)+' '+addressLink(p.chain,p.address,'Pool'),usd(p.reported_volume_24h_usd)])));
     const bit=delistingVenueWatch('Bitvavo'),bin=delistingVenueWatch('Binance');
-    if(distributionView==='delisting-cex')return bit.market+bin.market+rekuWatchPanel(w)+rekuServiceHistory(w)+bit.outflows.summary+bin.outflows.summary+bit.trends+bin.trends+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+bit.details()+bin.details()+cexSamplePanel(w,Date.parse(data.observed_at));
+    if(distributionView==='delisting-cex')return bit.market+bin.market+rekuWatchPanel(w)+rekuAccessibilityPanel(w)+rekuServiceHistory(w)+bit.outflows.summary+bin.outflows.summary+bit.trends+bin.trends+bit.outflows.history+bin.outflows.history+bit.outflows.destinations+bin.outflows.destinations+bit.details()+bin.details()+cexSamplePanel(w,Date.parse(data.observed_at));
     if(distributionView==='delisting-dex')return alternatives+delistingImpactReport()+crossVenueDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+fixedSellComparisonPanel(d)+standardDepthPanel(books,dexPoolProfiles(rows=>dexScope(rows,'all')))+dexExecutionPrices(w.dex_notional_quotes)+delistingHistoryCoverage();
-    return bit.market+bin.market+rekuWatchPanel(w)+rekuServiceHistory(w)+
+    return bit.market+bin.market+rekuWatchPanel(w)+rekuAccessibilityPanel(w)+rekuServiceHistory(w)+
         '<h3>Exchange custody & movements</h3>'+bit.outflows.summary+bin.outflows.summary+
         researchDetails('delisting/custody-history','Historical GNS balances & outflows',()=>bit.outflows.history+bin.outflows.history)+
         researchDetails('delisting/destinations','Observed transfer destinations',()=>bit.outflows.destinations+bin.outflows.destinations)+
