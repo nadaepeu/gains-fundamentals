@@ -20,3 +20,9 @@ assert.match(run('teamClaimRecipientsPanel()'),/Recipient identification coverag
 assert.match(run('teamClaimRecipientsPanel()'),/1 \/ 1/);
 assert.match(run('teamClaimRecipientsPanel()'),/0 \/ 1/);
 assert.match(run('teamClaimRecipientsPanel()'),/does not establish full historical scan coverage/);
+
+ctx.e.summary.months[0].month='2026-01';ctx.e.summary.months[0].claims=1;
+ctx.e.h.recipient_monthly=ctx.e.h.recipient_totals.map(r=>({...r,month:'2026-01'}));
+assert.equal(run('teamMonthlyReceiptRows(e,"polygon").length'),2);
+assert.match(run('teamMonthlyReceiptPanel()'),/All retained claims · reconciled monthly partition/);
+ctx.e.h.recipient_monthly[0].dai_raw='2';assert.equal(run('teamMonthlyReceiptRows(e,"polygon")'),null);

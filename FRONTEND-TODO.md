@@ -486,3 +486,5 @@
 - [x] v7.66: Show recipient identification coverage by chain and fund role. Live publication validation pending.
 
 - [x] v7.67: Clarify fund recipient attribution versus verified personal compensation. Live publication validation pending.
+
+- [x] v7.68: Integrate reconciled full retained monthly recipient accounting. Live publication validation pending.
