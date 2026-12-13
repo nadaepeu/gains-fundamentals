@@ -511,6 +511,34 @@ function ocTeamFundingPanel(report,flows=[],include=()=>true){
 }
 
 // Keep protocol funding, individual compensation and unattributed recipients separate.
+const SEB_ASSOCIATED_ADDRESS='0x211999e5ee74af3e8dacbcd5c4e608cd7d8086fa';
+function teamWalletName(address){return address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':'Other configured wallet · attribution unverified';}
+function teamWalletBalancesPanel(){
+    const source=a().team_wallets, rows=arr(source?.rows), end=Date.parse(data.observed_at)/1000;
+    const amount=v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
+    const address=v=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?v.toLowerCase():null;
+    const seen=new Set(), accounts=[];
+    for(const r of rows){
+        const wallet=address(r?.address), network=r?.chain, key=network+'/'+wallet;
+        if(!wallet||!Object.hasOwn(explorers,network)||seen.has(key))return panel('Configured team wallet balances','',callout('Invalid or duplicate wallet evidence; balances withheld.'));
+        seen.add(key);
+        const pin=arr(data.chains).find(p=>p.chain===network)||arr(data.legacy_tokens).find(p=>p.chain===network)||(network==='apechain'?a().supply_audit?.apechain:null);
+        const valid=Number.isSafeInteger(r.block)&&r.block>=0&&/^0x[0-9a-f]{64}$/i.test(r.block_hash||'')&&Number.isSafeInteger(r.timestamp)&&Number.isFinite(end)&&r.timestamp<=end+300&&end-r.timestamp<=7200&&(!pin||(r.block===pin.block&&r.block_hash===pin.block_hash))&&['observed','partial'].includes(r.status);
+        const assets=[], tokens=new Set();
+        if(valid){
+            assets.push(['Native currency',null,amount(r.native_balance),'Native balance']);
+            for(const x of arr(r.tokens)){const token=address(x?.token);if(!token||tokens.has(token))return panel('Configured team wallet balances','',callout('Invalid or duplicate token evidence; balances withheld.'));tokens.add(token);assets.push([String(x.symbol||'Token'),token,amount(x.balance),String(x.kind||'Token balance')]);}
+            const stakes=new Set();for(const x of arr(r.staking)){const contract=address(x?.contract);if(!contract||stakes.has(contract))return panel('Configured team wallet balances','',callout('Invalid or duplicate staking evidence; balances withheld.'));stakes.add(contract);assets.push(['Staked GNS',contract,amount(x.total_staked_gns),'Staking principal']);}
+        }
+        accounts.push({wallet,network,r,valid,assets});
+    }
+    const visible=accounts.filter(x=>selectedChain==='all'||x.network===selectedChain);
+    return panel('Configured team wallet balances','Current configured-asset observations only. Operator attribution is not verified beneficial ownership; balances are not compensation or DAO assets.',
+        (!accounts.length?callout('Team wallet balances not yet available. Requires monitor 0.7.384 or later and a fresh publication.'):'')+
+        kpis(kpi('Configured addresses',accounts.length?fmt(new Set(accounts.map(x=>x.wallet)).size,0):'—'),kpi('Network reads in selection',visible.length?fmt(visible.filter(x=>x.valid).length,0)+' / '+visible.length:'—','Includes partial reads'))+
+        visible.map(x=>'<details class="holdings-detail" open><summary>'+esc(teamWalletName(x.wallet)+' · '+chain(x.network))+'</summary><p class="sub">'+link(explorers[x.network]+'/address/'+x.wallet,x.wallet)+' · '+esc(x.valid?x.r.status:'Unavailable / invalid pin')+' · '+esc(x.valid?dt(x.r.timestamp*1000):'—')+'</p>'+ (x.valid?table(['Asset','Contract','Balance','Type'],x.assets,r=>[esc(r[0]),r[1]?link(explorers[x.network]+'/address/'+r[1],r[1]):'—',vaultAmount(r[2]),esc(r[3])]):callout('No usable pinned balance. Missing is not zero.'))+'</details>').join('')+
+        '<p class="sub">Native, liquid token, vault share and staking balances are not summed together. Historical balances and compensation reconciliation are not supplied by this dataset.</p>');
+}
 function previousTeamWalletPanel(s){
     const groups=operationalRecipientGroups(s.verified.filter(r=>BigInt(r.raw)>0n),s.value);
     const recurring=new Set(recurringPaymentGroups(s).map(g=>JSON.stringify([g.chain,g.receiver,g.token])));

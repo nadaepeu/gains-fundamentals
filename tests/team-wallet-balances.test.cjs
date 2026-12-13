@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/previous-team'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),hash='0x'+'a'.repeat(64),token='0x'+'b'.repeat(40),address='0x211999e5ee74af3e8dacbcd5c4e608cd7d8086fa';
+ctx.fixture={observed_at:'2026-12-13T12:00:00Z',chains:[{chain:'polygon',block:100,block_hash:hash}],aggregates:{}};
+run('data=fixture;selectedChain="all"');assert.match(run('teamWalletBalancesPanel()'),/not yet available/);
+const row={address,chain:'polygon',block:100,block_hash:hash,timestamp:Date.parse(ctx.fixture.observed_at)/1000,status:'partial',native_balance:'0',tokens:[{token,symbol:'DAI',balance:'123.456',kind:'liquid'}],staking:[]};
+ctx.fixture.aggregates.team_wallets={rows:[row]};let html=run('teamWalletBalancesPanel()');assert.match(html,/Seb-associated/);assert.match(html,/123\.456/);assert.match(html,/title="0"/);assert.match(html,/not compensation/);assert.match(html,/polygonscan\.com/);
+row.block=101;assert.doesNotMatch(run('teamWalletBalancesPanel()'),/123\.456/);row.block=100;row.tokens[0].balance=null;assert.doesNotMatch(run('teamWalletBalancesPanel()'),/123\.456/);ctx.fixture.aggregates.team_wallets.rows.push(row);assert.match(run('teamWalletBalancesPanel()'),/duplicate wallet evidence/);
+console.log('Team wallet balances: legacy fallback, pin mismatch, native zero, missing token and duplicate guards passed.');
