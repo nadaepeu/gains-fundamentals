@@ -38,3 +38,14 @@ if(process.argv[2]){
   run('data.vault_holdings=[];delete data.aggregates.vault_share_observations');
   const missing=run('currentProtocolAssets()');assert.equal(missing.vault,null);assert.equal(missing.total,missing.base);
 }
+
+// Overview and treasury use the same display subtotal, without rewriting strict totals.
+if(process.env.PARTIAL_ASSET_SNAPSHOT){
+  ctx.partialSnapshot=JSON.parse(fs.readFileSync(process.env.PARTIAL_ASSET_SNAPSHOT));
+  run('data=validate(partialSnapshot)');
+  assert.equal(run('currentProtocolAssets().total'),null);
+  assert.ok(run('currentPricedAssets().combined')>0);
+  assert.equal(run('currentPricedAssets().partial'),true);
+  assert.match(run('overview()'),/Priced subtotal · incomplete valuation/);
+  console.log('Actual partial snapshot:',run('currentPricedAssets()'));
+}

@@ -707,3 +707,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.02: Show daily observed Reku accessibility with failed checks excluded.
 
 - [x] v7.03: Show retained matched liquidity snapshot pairs with changes and coverage.
+
+- [x] v7.04: Share partial asset subtotal between overview and treasury.

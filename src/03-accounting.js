@@ -869,12 +869,16 @@ function protocolVaultAssetsPanel(){
     const v=currentProtocolAssets().vault;
     return panel('Protocol vault assets','Redemption claims excluding OC.',kpis(dollarKpi('Protocol vault claims',v,v===null?'Not verified in snapshot':'Confirmed gUSDm only'))+table(['Network','Vault','Claim value','Ownership'],[{chain:'megaeth',contract:GUSDM_VAULT,vault:'gUSDm'}],r=>[esc(chain(r.chain)),vaultLink(r),usd(v),esc(usdmAttribution)])+'<p class="sub">Withdrawal restrictions unverified. Other vault holdings not assumed zero.</p>');
 }
+// Shared display-only subtotal; do not substitute for strict historical accounting.
+function currentPricedAssets(){
+    const op=operatingPricedEvidence(), {vault}=currentProtocolAssets();
+    const combined=sum(assetsOC().total,op.usd,...(vault===null?[]:[vault]));
+    const missing=[...arr(data.wallet_tokens).filter(t=>num(t.amount)!==0&&num(t.usd)===null).map(t=>({chain:t.chain,symbol:t.symbol||'Unknown token',amount:t.amount})),...op.missing];
+    return {combined,missing,partial:!op.complete||missing.length>0||vault===null};
+}
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();
-    const combined=sum(oc.total,op,...(vault===null?[]:[vault]));
-    const missingWallet=arr(data.wallet_tokens).filter(t=>num(t.amount)!==0&&num(t.usd)===null).map(t=>({chain:t.chain,symbol:t.symbol||'Unknown token',amount:t.amount}));
-    const missing=[...missingWallet,...opEvidence.missing];
-    const partial=!opEvidence.complete||missing.length>0||vault===null;
+    const {combined,missing,partial}=currentPricedAssets();
     const valuationNote=partial?'Priced subtotal · incomplete valuation'+(missing.length?' · unpriced: '+missing.map(t=>chain(t.chain)+' '+t.symbol+' ('+fmt(t.amount,4)+')').join(', '):''):'';
     const g=ownGnsComposition(),lp=treasuryGnsLiquidity(),operating=operatingGnsEvidence(),walletLp=walletLpGnsTotal(lp,operating),lpShare=safeRatio(lp.lpComplete?lp.principal:null,walletLp,100);
     const valuation=audit().valuation||{}, effectiveSupply=valuation.effective_supply_gns??audit().four_chain_effective_supply??supply().sum_effective_chain_supply;
@@ -2094,8 +2098,9 @@ function protocolWalletDirectory(){
 }
 function overview(){
     const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume(),vp=valuationPeriod,f=overviewFinancialPeriod(g,vp);
+    const priced=currentPricedAssets();
     const summary=panel('Protocol balance sheet & market','Current snapshot, independent of the selected reporting period.','<p class="overview-basis">Current snapshot · independent of reporting period</p>'+kpis(
-        kpi('Est. gross assets',compact(currentProtocolAssets().total),'Gross identified assets','Includes confirmed gUSDm claims if verified, standard vault OC and operating wallet; excludes ownership-unknown OC.'),
+        kpi('Est. gross assets',compact(priced.combined),priced.partial?'Priced subtotal · incomplete valuation':'Gross identified assets','Includes confirmed gUSDm claims if verified, standard vault OC and operating wallet; excludes ownership-unknown OC.'),
         dollarKpi('Protocol vault assets',currentProtocolAssets().vault,'Excludes OC','Confirmed treasury gUSDm redemption claim; withdrawal restrictions unverified.'),
         kpi('Total vault collateral',compact(vaultCashTotal()),'Physical token balances · LP capital included','Not protocol-owned assets or LP claims.').replace('<div class="value','<div title="'+esc(vaultCashTotal()==null?'Unavailable':'$'+String(vaultCashTotal()))+'" class="value'),
         kpi('GNS market cap',compact(m.market_cap_usd),m.apechain_included?'Escrow-adjusted 5-chain estimate':'4-chain effective supply estimate'),
