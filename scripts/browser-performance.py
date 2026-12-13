@@ -165,7 +165,7 @@ def main():
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox','--disable-dev-shm-usage'])
         try:
             result={'mode':'isolated full-snapshot parse/render; no network or cache timings' if args.isolated else 'local HTTP cold/reload; no external calls or throttling; ready includes selector polling, cache_drained includes optional background persistence',
-                    'browser':browser.version,'runs':args.runs,'viewports':{}}
+                    'browser':browser.version,'runs':args.runs,'dashboard_version':json.loads((args.assets_dir/'version.json').read_text())['dashboard_version'],'publication_sha256':__import__('hashlib').sha256((args.publication_dir/'publication.json').read_bytes()).hexdigest(),'viewports':{}}
             for name,viewport in VIEWPORTS.items():
                 rows=(isolated if args.isolated else http_benchmark)(browser,args.assets_dir,args.publication_dir,viewport,args.runs)
                 key='parse_render_ms' if args.isolated else 'ready_ms'

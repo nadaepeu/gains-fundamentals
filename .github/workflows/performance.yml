@@ -1,0 +1,31 @@
+name: Dashboard performance benchmark
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install browser
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Verify release
+        run: node scripts/build-app.cjs --check && node scripts/verify-release.cjs
+      - name: Measure cold and repeat visits
+        run: python scripts/browser-performance.py --runs 3 > performance.json
+      - name: Upload benchmark observations
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-performance-${{ github.sha }}
+          path: performance.json
+          if-no-files-found: error

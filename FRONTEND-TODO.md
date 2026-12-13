@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v7.63: Add reproducible on-demand browser benchmarks and publication identity; production validation pending.
+
 - [x] v6.87: render CEX delisting detail callbacks instead of function source; production validation pending.
 
 - [x] v6.86: display independent earnings evidence readiness in financials; production validation pending.
