@@ -448,3 +448,5 @@
 - [x] v7.37: Keep vault readings first and provide direct withdrawal and accounting links; defer redundant coverage bars.
 
 - [x] v7.38: Keep the custom target prominent; defer secondary fixed-sell and cross-venue depth comparisons.
+
+- [x] v7.39: Improve narrow-screen wrapping of filters, KPI labels and workbench navigation; preserve local table scrolling.
