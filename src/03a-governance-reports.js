@@ -510,6 +510,17 @@ function ocTeamFundingPanel(report,flows=[],include=()=>true){
         '<p class="sub">Same chain, token and protocol wallet, after the first observed receipt block in this selection. These outflows may use other funds and are not a tracing balance, expense total or compensation estimate. Archive coverage is incomplete; direct fiat payments and earlier uncollected transactions are not included. <a href="#timelocks">Timelock evidence</a> · <a href="#treasury/activity">Operational costs</a>.</p>'+ocTeamIndexedEventReview(a().collateral_send_history));
 }
 
+// Keep protocol funding, individual compensation and unattributed recipients separate.
+function previousTeamWalletPanel(s){
+    const groups=operationalRecipientGroups(s.verified.filter(r=>BigInt(r.raw)>0n),s.value);
+    const recurring=new Set(recurringPaymentGroups(s).map(g=>JSON.stringify([g.chain,g.receiver,g.token])));
+    const wallets=new Set(groups.map(g=>g.chain+'/'+g.receiver));
+    return panel('Previous team · wallet evidence','Observed external outflows in the selected archive and date range; not a list of confirmed former team members.',
+        kpis(kpi('Seb · verified personal receipts','—','No verified wallet attribution published'),kpi('Other former team · verified receipts','—','No verified individual attribution published'),kpi('Unattributed recipient wallets',fmt(wallets.size,0),'Distinct network / address in this selection'))+
+        '<p class="sub">Historical development fund receipts above are protocol-level claim evidence, not Seb’s personal funds. The published claim rows omit recipient addresses. Do not assign those totals to Seb or other team members.</p>'+
+        '<details class="holdings-detail" open><summary>All observed external recipient wallets · '+wallets.size+' wallets / '+groups.length+' asset groups</summary><p class="sub">One row per network, recipient and token. Current registry labels are not historical ownership evidence. Recurring and one-off transfers are included; exchange-classified transfers are excluded. These rows overlap the compensation research below and must not be added to it.</p>'+
+        table(['Network','Recipient wallet','Registry label','Asset','Observed outflow','USD · priced subset','Logs','Recurrence'],groups,g=>[esc(chain(g.chain)),link(explorers[g.chain]+'/address/'+g.receiver,g.receiver),esc(g.alias?.alias||'Unattributed'),flowAssetCell(g),vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',fmt(g.rows.length,0),recurring.has(JSON.stringify([g.chain,g.receiver,g.token]))?'Recurring candidate':'Not established'])+'</details>');
+}
 function compensationReviewPanel(s,activePeriod){
     const groups=recurringPaymentGroups(s),visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);
     const lead=link('https://medium.com/gains-network/gns-tokenomics-plan-q3-2023-260c64ddd560','20 Jul 2023 · Gains tokenomics plan');
@@ -614,7 +625,7 @@ function dailyMovementPanel(role,view='legacy'){
     if(!staking&&view!=='legacy'){
         const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
         const selected=outgoing.filter(choose);
-        if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+ocTeamFundingPanel(report,selected,r=>inRange(r)&&choose(r)&&(!report.archive_month||r.day.startsWith(report.archive_month)))+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
+        if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+previousTeamWalletPanel(protocolFlowSummary(report,selected))+ocTeamFundingPanel(report,selected,r=>inRange(r)&&choose(r)&&(!report.archive_month||r.day.startsWith(report.archive_month)))+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
         return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?operationalCoveragePanel(report)+protocolFlowPanel(report,selected,day,true):walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
     }
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup);

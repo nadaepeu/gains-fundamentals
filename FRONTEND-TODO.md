@@ -450,3 +450,5 @@
 - [x] v7.38: Keep the custom target prominent; defer secondary fixed-sell and cross-venue depth comparisons.
 
 - [x] v7.39: Improve narrow-screen wrapping of filters, KPI labels and workbench navigation; preserve local table scrolling.
+
+- [x] v7.40: Separate previous-team recipient wallet evidence from protocol development receipts and unverified individual compensation.
