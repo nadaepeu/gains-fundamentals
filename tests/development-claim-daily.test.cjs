@@ -27,3 +27,6 @@ assert.match(run('migrationDepthCoverageHistory({days:[{observed_at:"2026-01-01T
 assert.equal(run('migrationCoverageSeries([{day:"2026-01-01",cohorts:{}}],"all_observed","buy")[0].value'),null);
 assert.equal(run('migrationCoverageSeries([{day:"2026-01-01",cohorts:{all_observed:{pools:4,depth:{"2":{buy:{observed:2,expected:4,gns:10}}}}}}],"all_observed","buy")[0].value'),50);
 assert.equal(run('migrationConcentrationSeries([{day:"2026-01-01"}],"buy")[0].value'),null);
+
+assert.match(run('data=snapshot;historicalClaimValuationPanel()'),/Price coverage/);
+assert.match(run('independentEarningsReadinessPanel({earnings_coverage:{"30d":{verified_earnings_days:21}}})'),/Missing verified days/);

@@ -695,3 +695,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.96: Expose daily capital migration depth and coverage together.
 
 - [x] v6.97: Chart historical liquidity coverage and observed concentration.
+
+- [x] v6.98: Show historical claim price coverage and missing verified earnings days.

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.97';
+const DASHBOARD_VERSION='6.98';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -5869,7 +5869,7 @@ function historicalClaimValuationPanel(){
         const mark=valid&&v.valued_claims>0?num(v.observed_development_usd):null;
         return {network,claims:valid?v.claims:null,valued:valid?v.valued_claims:null,missing:valid?v.missing_price_claims:null,usd:mark!==null&&mark>=0?mark:null};
     });
-    return panel('Historical development claim valuation','Retained receipt candidates marked using existing historical DAI quotes. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Observed USD subtotal'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),usd(r.usd)]));
+    return panel('Historical development claim valuation','Retained receipt candidates marked using existing historical DAI quotes. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Price coverage','Observed USD subtotal'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),r.claims>0?fmt(100*r.valued/r.claims,1)+'%':'—',usd(r.usd)]));
 }
 function reviewedClaimClassificationPanel(){
     const rows=['polygon','arbitrum'].map(network=>{
@@ -5887,7 +5887,7 @@ function reviewedCostComponentsPanel(g){
 function independentEarningsReadinessPanel(g=gains()){
     const rows=['1d','7d','30d','365d'].map(period=>({period,e:g.earnings_coverage?.[period]}));
     const count=(e,key,days)=>Number.isSafeInteger(e?.[key])&&e[key]>=0&&e[key]<=days?fmt(e[key],0)+' / '+days:'—';
-    return panel('Independent earnings readiness','Provider revenue and operator-reviewed estimates are not independent net earnings. Coverage alone does not establish a valid historical P/E.',table(['Period','Verified earnings days','Provider revenue days','Operator-reviewed days','Evidence gaps'],rows,({period,e})=>{const days=parseInt(period,10);return [period,count(e,'verified_earnings_days',days),count(e,'provider_revenue_days',days),count(e,'operator_reviewed_days',days),esc(arr(e?.missing_evidence).filter(x=>typeof x==='string').join(' · ')||'Not specified')];}));
+    return panel('Independent earnings readiness','Provider revenue and operator-reviewed estimates are not independent net earnings. Coverage alone does not establish a valid historical P/E.',table(['Period','Verified earnings days','Provider revenue days','Operator-reviewed days','Missing verified days','Evidence gaps'],rows,({period,e})=>{const days=parseInt(period,10);return [period,count(e,'verified_earnings_days',days),count(e,'provider_revenue_days',days),count(e,'operator_reviewed_days',days),Number.isSafeInteger(e?.verified_earnings_days)&&e.verified_earnings_days>=0&&e.verified_earnings_days<=days?fmt(days-e.verified_earnings_days,0):'—',esc(arr(e?.missing_evidence).filter(x=>typeof x==='string').join(' · ')||'Not specified')];}));
 }
 function reviewedEarningsPanel(g=gains()){
     return panel('Reviewed earnings & P/E','Operator-reviewed estimates only, not independently verified P/E. Revenue is not earnings. Short periods are annualized.',table(['Period','Reviewed days','Net earnings','Estimated P/E','Status'],['1d','7d','30d','365d'],p=>{const r=reviewedEarningsCell(g,p);return [p,r.days,compact(r.net),mul(r.multiple),esc(r.status)];})+researchDetails('markets/reviewed-pe-history','Historical reviewed P/E',()=>reviewedPeHistoryPanel(g)));
