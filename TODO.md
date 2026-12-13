@@ -709,3 +709,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.03: Show retained matched liquidity snapshot pairs with changes and coverage.
 
 - [x] v7.04: Share partial asset subtotal between overview and treasury.
+
+- [x] v7.05: Show priced vault collateral subtotal with explicit coverage.

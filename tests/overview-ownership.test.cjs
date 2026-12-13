@@ -49,3 +49,12 @@ if(process.env.PARTIAL_ASSET_SNAPSHOT){
   assert.match(run('overview()'),/Priced subtotal · incomplete valuation/);
   console.log('Actual partial snapshot:',run('currentPricedAssets()'));
 }
+
+if(process.env.PARTIAL_ASSET_SNAPSHOT){
+  assert.equal(run('vaultCashTotal()'),null);
+  assert.equal(run('vaultCashDisplay().covered'),9);
+  assert.equal(run('vaultCashDisplay().total'),10);
+  assert.ok(run('vaultCashDisplay().usd')>5000000);
+  assert.match(run('overview()'),/Priced subtotal · 9\/10 vaults/);
+  console.log('Actual vault subtotal:',run('vaultCashDisplay()'));
+}
