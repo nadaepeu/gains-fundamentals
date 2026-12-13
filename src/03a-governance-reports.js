@@ -13,21 +13,26 @@ let recentFundGovernance=null,dailyGovernance=null,dailyGovernanceMessage='',dai
 const GOVERNANCE_PARTITION_SCHEMA = 1;
 const governancePartitionFields=['daily','events','intervals','vault_depletions','vault_depletion_scans','oc_reconciliation','wallet_exchange_candidates','expenditure_candidates'];
 async function readGovernanceArchive(file,useCache=true,fields=governancePartitionFields){
-    const v=JSON.parse(await freshText(file,useCache));
+    const rawParent=await freshText(file,useCache),v=JSON.parse(rawParent);
     if(v.schema!==1)throw Error('Invalid archive');
     if(v.archive_parts===undefined)return v;
     const stem=file==='governance_daily.json'?'governance-recent':file.slice(0,-5),parts=v.archive_parts;
     if(v.archive_partition_schema!==GOVERNANCE_PARTITION_SCHEMA||!Array.isArray(parts)||!parts.length||parts.length>1000)throw Error('Invalid archive partition');
-    const seen=new Set(),wanted=new Set(fields),totals={};
+    const parentMeta=publicationFiles[file],parentBytes=new TextEncoder().encode(rawParent);
+    if(!globalThis.crypto?.subtle||!parentMeta||parentBytes.length!==parentMeta.bytes||await sha256Text(parentBytes)!==parentMeta.sha256)throw Error('Archive descriptor checksum mismatch');
+    const seen=new Set(),wanted=new Set(fields);
     for(const [i,p] of parts.entries()){
         const expected=stem+'-part-'+String(i+1).padStart(4,'0')+'.json';
         if(!p||p.file!==expected||seen.has(p.file)||!governancePartitionFields.includes(p.field)||!Number.isSafeInteger(p.rows)||p.rows<1||!Array.isArray(v[p.field])||v[p.field].length)throw Error('Invalid archive part descriptor');
-        seen.add(p.file);totals[p.field]=(totals[p.field]||0)+p.rows;
+        if(!Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>8000000||!(/^[a-f0-9]{64}$/).test(p.sha256)||publicationFiles[p.file]?.bytes!==p.bytes||publicationFiles[p.file]?.sha256!==p.sha256)throw Error('Archive partition identity mismatch');
+        seen.add(p.file);
     }
     for(const p of parts){
         if(!wanted.has(p.field))continue;
         if(!Object.hasOwn(publicationFiles,p.file))throw Error('Unpublished archive part');
-        const chunk=JSON.parse(await freshText(p.file,useCache));
+        const raw=await freshText(p.file,useCache),bytes=new TextEncoder().encode(raw);
+        if(bytes.length!==p.bytes||await sha256Text(bytes)!==p.sha256)throw Error('Archive part checksum mismatch');
+        const chunk=JSON.parse(raw);
         if(chunk.schema!==1||chunk.parent!==file||chunk.field!==p.field||!Array.isArray(chunk.rows)||chunk.rows.length!==p.rows||chunk.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('Invalid archive part');
         for(const row of chunk.rows)v[p.field].push(row);
     }
@@ -570,7 +575,7 @@ function walletTransactionLedger(report,rows){
 function dailyMovementPanel(role,view='legacy'){
     const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':view==='compensation'?'Previous team':view==='external'?'Operational costs':view==='ledger'?'Wallet transactions':'Wallet activity';
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
-    const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">Daily archive JSON ↗</a></p>`;
+    const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">${report?.archive_parts?'Archive descriptor JSON':'Daily archive JSON'} ↗</a></p>`;
     const desc=staking?'Staking custody is separate from DAO assets.':'ERC-20 movements by wallet. Transfers between the treasury and operating wallet appear in both ledgers; claims are not additive.';
     if(!report&&view==='compensation')return ocTeamFundingPanel(null)+compensationReviewPanel({verified:[],value:()=>null},'all')+callout(dailyGovernanceMessage||'Loading daily archive…');
     if(!report)return panel(title,desc,(!staking&&view==='legacy'?'<h3>Daily wallet movements</h3>':'')+source+callout(dailyGovernanceMessage||'Loading daily archive…'));

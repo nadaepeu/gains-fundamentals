@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.89';
+const DASHBOARD_VERSION='6.90';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2458,21 +2458,26 @@ let recentFundGovernance=null,dailyGovernance=null,dailyGovernanceMessage='',dai
 const GOVERNANCE_PARTITION_SCHEMA = 1;
 const governancePartitionFields=['daily','events','intervals','vault_depletions','vault_depletion_scans','oc_reconciliation','wallet_exchange_candidates','expenditure_candidates'];
 async function readGovernanceArchive(file,useCache=true,fields=governancePartitionFields){
-    const v=JSON.parse(await freshText(file,useCache));
+    const rawParent=await freshText(file,useCache),v=JSON.parse(rawParent);
     if(v.schema!==1)throw Error('Invalid archive');
     if(v.archive_parts===undefined)return v;
     const stem=file==='governance_daily.json'?'governance-recent':file.slice(0,-5),parts=v.archive_parts;
     if(v.archive_partition_schema!==GOVERNANCE_PARTITION_SCHEMA||!Array.isArray(parts)||!parts.length||parts.length>1000)throw Error('Invalid archive partition');
-    const seen=new Set(),wanted=new Set(fields),totals={};
+    const parentMeta=publicationFiles[file],parentBytes=new TextEncoder().encode(rawParent);
+    if(!globalThis.crypto?.subtle||!parentMeta||parentBytes.length!==parentMeta.bytes||await sha256Text(parentBytes)!==parentMeta.sha256)throw Error('Archive descriptor checksum mismatch');
+    const seen=new Set(),wanted=new Set(fields);
     for(const [i,p] of parts.entries()){
         const expected=stem+'-part-'+String(i+1).padStart(4,'0')+'.json';
         if(!p||p.file!==expected||seen.has(p.file)||!governancePartitionFields.includes(p.field)||!Number.isSafeInteger(p.rows)||p.rows<1||!Array.isArray(v[p.field])||v[p.field].length)throw Error('Invalid archive part descriptor');
-        seen.add(p.file);totals[p.field]=(totals[p.field]||0)+p.rows;
+        if(!Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>8000000||!(/^[a-f0-9]{64}$/).test(p.sha256)||publicationFiles[p.file]?.bytes!==p.bytes||publicationFiles[p.file]?.sha256!==p.sha256)throw Error('Archive partition identity mismatch');
+        seen.add(p.file);
     }
     for(const p of parts){
         if(!wanted.has(p.field))continue;
         if(!Object.hasOwn(publicationFiles,p.file))throw Error('Unpublished archive part');
-        const chunk=JSON.parse(await freshText(p.file,useCache));
+        const raw=await freshText(p.file,useCache),bytes=new TextEncoder().encode(raw);
+        if(bytes.length!==p.bytes||await sha256Text(bytes)!==p.sha256)throw Error('Archive part checksum mismatch');
+        const chunk=JSON.parse(raw);
         if(chunk.schema!==1||chunk.parent!==file||chunk.field!==p.field||!Array.isArray(chunk.rows)||chunk.rows.length!==p.rows||chunk.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('Invalid archive part');
         for(const row of chunk.rows)v[p.field].push(row);
     }
@@ -3015,7 +3020,7 @@ function walletTransactionLedger(report,rows){
 function dailyMovementPanel(role,view='legacy'){
     const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':view==='compensation'?'Previous team':view==='external'?'Operational costs':view==='ledger'?'Wallet transactions':'Wallet activity';
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
-    const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">Daily archive JSON ↗</a></p>`;
+    const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">${report?.archive_parts?'Archive descriptor JSON':'Daily archive JSON'} ↗</a></p>`;
     const desc=staking?'Staking custody is separate from DAO assets.':'ERC-20 movements by wallet. Transfers between the treasury and operating wallet appear in both ledgers; claims are not additive.';
     if(!report&&view==='compensation')return ocTeamFundingPanel(null)+compensationReviewPanel({verified:[],value:()=>null},'all')+callout(dailyGovernanceMessage||'Loading daily archive…');
     if(!report)return panel(title,desc,(!staking&&view==='legacy'?'<h3>Daily wallet movements</h3>':'')+source+callout(dailyGovernanceMessage||'Loading daily archive…'));
@@ -6828,7 +6833,8 @@ function sourceHealthPanel(){
 }
 function dataFreshnessPanel(){
     const records=[['Metrics observation',data.observed_at,'metrics.json',local?'Local file':'Published metrics'],['Collection completed',data.completed_at,'metrics.json','Collector timestamp'],['Latest interval audit',governanceReport?.after_utc,governanceOrigin==='published'?'governance_audit.json':null,governanceOrigin==='local'?'Local audit':governanceMessage||'Published audit'],['Latest retained wallet scan',dailyLatestInterval,'governance_daily.json',dailyGovernanceMessage||'Latest retained interval, not full coverage']];
-    return panel('Data freshness','Observation times are independent of GitHub deployment time.',table(['Dataset','observation','Age','Source / status'],records,r=>{const age=(Date.now()-Date.parse(r[1]))/60000;return [esc(r[0]),esc(dt(r[1])),Number.isFinite(age)&&age>=0?esc(fmt(age,0)+' min'):'—',esc(r[3])+(r[2]&&!(local&&r[2]==='metrics.json')?` · <a href="${r[2]}" target="_blank" rel="noopener noreferrer">JSON ↗</a>`:'')];}));
+    const archiveStatus=local?null:governancePublicationStatus;const status=archiveStatus==='retained_size_limit'?'Governance archive retained because the newest archive exceeded a publication limit. Metrics can be newer.':archiveStatus==='updated'?'Governance data supplied in this publication.':archiveStatus==='retained'?'Previously published governance data retained.':archiveStatus==='not_available'?'No governance archive in this publication.':'';
+    return panel('Data freshness','Observation times are independent of GitHub deployment time.',(status?'<p class="sub">'+esc(status)+'</p>':'')+table(['Dataset','observation','Age','Source / status'],records,r=>{const age=(Date.now()-Date.parse(r[1]))/60000;return [esc(r[0]),esc(dt(r[1])),Number.isFinite(age)&&age>=0?esc(fmt(age,0)+' min'):'—',esc(r[3])+(r[2]&&!(local&&r[2]==='metrics.json')?` · <a href="${r[2]}" target="_blank" rel="noopener noreferrer">JSON ↗</a>`:'')];}));
 }
 function nativeVolumeCoverage(){
     const data=a().granular_volume||{}, rows=arr(data.chains),ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326,apechain:33139};
@@ -8372,7 +8378,7 @@ function showUpdate(){let b=$('update');b.hidden=!(pendingCode||pendingData);b.d
 // Check the deployed HTML and code before navigating; version.json can arrive first.
 async function verifyDashboardRelease(target){const html=await freshText('index.html');const script=html.match(/<script\b[^>]*\bsrc=["']app\.js\?v=([\d.]+)["']/i);const css=html.match(/<link\b[^>]*\bhref=["']style\.css\?v=([\d.]+)["']/i);if(!script||script[1]!==target||!css||css[1]!==target)throw Error('Dashboard HTML not ready');const [code,style]=await Promise.all([freshText('app.js?v='+encodeURIComponent(target)),freshText('style.css?v='+encodeURIComponent(target))]);if(!code.includes("const DASHBOARD_VERSION='"+target+"'"))throw Error('Dashboard code not ready');if(!style.includes('/* Dashboard version: '+target+' */'))throw Error('Dashboard styles not ready');}
 async function installDashboardUpdate(){if(!pendingCode||!advertisedVersion||codeUpdateBusy)return;const target=advertisedVersion;codeUpdateBusy=true;codeUpdateWarning='';showUpdate();try{await verifyDashboardRelease(target);if(local||target!==advertisedVersion)return;const url=new URL('index.html',location.href);url.searchParams.set('update',target+'-'+Date.now());url.hash=location.hash;location.replace(url.href);}catch{codeUpdateWarning='Dashboard deployment not ready. Retry later; Refresh still loads published data.';}finally{codeUpdateBusy=false;showUpdate();}}
-let publicationFiles={},publicResponseCache=new Map();
+let publicationFiles={},publicResponseCache=new Map(),governancePublicationStatus=null;
 function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2])|governance-(?:recent|\d{4}-(?:0[1-9]|1[0-2]))-part-\d{4}|delisting-(?:summary|baselines|cex-daily|dex-depth|execution-quotes|exchange-flows|lp-flows|pol|coverage|manifest))\.json$/.test(file);}
 // Content-addressed public data only. The current network manifest or split
 // descriptor supplies the expected identity; disk contents are never trusted.
@@ -8502,7 +8508,7 @@ async function freshText(file,useManifest=false,expectedPart=null){
     if(isPublicDataset(file)&&!/^metrics-part-/.test(file)&&globalThis.crypto?.subtle){try{const bytes=new TextEncoder().encode(raw),hash=await sha256Text(bytes);rememberPublicText(file,raw,hash);if(hash===expected&&bytes.length===meta?.bytes)void storeDiskPublic(hash,bytes.length,raw);}catch{}}
     return raw;
 }
-async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));publicationTransport=Object.fromEntries(Object.entries(m.transport_v1||{}).filter(([k,v])=>isPublicDataset(k)&&transportSpec(publicationFiles[k],v,k)));}catch{publicationFiles={};publicationTransport={};}}
+async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');governancePublicationStatus=['updated','retained','retained_size_limit','not_available'].includes(m.governance_publication?.status)?m.governance_publication.status:null;publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));publicationTransport=Object.fromEntries(Object.entries(m.transport_v1||{}).filter(([k,v])=>isPublicDataset(k)&&transportSpec(publicationFiles[k],v,k)));}catch{publicationFiles={};publicationTransport={};governancePublicationStatus=null;}}
 
 // Preserve raw JSON number tokens when reassembling a download, including integers
 // larger than the browser's safe integer range. The input is already JSON-validated.
