@@ -39,3 +39,9 @@ assert.equal(run(`migrationSelectedDepth({}, {}, 'buy')`),null);
 ctx.mk=(gns,pool)=>({pool_shares:[{band:'2',side:'buy',total_gns:gns,observed:1,expected:1,shares:[{chain:'base',pool:'0x'+pool.repeat(40),gns,share_pct:100}]}]});
 assert.equal(run(`migrationSelectedDepth(mk(100,'a'),mk(120,'a'),'buy').delta_gns`),20);
 assert.equal(run(`migrationSelectedDepth(mk(100,'a'),mk(120,'b'),'buy')`),null);
+
+ctx.poolReport={status:'compared',before:'2026-12-12T00:00:00Z',after:'2026-12-13T00:00:00Z',before_count:2,after_count:1,added:[],missing:['base/0x'+'a'.repeat(40)]};
+assert.match(run('poolUniversePanel(poolReport)'),/Missing/);
+assert.match(run('poolUniversePanel(poolReport)'),/0xaaaa/);
+ctx.poolReport.after_count=2;assert.match(run('poolUniversePanel(poolReport)'),/No comparable/);
+assert.match(run('poolUniversePanel(null)'),/No comparable/);
