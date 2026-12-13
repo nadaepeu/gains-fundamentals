@@ -693,3 +693,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.95: Display reviewed development claim classification separately from earnings.
 
 - [x] v6.96: Expose daily capital migration depth and coverage together.
+
+- [x] v6.97: Chart historical liquidity coverage and observed concentration.

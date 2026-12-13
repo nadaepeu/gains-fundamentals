@@ -23,3 +23,7 @@ assert.match(run('snapshot.aggregates.development_fee_claims.reviewed_classifica
 
 assert.equal(run('migrationDepthCoverageHistory({days:[]})'),"");
 assert.match(run('migrationDepthCoverageHistory({days:[{observed_at:"2026-01-01T00:00:00Z",cohorts:{}}]})'),/Daily liquidity depth coverage/);
+
+assert.equal(run('migrationCoverageSeries([{day:"2026-01-01",cohorts:{}}],"all_observed","buy")[0].value'),null);
+assert.equal(run('migrationCoverageSeries([{day:"2026-01-01",cohorts:{all_observed:{pools:4,depth:{"2":{buy:{observed:2,expected:4,gns:10}}}}}}],"all_observed","buy")[0].value'),50);
+assert.equal(run('migrationConcentrationSeries([{day:"2026-01-01"}],"buy")[0].value'),null);
