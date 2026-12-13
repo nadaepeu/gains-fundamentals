@@ -689,3 +689,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.93: Add interactive daily and cumulative development claim plots.
 
 - [x] v6.94: Display retained settlement coverage and liquidation input readiness.
+
+- [x] v6.95: Display reviewed development claim classification separately from earnings.

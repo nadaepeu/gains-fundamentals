@@ -16,3 +16,7 @@ assert.match(run('data={observed_at:"2026-02-01"};developmentDailyPanel(e)'),/Cu
 
 assert.match(run('settlementRetainedHistoryPanel([{chain:"arbitrum",vault:"gUSDC",retained_history:{from_block:10,to_block:20,reviewed_blocks:5,missing_blocks:5,gap_count:1}}])'),/50/);
 assert.equal(run('settlementRetainedHistoryPanel([{retained_history:{from_block:10,to_block:20,reviewed_blocks:6,missing_blocks:5,gap_count:1}}])'),"");
+
+assert.match(run('data=snapshot;reviewedClaimClassificationPanel()'),/Not available/);
+assert.match(run('snapshot.aggregates.development_fee_claims.reviewed_classification={status:"invalid_review"};reviewedClaimClassificationPanel()'),/Invalid review/);
+assert.match(run('snapshot.aggregates.development_fee_claims.reviewed_classification={status:"operator_reviewed_candidates",rows:[{chain:"polygon",category:"internal_transfer",claims:2,development_dai_raw:"1000000000000000000"}]};reviewedClaimClassificationPanel()'),/Operator-reviewed candidates/);
