@@ -601,7 +601,7 @@ function compensationReviewPanel(s,activePeriod){
         [link('https://app.blockworks.com/projects/gains-network/disclosures','2025 · token transparency disclosures'),'Contributor and operating costs funded by revenue','Policy disclosure; fiat payments possible; individual payments unknown'],
         [link('https://gov.gains.trade/t/gns-gns-rebirth-plan/222','2026 · Rebirth Plan'),'Team compensation transition','Proposal / research lead; not payment evidence'],
         [link('https://gov.gains.trade/t/make-gains-great-again/226','2026 · Make Gains Great Again'),'Performance-linked compensation','Proposal / research lead; not payment evidence'],
-        [link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical gTrade v5 source'),'Development fee claim route','Source describes separate fee counters and payments; deployed-code equivalence not verified']
+        [link('https://github.com/GainsNetwork/gTrade-v5/blob/master/contracts/GFarmTradingStorageV5.sol','Historical Gains trade v5 source'),'Development fee claim route','Source describes separate fee counters and payments; deployed-code equivalence not verified']
     ],r=>[r[0],esc(r[1]),esc(r[2])]);
     const monthRows=visible.flatMap(g=>g.months.map(([month,rows])=>{const values=rows.map(s.value).filter(v=>Number.isFinite(v)&&v>=0);return {g,month,rows,units:signedWalletRawUnits(String(rows.reduce((n,r)=>n+BigInt(r.raw),0n)),[...g.decimals][0]),usd:values.reduce((n,v)=>n+v,0),priced:values.length};}));
     return panel('Team & development compensation research','Protocol-level public disclosures and recurring external payment review. No individual compensation amount or salary is inferred from transfers.',

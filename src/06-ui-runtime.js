@@ -127,13 +127,13 @@ registerMetricHelp('Leverage','Position notional divided by collateral, expresse
 registerMetricHelp('Side','Long or short direction of the position. Long gains from a rising mark; short gains from a falling mark, before fees.');
 registerMetricHelp('Entry price','Opening price recorded for the position, in the market pair’s price units.');
 registerMetricHelp('Mark price','Observed reference price in the market pair’s units. May differ from the execution or oracle price; see the timestamp and source.');
-registerMetricHelp('Index price','Separate timestamped gTrade v4 reference for liquidation checks, not the execution mark. Not a verified liquidation threshold.');
-registerMetricHelp('Price kind','Origin of the gross valuation mark: gTrade v4 feed, explicitly mapped external crypto or forex fallback, or a legacy unspecified source. Core market skew remains uncalculated.');
+registerMetricHelp('Index price','Separate timestamped Gains trade v4 reference for liquidation checks, not the execution mark. Not a verified liquidation threshold.');
+registerMetricHelp('Price kind','Origin of the gross valuation mark: Gains trade v4 feed, explicitly mapped external crypto or forex fallback, or a legacy unspecified source. Core market skew remains uncalculated.');
 registerMetricHelp('Gross PnL (asset)','Indicative signed gross price-move PnL in original collateral units, before fees and funding. Compare native values only within the same collateral denomination.');
 registerMetricHelp('Gross PnL %','Estimated gross unrealized profit or loss divided by current position collateral, times 100. Excludes funding, borrowing and trading fees and is unavailable without valid inputs.');
 registerMetricHelp('Gross PnL USD|Gross PnL','Estimated gross unrealized profit or loss from the entry-to-mark move and leveraged exposure, before fees and funding. Priced positions only.');
 registerMetricHelp('Liq. price|Liquidation price','Protocol-calculated liquidation threshold where verified. Missing maintenance, fee or realized-PnL inputs leave this unavailable; not inferred from leverage alone.');
-registerMetricHelp('Distance to liq. %|Liquidation distance','Adverse price distance to a verified liquidation threshold as a percentage of the gTrade index price. Long: (index − liquidation)/index; short: (liquidation − index)/index. Negative values indicate a crossed threshold, not confirmed liquidation.');
+registerMetricHelp('Distance to liq. %|Liquidation distance','Adverse price distance to a verified liquidation threshold as a percentage of the Gains trade index price. Long: (index − liquidation)/index; short: (liquidation − index)/index. Negative values indicate a crossed threshold, not confirmed liquidation.');
 registerMetricHelp('Returned positions|Open positions','Count of returned open-position observations in the selected scope. Not necessarily the entire on-chain inventory; see coverage.');
 registerMetricHelp('Published position rows','Number of position-level rows exported by Monitor, subject to identity checks and publication limits.');
 registerMetricHelp('Net trader open PnL','Unrealized trader profit or loss after protocol-specific fee and realized adjustments. Not verified by the current collector; gross external marks are not a substitute.');
@@ -240,7 +240,7 @@ registerMetricHelp("Thin collateral buffer|Below 100%","Dashboard risk watch usi
 function metricHelpDefinition(label,context=''){
     const key=String(label||'').trim().toLowerCase();
     // These terms have different meanings in different tables; only define in reviewed contexts.
-    if(key==='liquidation threshold'&&/silo|lending/i.test(context))return 'Lending collateral ratio at which a borrower may become liquidatable under the observed market configuration. Not a gTrade position liquidation price.';
+    if(key==='liquidation threshold'&&/silo|lending/i.test(context))return 'Lending collateral ratio at which a borrower may become liquidatable under the observed market configuration. Not a Gains trade position liquidation price.';
     if(key==='liquidation threshold')return null;
     if(key==='original'&&!/nft|legacy|retirement/i.test(context))return null;
     if(key==='principal'&&!/liquidity|dex|treasury|position/i.test(context))return null;

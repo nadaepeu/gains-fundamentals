@@ -60,7 +60,7 @@ assert.match(trendHTML,/Binance bid depth/);assert.match(trendHTML,/Identified B
 const marks=run(`delistingMarks([{observed_at:'2026-12-08T07:00:00Z',v:1},{observed_at:'2026-12-08T07:30:00Z',v:null},{observed_at:'2026-12-08T10:00:00Z',v:4}],true,'2026-12-08T09:00:00Z')`);assert.equal(marks.length,1);assert.equal(marks[0].v,null);
 
 run('distributionView="all"');
-const overviewMarkup=run('overview()');assert.match(overviewMarkup,/Trading volume · 24h/);assert.match(overviewMarkup,/Standard vault shortfalls are not netted/);assert.match(overviewMarkup,/data-pref="overview\/financial-detail"/);assert.match(overviewMarkup,/gTrade totals by period/);assert.match(overviewMarkup,/Vault collateralization/);
+const overviewMarkup=run('overview()');assert.match(overviewMarkup,/Trading volume · 24h/);assert.match(overviewMarkup,/Standard vault shortfalls are not netted/);assert.match(overviewMarkup,/data-pref="overview\/financial-detail"/);assert.match(overviewMarkup,/Gains trade totals by period/);assert.match(overviewMarkup,/Vault collateralization/);
 assert.match(run(`(()=>{const old=a().quality_report;delete a().quality_report;const html=publicationQualityPanel();a().quality_report=old;return html;})()`),/not collected/);
 assert.match(run(`(()=>{const old=a().quality_report;a().quality_report={schema:1,rows:[{group:'matrix',dataset:'BTC',coverage:'partial',freshness:'fresh',detail:'Missing venue'},{group:'collection',dataset:'Polygon',coverage:'available',freshness:'stale'}],integrity_available:false};const html=publicationQualityPanel();a().quality_report=old;return html;})()`),/1 available · 1 partial/);
 assert.match(run(`(()=>{const old=a().collection_integrity;delete a().collection_integrity;const html=collectionIntegrityPanel();a().collection_integrity=old;return html;})()`),/Not collected/);
@@ -81,7 +81,7 @@ run('restoreViewHash("#vaults")');
 assert.doesNotMatch(run('vaults("overview")'),/Historical vault share performance/);assert.match(run('vaults("accounting")'),/id="vaultOCSeries"/);assert.equal(count(run('vaults("history")'),/id="vaultHistoryChoice"/g),1);
 
 assert.equal(run(`(()=>{const v={chain:'base',contract:'0x'+'1'.repeat(40),asset:'0x'+'2'.repeat(40),share_decimals:18,asset_decimals:6},k='base/'+v.contract+'/'+v.asset,m={assets_per_share:'1.01',share_decimals:18,asset_decimals:6,daily_share_return_pct:'0'};const rows=[{day:'2026-12-01',vaults:{[k]:m}},{day:'2026-12-02',vaults:{[k]:{...m,share_decimals:6}}},{day:'2026-12-03',vaults:{[k]:{...m,assets_per_share:null}}},{day:'2026-12-07',vaults:{[k]:{...m,assets_per_share:'1.02',daily_share_return_pct:null}}},{day:'2026-12-08',vaults:{[k]:m}}];return JSON.stringify(vaultShareSeries(v,'7d',rows,'2026-12-07T12:00:00Z'));})()`),JSON.stringify([{day:'2026-12-01',share:1.01,return_pct:0},{day:'2026-12-07',share:1.02,return_pct:null}]));
-assert.ok(run('allPeriodValuation()').includes('gTrade valuation across all periods'));
+assert.ok(run('allPeriodValuation()').includes('Gains trade valuation across all periods'));
 assert.ok(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2,valuation_period_status:{"1d":{revenue:"incomplete_window"}}},"revenue","1d")').includes('Incomplete window'));
 assert.equal(run('valuationPeriodCell({market_cap:100,p_revenue_1d:2},"revenue","1d")'),'2×');
 assert.ok(run('historyPage()').includes('On-chain history'));
@@ -319,20 +319,20 @@ assert.ok(run('marketCohort="direct";ocbPeriodRows().some(r=>r.slug==="hyperliqu
 run('marketCohort="all";let savedFreeHistory=a().free_volume_history;a().free_volume_history={...savedFreeHistory,end_exclusive_utc:"2000-01-01"}');
 assert.ok(run('ocbPeriodRows().every(r=>!r.complete&&r.value===null)'));
 run('a().free_volume_history={}');
-const rankEmpty=run(`valuationPeriod='7d';marketMetric='volume';data.financials=[{protocol:'gains-network',name:'gTrade',market_data_coverage:{volume:{status:'api_plan_required'}},fees_7d:10,fees_coverage_7d:7}];marketRank()`);
+const rankEmpty=run(`valuationPeriod='7d';marketMetric='volume';data.financials=[{protocol:'gains-network',name:'Gains trade',market_data_coverage:{volume:{status:'api_plan_required'}},fees_7d:10,fees_coverage_7d:7}];marketRank()`);
 assert.ok(rankEmpty.includes('Historical trading volume requires'));assert.ok(rankEmpty.includes('Fees (1)'));assert.ok(!rankEmpty.includes('No observations available'));
 assert.ok(run(`marketMetric='fees';marketRank()`).includes('1 / 1'));
 
-assert.ok(!rankEmpty.includes('gTrade rank'));
+assert.ok(!rankEmpty.includes('Gains trade rank'));
 assert.ok(rankEmpty.includes('0 of 1 tracked protocols'));
 // Valuation rankings use positive, scope-aligned, complete-period multiples.
-const valuationRank=run(`(()=>{const old=data.financials;try{const base={market_cap:1000,revenue_7d:20,revenue_coverage_7d:7,valuation_scope_eligible:true,valuation_period_status:{'7d':{revenue:'available'}}};data.financials=[{...base,protocol:'gains-network',name:'gTrade',p_revenue_7d:2},{...base,protocol:'cheap',name:'Lower multiple',p_revenue_7d:1},{...base,protocol:'high',name:'Higher multiple',p_revenue_7d:9},{...base,protocol:'mismatch',name:'Scope mismatch peer',p_revenue_7d:.1,valuation_scope_eligible:false},{...base,protocol:'partial',name:'Partial peer',p_revenue_7d:.2,revenue_coverage_7d:6},{...base,protocol:'zero',name:'Zero peer',p_revenue_7d:0,revenue_7d:0},{...base,protocol:'status',name:'Status peer',p_revenue_7d:.3,valuation_period_status:{'7d':{revenue:'flow_unavailable'}}}];marketMetric='p_revenue';return marketRank()}finally{data.financials=old}})()`);
+const valuationRank=run(`(()=>{const old=data.financials;try{const base={market_cap:1000,revenue_7d:20,revenue_coverage_7d:7,valuation_scope_eligible:true,valuation_period_status:{'7d':{revenue:'available'}}};data.financials=[{...base,protocol:'gains-network',name:'Gains trade',p_revenue_7d:2},{...base,protocol:'cheap',name:'Lower multiple',p_revenue_7d:1},{...base,protocol:'high',name:'Higher multiple',p_revenue_7d:9},{...base,protocol:'mismatch',name:'Scope mismatch peer',p_revenue_7d:.1,valuation_scope_eligible:false},{...base,protocol:'partial',name:'Partial peer',p_revenue_7d:.2,revenue_coverage_7d:6},{...base,protocol:'zero',name:'Zero peer',p_revenue_7d:0,revenue_7d:0},{...base,protocol:'status',name:'Status peer',p_revenue_7d:.3,valuation_period_status:{'7d':{revenue:'flow_unavailable'}}}];marketMetric='p_revenue';return marketRank()}finally{data.financials=old}})()`);
 assert.match(valuationRank,/2 \/ 3/);
 assert.match(valuationRank,/Lowest multiple first/);
 assert.match(valuationRank,/Token \/ product scope not aligned/);
 assert.ok(valuationRank.indexOf('Lower multiple')<valuationRank.indexOf('Higher multiple'));
 assert.doesNotMatch(valuationRank,/0\.10×|0\.20×|0\.30×/);
-const combinedValuationRank=run(`(()=>{const old=data.financials;try{const base={market_cap:1000,revenue_7d:20,revenue_coverage_7d:7,valuation_scope_eligible:true,p_revenue_7d:2};data.financials=[{...base,protocol:'gains-network',name:'gTrade'},{...base,protocol:'hyperliquid',name:'Combined eligible',p_revenue_7d:2},{...base,protocol:'hyperliquid-perps',name:'Overlapping product',p_revenue_7d:1}];return marketRank()}finally{data.financials=old}})()`);
+const combinedValuationRank=run(`(()=>{const old=data.financials;try{const base={market_cap:1000,revenue_7d:20,revenue_coverage_7d:7,valuation_scope_eligible:true,p_revenue_7d:2};data.financials=[{...base,protocol:'gains-network',name:'Gains trade'},{...base,protocol:'hyperliquid',name:'Combined eligible',p_revenue_7d:2},{...base,protocol:'hyperliquid-perps',name:'Overlapping product',p_revenue_7d:1}];return marketRank()}finally{data.financials=old}})()`);
 assert.match(combinedValuationRank,/Combined eligible/);
 assert.doesNotMatch(combinedValuationRank,/Overlapping product/);
 assert.match(combinedValuationRank,/1 \/ 2/);
@@ -496,7 +496,7 @@ assert.equal(run('gainsApiCosts(a().gains_execution_api.rows[0],1000,"long",24,1
 assert.equal(run('gainsApiCosts(a().gains_execution_api.rows[0],1000,"long",24,10).trade_fees'),1.6);
 assert.equal(run('gainsApiCosts(a().gains_execution_api.rows[0],1000,"short",24,10).funding'),-2.4);
 assert.equal(run('gainsApiCosts(a().gains_execution_api.rows[0],1000,"long",24,10).funding'),0);
-assert.match(run('directionalMatrix()'),/gTrade · Arbitrum API/);
+assert.match(run('directionalMatrix()'),/Gains trade · Arbitrum API/);
 assert.equal(run('gainsApiCosts({...a().gains_execution_api.rows[0],borrowing_hourly_bps:null},1000,"long",24,10).combined'),null);
 assert.equal(run('gainsApiCosts(a().gains_execution_api.rows[0],1000,"long",24,1).round'),undefined);
 console.log('Native Gains market scenarios: fee floor, signed funding, missing rates and leverage checks passed.');
