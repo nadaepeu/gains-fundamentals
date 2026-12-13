@@ -12,7 +12,7 @@ assert.equal(run('recurringPaymentGroups(summary)[0].transactions'),2);
 assert.equal(run('recurringPaymentGroups(summary)[0].months.length'),2);
 assert.equal(run('recurringPaymentGroups(summary)[0].units'),'3.000000');
 const walletHtml=run('previousTeamWalletPanel(summary)');
-assert.match(walletHtml,/Seb · verified personal receipts/);assert.match(walletHtml,/Other former team · verified receipts/);assert.match(walletHtml,/3 wallets \/ 3 asset groups/);assert.match(walletHtml,new RegExp(other2));assert.match(walletHtml,/Recurring candidate/);assert.match(walletHtml,/Not established/);assert.match(walletHtml,/omit recipient addresses/);
+assert.match(walletHtml,/Seb · verified personal receipts/);assert.match(walletHtml,/Other former team · verified receipts/);assert.match(walletHtml,/3 wallets \/ 3 asset groups/);assert.match(walletHtml,new RegExp(other2));assert.match(walletHtml,/Recurring candidate/);assert.match(walletHtml,/Not established/);assert.match(walletHtml,/older records may lack addresses/);assert.match(walletHtml,/Personal payment purpose not verified/);assert.match(walletHtml,/operator supplied/);
 const html=run('compensationReviewPanel(summary,"all")');
 assert.match(html,/1,000,000 GNS/);assert.match(html,/16\.33%/);assert.match(html,/not personal take-home pay/);assert.match(html,/Monthly payment evidence \(2 rows\)/);assert.match(html,/partial/);assert.match(html,/No verified payment total for Seb/);
 assert.equal(run('protocolFlowDrills.size'),3);assert.equal(run('[...protocolFlowDrills.values()].filter(r=>r.period==="2026-11")[0].rows.length'),2);

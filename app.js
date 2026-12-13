@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.66';
+const DASHBOARD_VERSION='7.67';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -3116,8 +3116,8 @@ function previousTeamWalletPanel(s){
     const recurring=new Set(recurringPaymentGroups(s).map(g=>JSON.stringify([g.chain,g.receiver,g.token])));
     const wallets=new Set(groups.map(g=>g.chain+'/'+g.receiver));
     return panel('Previous team · wallet evidence','Observed external outflows in the selected archive and date range; not a list of confirmed former team members.',
-        kpis(kpi('Seb · verified personal receipts','—','No verified wallet attribution published'),kpi('Other former team · verified receipts','—','No verified individual attribution published'),kpi('Unattributed recipient wallets',fmt(wallets.size,0),'Distinct network / address in this selection'))+
-        '<p class="sub">Historical development fund receipts above are protocol-level claim evidence, not Seb’s personal funds. The published claim rows omit recipient addresses. Do not assign those totals to Seb or other team members.</p>'+
+        kpis(kpi('Seb · verified personal receipts','—','Personal payment purpose not verified'),kpi('Other former team · verified receipts','—','No verified individual attribution published'),kpi('Unattributed recipient wallets',fmt(wallets.size,0),'Distinct network / address in this selection'))+
+        '<p class="sub">Historical development fund receipts above are fund-level claim evidence, not verified personal compensation. Newer claim records may identify recipients; older records may lack addresses. Seb-associated attribution is operator supplied. Do not classify these receipts as salaries without separate payment-purpose evidence.</p>'+
         '<details class="holdings-detail" open><summary>All observed external recipient wallets · '+wallets.size+' wallets / '+groups.length+' asset groups</summary><p class="sub">One row per network, recipient and token. Current registry labels are not historical ownership evidence. Recurring and one-off transfers are included; exchange-classified transfers are excluded. These rows overlap the compensation research below and must not be added to it.</p>'+
         table(['Network','Recipient wallet','Registry label','Asset','Observed outflow','USD · priced subset','Logs','Recurrence'],groups,g=>[esc(chain(g.chain)),link(explorers[g.chain]+'/address/'+g.receiver,g.receiver),esc(g.alias?.alias||'Unattributed'),flowAssetCell(g),vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',fmt(g.rows.length,0),recurring.has(JSON.stringify([g.chain,g.receiver,g.token]))?'Recurring candidate':'Not established'])+'</details>');
 }
