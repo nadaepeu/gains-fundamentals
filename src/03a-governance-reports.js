@@ -9,17 +9,41 @@ function validateGovernanceReport(report){
 const auditAddr=(c,v)=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?addressLink(c,v,v):'—';
 // Day-bucketed transfer evidence is independent of the latest interval report.
 let recentFundGovernance=null,dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
+// A partitioned archive is a small descriptor plus ordered, independently hashed row groups.
+const GOVERNANCE_PARTITION_SCHEMA = 1;
+const governancePartitionFields=['daily','events','intervals','vault_depletions','vault_depletion_scans','oc_reconciliation','wallet_exchange_candidates','expenditure_candidates'];
+async function readGovernanceArchive(file,useCache=true,fields=governancePartitionFields){
+    const v=JSON.parse(await freshText(file,useCache));
+    if(v.schema!==1)throw Error('Invalid archive');
+    if(v.archive_parts===undefined)return v;
+    const stem=file==='governance_daily.json'?'governance-recent':file.slice(0,-5),parts=v.archive_parts;
+    if(v.archive_partition_schema!==GOVERNANCE_PARTITION_SCHEMA||!Array.isArray(parts)||!parts.length||parts.length>1000)throw Error('Invalid archive partition');
+    const seen=new Set(),wanted=new Set(fields),totals={};
+    for(const [i,p] of parts.entries()){
+        const expected=stem+'-part-'+String(i+1).padStart(4,'0')+'.json';
+        if(!p||p.file!==expected||seen.has(p.file)||!governancePartitionFields.includes(p.field)||!Number.isSafeInteger(p.rows)||p.rows<1||!Array.isArray(v[p.field])||v[p.field].length)throw Error('Invalid archive part descriptor');
+        seen.add(p.file);totals[p.field]=(totals[p.field]||0)+p.rows;
+    }
+    for(const p of parts){
+        if(!wanted.has(p.field))continue;
+        if(!Object.hasOwn(publicationFiles,p.file))throw Error('Unpublished archive part');
+        const chunk=JSON.parse(await freshText(p.file,useCache));
+        if(chunk.schema!==1||chunk.parent!==file||chunk.field!==p.field||!Array.isArray(chunk.rows)||chunk.rows.length!==p.rows||chunk.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('Invalid archive part');
+        for(const row of chunk.rows)v[p.field].push(row);
+    }
+    return v;
+}
 async function loadDailyGovernance(background=false,inspectOnly=false,useCache=true){
     if(background&&local)return false;
     const before=dailyGovernance, beforeMessage=dailyGovernanceMessage, oldLatest=dailyLatestInterval, oldMonth=dailyMovementMonth;
     const request=++dailyMovementRequest;
     const selected=dailyMovementMonth;
     try{
-        const parse=raw=>{if(raw.length>GOVERNANCE_ARCHIVE_MAX_BYTES)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
-        const recent=parse(await freshText('governance_daily.json',useCache));
+        const parse=v=>{if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
+        const recent=parse(await readGovernanceArchive('governance_daily.json',useCache));
         const months=arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m));
         const chosen=months.includes(selected)?selected:'recent';
-        const v=chosen==='recent'?recent:parse(await freshText('governance-'+chosen+'.json',useCache));
+        const v=chosen==='recent'?recent:parse(await readGovernanceArchive('governance-'+chosen+'.json',useCache));
         if(chosen!=='recent'&&v.archive_month!==chosen)throw Error('Wrong archive month');
         if(request!==dailyMovementRequest||background&&local)return false;
         const latest=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;

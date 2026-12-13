@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.88';
+const DASHBOARD_VERSION='6.89';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2454,17 +2454,41 @@ function validateGovernanceReport(report){
 const auditAddr=(c,v)=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?addressLink(c,v,v):'—';
 // Day-bucketed transfer evidence is independent of the latest interval report.
 let recentFundGovernance=null,dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
+// A partitioned archive is a small descriptor plus ordered, independently hashed row groups.
+const GOVERNANCE_PARTITION_SCHEMA = 1;
+const governancePartitionFields=['daily','events','intervals','vault_depletions','vault_depletion_scans','oc_reconciliation','wallet_exchange_candidates','expenditure_candidates'];
+async function readGovernanceArchive(file,useCache=true,fields=governancePartitionFields){
+    const v=JSON.parse(await freshText(file,useCache));
+    if(v.schema!==1)throw Error('Invalid archive');
+    if(v.archive_parts===undefined)return v;
+    const stem=file==='governance_daily.json'?'governance-recent':file.slice(0,-5),parts=v.archive_parts;
+    if(v.archive_partition_schema!==GOVERNANCE_PARTITION_SCHEMA||!Array.isArray(parts)||!parts.length||parts.length>1000)throw Error('Invalid archive partition');
+    const seen=new Set(),wanted=new Set(fields),totals={};
+    for(const [i,p] of parts.entries()){
+        const expected=stem+'-part-'+String(i+1).padStart(4,'0')+'.json';
+        if(!p||p.file!==expected||seen.has(p.file)||!governancePartitionFields.includes(p.field)||!Number.isSafeInteger(p.rows)||p.rows<1||!Array.isArray(v[p.field])||v[p.field].length)throw Error('Invalid archive part descriptor');
+        seen.add(p.file);totals[p.field]=(totals[p.field]||0)+p.rows;
+    }
+    for(const p of parts){
+        if(!wanted.has(p.field))continue;
+        if(!Object.hasOwn(publicationFiles,p.file))throw Error('Unpublished archive part');
+        const chunk=JSON.parse(await freshText(p.file,useCache));
+        if(chunk.schema!==1||chunk.parent!==file||chunk.field!==p.field||!Array.isArray(chunk.rows)||chunk.rows.length!==p.rows||chunk.rows.some(r=>!r||typeof r!=='object'||Array.isArray(r)))throw Error('Invalid archive part');
+        for(const row of chunk.rows)v[p.field].push(row);
+    }
+    return v;
+}
 async function loadDailyGovernance(background=false,inspectOnly=false,useCache=true){
     if(background&&local)return false;
     const before=dailyGovernance, beforeMessage=dailyGovernanceMessage, oldLatest=dailyLatestInterval, oldMonth=dailyMovementMonth;
     const request=++dailyMovementRequest;
     const selected=dailyMovementMonth;
     try{
-        const parse=raw=>{if(raw.length>GOVERNANCE_ARCHIVE_MAX_BYTES)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
-        const recent=parse(await freshText('governance_daily.json',useCache));
+        const parse=v=>{if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
+        const recent=parse(await readGovernanceArchive('governance_daily.json',useCache));
         const months=arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m));
         const chosen=months.includes(selected)?selected:'recent';
-        const v=chosen==='recent'?recent:parse(await freshText('governance-'+chosen+'.json',useCache));
+        const v=chosen==='recent'?recent:parse(await readGovernanceArchive('governance-'+chosen+'.json',useCache));
         if(chosen!=='recent'&&v.archive_month!==chosen)throw Error('Wrong archive month');
         if(request!==dailyMovementRequest||background&&local)return false;
         const latest=arr(recent.intervals).map(r=>r.after_utc).filter(t=>Number.isFinite(Date.parse(t))).sort().at(-1)||null;
@@ -3337,7 +3361,7 @@ async function loadSwapHistory(){
     const request=++swapHistoryRequest;swapHistoryBusy=true;swapHistoryMessage='';
     if(data&&currentRoute()==='treasury'&&treasuryView==='swaps')render();
     try{
-        const read=async(file,month)=>{const raw=await freshText(file,true);if(raw.length>GOVERNANCE_ARCHIVE_MAX_BYTES)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');return v;};
+        const read=async(file,month)=>{const v=await readGovernanceArchive(file,true,['daily','wallet_exchange_candidates']);if(v.schema!==1||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');return v;};
         await readPublicationManifest();const recent=await read('governance_daily.json'),months=[...new Set(arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort();
         const reports=[{wallet_exchange_candidates:recent.wallet_exchange_candidates}],loaded=[],missing=[],marks=protocolGnsDayMarks(recent.daily);
         for(const m of months){if(request!==swapHistoryRequest)return;try{const monthly=await read('governance-'+m+'.json',m);reports.push({wallet_exchange_candidates:monthly.wallet_exchange_candidates});protocolGnsDayMarks(monthly.daily,marks);loaded.push(m);}catch{missing.push(m);}}
@@ -8349,7 +8373,7 @@ function showUpdate(){let b=$('update');b.hidden=!(pendingCode||pendingData);b.d
 async function verifyDashboardRelease(target){const html=await freshText('index.html');const script=html.match(/<script\b[^>]*\bsrc=["']app\.js\?v=([\d.]+)["']/i);const css=html.match(/<link\b[^>]*\bhref=["']style\.css\?v=([\d.]+)["']/i);if(!script||script[1]!==target||!css||css[1]!==target)throw Error('Dashboard HTML not ready');const [code,style]=await Promise.all([freshText('app.js?v='+encodeURIComponent(target)),freshText('style.css?v='+encodeURIComponent(target))]);if(!code.includes("const DASHBOARD_VERSION='"+target+"'"))throw Error('Dashboard code not ready');if(!style.includes('/* Dashboard version: '+target+' */'))throw Error('Dashboard styles not ready');}
 async function installDashboardUpdate(){if(!pendingCode||!advertisedVersion||codeUpdateBusy)return;const target=advertisedVersion;codeUpdateBusy=true;codeUpdateWarning='';showUpdate();try{await verifyDashboardRelease(target);if(local||target!==advertisedVersion)return;const url=new URL('index.html',location.href);url.searchParams.set('update',target+'-'+Date.now());url.hash=location.hash;location.replace(url.href);}catch{codeUpdateWarning='Dashboard deployment not ready. Retry later; Refresh still loads published data.';}finally{codeUpdateBusy=false;showUpdate();}}
 let publicationFiles={},publicResponseCache=new Map();
-function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2])|delisting-(?:summary|baselines|cex-daily|dex-depth|execution-quotes|exchange-flows|lp-flows|pol|coverage|manifest))\.json$/.test(file);}
+function isPublicDataset(file){return /^(metrics|metrics-part-[0-9]{4}|governance_audit|governance_daily|governance-\d{4}-(0[1-9]|1[0-2])|governance-(?:recent|\d{4}-(?:0[1-9]|1[0-2]))-part-\d{4}|delisting-(?:summary|baselines|cex-daily|dex-depth|execution-quotes|exchange-flows|lp-flows|pol|coverage|manifest))\.json$/.test(file);}
 // Content-addressed public data only. The current network manifest or split
 // descriptor supplies the expected identity; disk contents are never trusted.
 const PUBLIC_DISK_CACHE='gf-verified-public-v1',PUBLIC_DISK_LIMIT=24000000,PUBLIC_DISK_ENTRIES=512,PUBLIC_DISK_ITEM_LIMIT=12000000;

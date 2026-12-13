@@ -677,3 +677,5 @@ Maintain with each release; distinguish implementation from live verification.
 
 - [x] v6.88: emergency large governance archive transport and parser compatibility (250 MB governance only); other logical bounds unchanged.
 - [ ] Shard historical governance archives and bound browser memory; live deployment verification pending.
+
+- [x] v6.89: support bounded governance archive partitions and selective swap reads.
