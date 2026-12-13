@@ -400,3 +400,9 @@
 - [x] v7.13: 11 sidebar destinations instead of 16; original subroute hashes retained; contextual liquidity, staking and delisting links.
 
 - [x] v7.14: remove eight duplicate Overview navigation links; keep rolling 24h volume visible and defer position diagnostics. Compact-aware route fixture; selective render parity verified. Local Chromium 3-run medians after changes: desktop 126.4 ms, mobile viewport 119.4 ms; no document overflow. No general speed claim.
+
+- [x] v7.15: Shared KPI default availability label; preserve explicit qualifications and genuine zero values. Broader status vocabulary remains pending.
+
+- [x] v7.16: gTrade financials prioritizes selected-period metrics; all-period, earnings, claims and peer tables remain expandable via the existing research mechanism. Existing route retained.
+
+- [x] v7.17: Treasury balances prioritize assets and wallet accounts, defer vault claims, network totals and ApeChain evidence. Link financial claims and current costs; explicitly qualify unavailable selected-period flows.

@@ -729,3 +729,9 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.13: Consolidate sidebar navigation and preserve contextual research access.
 
 - [x] v7.14: Simplify Overview and defer trading diagnostics.
+
+- [x] v7.15: Clarify unavailable headline metrics.
+
+- [x] v7.16: Simplify gTrade financials with progressive disclosure.
+
+- [x] v7.17: Consolidate Treasury balance research and financial cost links.
