@@ -691,3 +691,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.94: Display retained settlement coverage and liquidation input readiness.
 
 - [x] v6.95: Display reviewed development claim classification separately from earnings.
+
+- [x] v6.96: Expose daily capital migration depth and coverage together.
