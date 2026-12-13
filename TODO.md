@@ -715,3 +715,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.06: Display completed historical claim price recovery summaries.
 
 - [x] v7.07: Compare two selected retained matched liquidity snapshots.
+
+- [x] v7.08: Display labelled provider revenue reference in Overview.

@@ -102,3 +102,11 @@ assert.match(run('feeIdentityRecovery([feeFixture])'),/22 \/ 100/);
 assert.match(run('feeIdentityRecovery([feeFixture])'),/64 \/ 64/);
 assert.equal(run('feeIdentityRecovery([{}])'),'');
 assert.equal(run('feeIdentityRecovery([{identity_recovery:{...feeFixture.identity_recovery,queue_resolved:21}}])'),'');
+
+
+assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:26},'30d').reference"),true);
+assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:26},'30d').value"),run("reported30dMultiple(g,'revenue')"));
+assert.equal(run("revenueHeadline({...g,valuation_scope_eligible:false},'30d').value"),null);
+assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:30},'30d').reference"),false);
+assert.equal(run("revenueHeadline(g,'all').reference"),false);
+assert.equal(run("peerRankValue(g,'p_revenue','30d',30)"),null);

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.07';
+const DASHBOARD_VERSION='7.08';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2279,15 +2279,24 @@ function overviewPreviousMultiple(g,p,availability){
     const days=overviewPeriodDays(p),cap=num(g.market_cap),ref=availability.find(x=>x.key==='revenue')?.reference;
     return days&&cap>0&&g.valuation_scope_eligible!==false&&!revenueMultipleUnderReview(g,p)&&ref?.value>0?' · Previous '+mul(cap/(ref.value*365/days))+' ('+ref.from+' – '+ref.to+')': '';
 }
+// Presentation-only fallback; never alter calendar values or peer ranks.
+function revenueHeadline(g,p){
+    const value=overviewRevenueMultiple(g,p);
+    if(value!==null)return {value,label:p==='all'?'Lifetime · not annualized':'Annualized · provider reported',reference:false};
+    if(revenueMultipleUnderReview(g,p))return {value:null,label:'Withheld · provider anomaly',reference:false};
+    const days=overviewPeriodDays(p),coverage=num(g['revenue_coverage_'+p]);
+    const ref=days&&coverage!==null&&coverage>=0&&coverage<days&&overviewFinancialPeriod(g,p).revenue===null?reported30dMultiple(g,'revenue'):null;
+    return {value:ref,label:ref!==null?'Reference only · provider-reported 30d · selected period incomplete': 'Unavailable · revenue window incomplete',reference:ref!==null};
+}
 function overviewPeriodFinancialPanel(g,p,f){
-    const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', multiple=overviewRevenueMultiple(g,p),availability=overviewFinancialAvailability(g,p,f);
+    const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', headline=revenueHeadline(g,p),availability=overviewFinancialAvailability(g,p,f);
     const missing=(key,normal)=>{const r=availability.find(x=>x.key===key);return r?((r.partial?'Partial subtotal · ':'')+(r.count===null?'Coverage unavailable':r.count+'/'+r.days+' days')+' · '+r.source):normal;};
     const display=(key)=>{const r=availability.find(x=>x.key===key);return compact(f[key]??r?.partial?.value??null);};
     return panel('Protocol financials · '+label,'Reported trading metrics; DeFiLlama fees and revenue are not independently verified.',kpis(
         kpi('Trading volume · '+label,display('volume'),missing('volume',f.volumeSource)),
         kpi('Trading fees · '+label,display('fees'),missing('fees',basis+' · DeFiLlama')),
         kpi('Protocol revenue · '+label,display('revenue'),missing('revenue',basis+' · DeFiLlama')),
-        kpi('P / revenue · '+label,mul(multiple),revenueMultipleUnderReview(g,p)?'Withheld · provider anomaly':p==='all'?'Lifetime · not annualized':f.revenue===null?'Unavailable · revenue window incomplete'+overviewPreviousMultiple(g,p,availability):'Annualized · provider reported','Not P/E.'))+
+        kpi('P / revenue · '+label,mul(headline.value),headline.label+(!headline.reference&&headline.value===null&&!revenueMultipleUnderReview(g,p)?overviewPreviousMultiple(g,p,availability):''),'Not P/E. Reference uses provider total30d, not the selected calendar period or peer rankings.'))+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
         (availability.length?researchDetails('overview/revenue-coverage','Financial coverage & previous complete periods',()=>overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)):'')+overviewOwnRevenuePanel(p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }
