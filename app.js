@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.24';
+const DASHBOARD_VERSION='7.27';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1559,27 +1559,27 @@ function activityPositionCounts(){
     const coverage=key=>{const valid=known.filter(r=>r[key]?.observed_rows===r.open_position_count&&activityCount(r[key]?.included_rows)&&r[key].included_rows<=r.open_position_count);return {included:valid.length?valid.reduce((n,r)=>n+r[key].included_rows,0):null,observed:valid.length?valid.reduce((n,r)=>n+r.open_position_count,0):null,chains:valid.length};};
     return {expected,known:known.length,observed,exposure:coverage('position_exposure'),pnl:coverage('open_pnl_estimate')};
 }
-function protocolActivitySections(stats=activityStatistics(data)){
-    const n=currentNativeVolume(), positions=activityPositionCounts(), lookback=activityLookback(stats), avg=stats.windows(lookback), scope=selectedChain==='all'?'Four configured chains':'Selected network: '+chain(selectedChain);
+function protocolActivitySections(stats=activityStatistics(data),showLookback=true){
+    const n=currentNativeVolume();
     const ratio=(left,right,factor)=>left.complete&&right.complete&&right.total>0?left.total/right.total*factor:null;
     const pctCoverage=r=>r.observed>0?pct(r.included/r.observed*100):'—';
     const labels={volume:'Volume',fees:'Fees',revenue:'Revenue'};
-    const positionDetail=r=>fmt(r.included,0)+' / '+fmt(r.observed,0)+' returned rows · '+r.chains+'/'+positions.expected+' networks';
-    const core=panel('Protocol activity · fees, revenue and volume','Global financial totals; rolling official Gains API is separate from completed UTC-day OpenChainBench volume and DeFiLlama fees/revenue. Revenue is not verified holder distribution.',
+
+    const core=()=>panel('Protocol activity · fees, revenue and volume','Global financial totals; rolling official Gains API is separate from completed UTC-day OpenChainBench volume and DeFiLlama fees/revenue. Revenue is not verified holder distribution.',
         '<p class="sub">Global protocol totals · '+(stats.end===null?'Completed-day cutoff unavailable':'Completed UTC days through '+esc(new Date(stats.end-activityDayMs).toISOString().slice(0,10)))+'</p>'+
         kpis(kpi('Rolling 24h volume',compact(n.volume_usd),n.covered_chains+'/4 chains · '+(n.live?'Direct Gains API':'Hourly snapshot')),kpi('Reported activity · 24h',fmt(n.trades,0),'Gains API · not unique traders'),kpi('7D volume',compact(stats.periods[1].values.volume.complete?stats.periods[1].values.volume.total:null),'OpenChainBench'),kpi('7D fees',compact(stats.periods[1].values.fees.complete?stats.periods[1].values.fees.total:null),'DeFiLlama'),kpi('7D revenue',compact(stats.periods[1].values.revenue.complete?stats.periods[1].values.revenue.total:null),'DeFiLlama'),kpi('Volume / reported record',compact(safeRatio(n.volume_usd,n.trades)),'Rolling 24h')));
-    const periodPanel=panel('Period totals & growth','Completed UTC days and provider-reported lifetime counters. Global protocol scope.',
+    const periodPanel=()=>panel('Period totals & growth','Completed UTC days and provider-reported lifetime counters. Global protocol scope.',
         table(['Completed period','Volume','Δ volume','Fees','Δ fees','Revenue','Δ revenue'],stats.periods,r=>[esc(({1:'1 day',7:'7 days',30:'30 days',365:'365 days'})[r.days]),...activityFields.flatMap(k=>[activityCoverageCell(r.values[k]),activityGrowthCell(r.values[k])])])+
         '<p class="sub">Change versus preceding equal-length period, only when both windows are complete. Partial sums are explicitly labelled.</p>'+
         table(['Lifetime counters','Volume · Gains','Fees · DeFiLlama','Revenue · DeFiLlama'],[stats.lifetime],r=>['Reported lifetime',...activityFields.map(k=>activityMoney(r[k]))]));
-    const efficiencyPanel=panel('Average activity & fee efficiency','Observed-day averages and comparable-window efficiency; global protocol scope.',activityLookbackControl()+
+    const efficiencyPanel=()=>{const lookback=activityLookback(stats),avg=stats.windows(lookback);return panel('Average activity & fee efficiency','Observed-day averages and comparable-window efficiency; global protocol scope.',(showLookback?activityLookbackControl():'')+
         table(['Metric','Days observed','Daily avg','7D equiv.','30D equiv.','365D equiv.'],activityFields,k=>[esc(labels[k]),esc(avg[k].observed+' / '+lookback),...[1,7,30,365].map(d=>activityMoney(avg[k].average===null?null:avg[k].average*d))])+
         '<p class="sub">Averages use observed days only; longer equivalents are arithmetic rates, not actual period totals or forecasts.</p>'+
         kpis(kpi('Fees / $1M volume',compact(ratio(avg.fees,avg.volume,1e6)),'Cross-provider estimate'),kpi('Revenue / $1M volume',compact(ratio(avg.revenue,avg.volume,1e6)),'Cross-provider estimate'),kpi('Fee rate',ratio(avg.fees,avg.volume,10000)===null?'—':fmt(ratio(avg.fees,avg.volume,10000),3)+' bps','Cross-provider estimate'),kpi('Revenue / fees',pct(ratio(avg.revenue,avg.fees,100)),'DeFiLlama'))+
-        '<p class="sub">Efficiency requires complete matching UTC windows; volume and fee provider definitions may differ.</p>');
-    const chainPanel=panel('Activity by network','Rolling 24h volume and counts, plus completed 7D fees/revenue. Network selection does not change global totals.',table(['Network','Rolling 24h volume','Reported records','Volume source','7D fees','7D revenue'],filtered(data.chains),c=>{const rows=arr(a().native_volume).filter(r=>r.chain===c.chain&&r.window==='24h'),r=n.live?n.rows.find(x=>x.chain===c.chain):rows.length===1?rows[0]:{},t=num(r?.updated_at_raw),age=t===null?Infinity:(n.live?Date.now():Date.parse(data.observed_at))-(t>=1e12?t:t*1000),ok=age>=-300000&&age<=7200000,f=arr(a().fee_flows_by_chain).find(r=>r.chain===c.chain);return [esc(chain(c.chain)),activityMoney(ok?r.volume_usd:null),fmt(ok?r.trades:null,0),ok?esc(dt(new Date(t>=1e12?t:t*1000).toISOString())):'—',activityMoney(f?.fees_7d),activityMoney(f?.revenue_7d)];}));
-    const positionPanel=panel('Open positions','Backend-returned rows, not a complete global position census. Exposure validation and price-mark coverage are different measures.',kpis(kpi('Returned positions',fmt(positions.observed,0),scope+' · '+positions.known+'/'+positions.expected+' networks'),kpi('Validated exposure rows',pctCoverage(positions.exposure),positionDetail(positions.exposure)))+pnlCoverageDetails(pnlCoverageSummary()));
-    return {core,periodPanel,efficiencyPanel,chainPanel,positionPanel};
+        '<p class="sub">Efficiency requires complete matching UTC windows; volume and fee provider definitions may differ.</p>');};
+    const chainPanel=()=>panel('Activity by network','Rolling 24h volume and counts, plus completed 7D fees/revenue. Network selection does not change global totals.',table(['Network','Rolling 24h volume','Reported records','Volume source','7D fees','7D revenue'],filtered(data.chains),c=>{const rows=arr(a().native_volume).filter(r=>r.chain===c.chain&&r.window==='24h'),r=n.live?n.rows.find(x=>x.chain===c.chain):rows.length===1?rows[0]:{},t=num(r?.updated_at_raw),age=t===null?Infinity:(n.live?Date.now():Date.parse(data.observed_at))-(t>=1e12?t:t*1000),ok=age>=-300000&&age<=7200000,f=arr(a().fee_flows_by_chain).find(r=>r.chain===c.chain);return [esc(chain(c.chain)),activityMoney(ok?r.volume_usd:null),fmt(ok?r.trades:null,0),ok?esc(dt(new Date(t>=1e12?t:t*1000).toISOString())):'—',activityMoney(f?.fees_7d),activityMoney(f?.revenue_7d)];}));
+    const positionPanel=()=>{const positions=activityPositionCounts(),scope=selectedChain==='all'?'Four configured chains':'Selected network: '+chain(selectedChain),positionDetail=r=>fmt(r.included,0)+' / '+fmt(r.observed,0)+' returned rows · '+r.chains+'/'+positions.expected+' networks';return panel('Open positions','Backend-returned rows, not a complete global position census. Exposure validation and price-mark coverage are different measures.',kpis(kpi('Returned positions',fmt(positions.observed,0),scope+' · '+positions.known+'/'+positions.expected+' networks'),kpi('Validated exposure rows',pctCoverage(positions.exposure),positionDetail(positions.exposure)))+pnlCoverageDetails(pnlCoverageSummary()));};
+    return {get core(){return core();},get periodPanel(){return periodPanel();},get efficiencyPanel(){return efficiencyPanel();},get chainPanel(){return chainPanel();},get positionPanel(){return positionPanel();}};
 }
 function reconciledActivityPanel(){
     const rows=filtered(arr(a().granular_volume?.chains)), verified=rows.filter(r=>['count_reconciled','empty_reconciled'].includes(r.activity?.status)&&activityCount(r.activity.activity_records));
@@ -1966,16 +1966,25 @@ function contestPanel(){
 }
 function trading(view=tradingView){
     if(!tradingViews.some(([k])=>k===view))view='overview';
-    const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,tradingViews);
+    const primary=['overview','positions','settlements','financials','history'];
+    const primaryTabs=primary.map(key=>tradingViews.find(([k])=>k===key));
+    const specialist=tradingViews.filter(([key])=>!primary.includes(key));
+    const query=selectedChain==='all'?'':'?chain='+encodeURIComponent(selectedChain);
+    const links=specialist.map(([key,label])=>`<a href="#trading/${esc(key+query)}"${view===key?' aria-current="page"':''}>${esc(key==='open-pnl'?'Open P&L breakdown':label)}</a>`).join(' · ');
+    const heading=head('Trading activity','gTrade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,primaryTabs)+`<p class="sub">More trading analysis: ${links}</p>`;
     const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions and network activity. Global financial totals and historical activity remain global.</p></div>';
     if(view==='settlements')return heading+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+settlementReconciliationPanel()+settlementEventPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
     if(view==='positions')return heading+scoped()+liquidationReadinessPanel(filtered(data.chains))+positionRiskPanel();
     if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)));}
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+settlementReconciliationPanel()+dailyOpenPnlPanel()+traderStakeHistoryPanel('all');
-    const stats=activityStatistics(data), p=protocolActivitySections(stats);
-    if(view==='financials')return heading+p.core+scoped()+p.periodPanel+p.efficiencyPanel+p.chainPanel+dailyPairVolumePanel()+nativeGranularVolume()+reconciledActivityPanel();
+    const stats=activityStatistics(data), p=protocolActivitySections(stats,view!=='financials');
+    if(view==='financials')return heading+p.core+scoped()+p.chainPanel+p.periodPanel+activityLookbackControl()+'<p class="sub">History lookback applies to average activity and daily market research (market history limited to 90 days).</p>'+
+        researchDetails('trading/efficiency','Average activity & fee efficiency',()=>p.efficiencyPanel)+
+        researchDetails('trading/daily-markets','Daily market activity',()=>dailyPairVolumePanel())+
+        researchDetails('trading/rolling-markets','Rolling market volumes & size-model evidence',()=>nativeGranularVolume())+
+        researchDetails('trading/activity-records','Reconciled trading activity records',()=>reconciledActivityPanel());
     if(view==='coverage')return heading+scoped()+p.positionPanel+openPositionCoverage()+revenueReconciliationPanel(stats)+researchDetails('trading/volume-evidence','Volume sources & reconciliation',()=>volumeEvidence());
-    return heading+p.core+traderPnlPanel(true,valuationPeriod,false)+'<p><a href="#timelocks/contests">Trading contests →</a> · <a href="#trading/settlements">Vault settlement comparison →</a></p>'+traderRealizedPnlHistoryPreviewPanel('trading')+scoped()+tradingExposureSummary(true)+'<p class="sub"><a href="#distribution/staking">GNS staked by active traders →</a> · <a href="#trading/history">Historical trader stake →</a></p>';
+    return heading+p.core+traderPnlPanel(true,valuationPeriod,false)+'<p><a href="#timelocks/contests">Trading contests →</a> · <a href="#trading/settlements">Vault settlement comparison →</a></p>'+scoped()+tradingExposureSummary(true)+researchDetails('trading/recent-pnl','Recent trader realized P&L history',()=>traderRealizedPnlHistoryPreviewPanel('trading'))+'<p class="sub"><a href="#distribution/staking">GNS staked by active traders →</a> · <a href="#trading/history">Historical trader stake →</a></p>';
 }
 // Overview owns the combined identified-holdings trend. Detail tabs retain balances and evidence.
 function overviewHoldingsHistory(p=valuationPeriod){

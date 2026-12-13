@@ -749,3 +749,9 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.23: Prioritize custom DEX target calculation.
 
 - [x] v7.24: Defer historical DEX evidence and detailed target results.
+
+- [x] v7.25: Avoid inactive trading activity panel construction.
+
+- [x] v7.26: Simplify trading navigation and retain specialist deep links.
+
+- [x] v7.27: Prioritize current trading exposure and defer market research.

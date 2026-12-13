@@ -26,7 +26,10 @@ assert.match(countHTML,/BTC\/USD/);assert.match(countHTML,/duplicate_identity/);
 const expectations={overview:['Protocol activity · fees, revenue and volume','Current trader exposure'], 'open-pnl':['Current trader exposure','Open PnL by direction','Open PnL by collateral','data-pref="trading/pnl-breakdown"'],settlements:['Trader P&amp;L · vault settlement proxy','Vault P&amp;L counter breakdown'],positions:['Open positions · PnL and risk'],financials:['Period totals &amp; growth','Average activity &amp; fee efficiency','Activity by network','Reconciled trading activity · rolling 72h','Native Gains trading volume by market'],history:['Protocol activity history','Daily vault PnL counter history','Historical open trader P&amp;L'],coverage:['Open market position coverage','Revenue reconciliation','Volume sources &amp; reconciliation']};
 for(const [view,labels] of Object.entries(expectations)){
     const h=run(`trading(${JSON.stringify(view)})`);
-    assert.match(h,new RegExp('data-trading-view="'+view+'" aria-pressed="true"'));
+    assert.equal((h.match(/data-trading-view=/g)||[]).length,5);
+    if(['open-pnl','coverage'].includes(view))assert.match(h,new RegExp('href="#trading/'+view+'(?:\\?chain=[a-z]+)?" aria-current="page"'));
+    else assert.match(h,new RegExp('data-trading-view="'+view+'" aria-pressed="true"'));
+    assert.match(h,/href="#trading\/open-pnl/);assert.match(h,/href="#trading\/coverage/);
     for(const label of labels)assert.ok(h.includes(label),view+': '+label);
     assert.doesNotMatch(h,/Protocol GNS buys &amp; sells|GNS trading flows/);
     assert.equal((h.match(/id="chainFilter"/g)||[]).length,['settlements','history'].includes(view)?0:1,view);
@@ -40,9 +43,16 @@ assert.equal(run('tradingView'),'open-pnl');assert.equal(run('selectedChain'),'b
 assert.equal(run('protocolActivitySections().core+protocolActivitySections().periodPanel+protocolActivitySections().efficiencyPanel'),global);
 assert.match(run('trading()'),/Global financial totals and historical activity remain global/);
 run("tradingView='history'");const globalHealth=run('JSON.stringify(pageHealthRows("trading",0))');run("selectedChain='all'");assert.equal(run('JSON.stringify(pageHealthRows("trading",0))'),globalHealth);run("selectedChain='base';tradingView='open-pnl'");
-assert.match(run('trading("overview")'),/href="#trading\/open-pnl\?chain=base"/);
+assert.match(run('trading("overview")'),/href="#trading\/open-pnl\?chain=base"/);assert.match(run('trading("overview")'),/href="#trading\/coverage\?chain=base"/);
 run("restoreViewHash('#trading/invalid?chain=invalid')");assert.equal(run('tradingView'),'overview');assert.equal(run('selectedChain'),'all');
 run("restoreViewHash('#trading')");assert.equal(run('tradingView'),'overview');
 if(process.argv[2]){run("selectedChain='all'");const positions=get('activityPositionCounts()'),p=get('activityStatistics(data).periods');assert.equal(positions.observed,853);assert.equal(positions.exposure.included,853);assert.equal(positions.pnl.included,509);assert.equal(p[3].values.volume.observed,365);assert.equal(p[3].values.fees.observed,361);assert.equal(p[3].values.revenue.observed,361);console.log('Dec 9 snapshot: exposure 853/853, PnL 509/853; annual volume 365/365, fees and revenue 361/365.');}
+assert.equal(run(`(()=>{const original=activityPositionCounts;let calls=0;activityPositionCounts=()=>{calls++;return original()};try{const p=protocolActivitySections();void p.core;void p.periodPanel;void p.efficiencyPanel;void p.chainPanel;if(calls!==0)throw Error('inactive position panel constructed');void p.positionPanel;return calls;}finally{activityPositionCounts=original;}})()`),1);
+run("lazyResearchActive=true;lazyResearchBodies.clear();uiPrefs.clear()");
+const lazyFin=run('trading("financials")');
+assert.equal((lazyFin.match(/id="activityLookbackDays"/g)||[]).length,1);
+assert.match(lazyFin,/<h2>Activity by network<\/h2>/);assert.match(lazyFin,/<h2>Period totals &amp; growth<\/h2>/);
+for(const [key,title] of [['efficiency','Average activity &amp; fee efficiency'],['daily-markets','Daily market activity'],['rolling-markets','Native Gains trading volume by market'],['activity-records','Reconciled trading activity · rolling 72h']]){assert.ok(lazyFin.includes(`data-lazy-research="trading/${key}"`));assert.ok(!lazyFin.includes(`<h2>${title}</h2>`));const content=run(`lazyResearchBodies.get('trading/${key}').body()`);assert.ok(content.includes(`<h2>${title}</h2>`));assert.doesNotMatch(content,/id="activityLookbackDays"/);}
+run('lazyResearchBodies.clear()');const lazyOverview=run('trading("overview")');assert.match(lazyOverview,/<h2>Current trader exposure<\/h2>/);assert.match(lazyOverview,/data-lazy-research="trading\/recent-pnl"/);assert.doesNotMatch(lazyOverview,/<h2>Recent trader realized P&amp;L history<\/h2>/);assert.match(run(`lazyResearchBodies.get('trading/recent-pnl').body()`),/<h2>Recent trader realized P&amp;L history<\/h2>/);
 console.log('Protocol Activity period, coverage, count reconciliation, sorting and layout tests passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

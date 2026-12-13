@@ -420,3 +420,9 @@
 - [x] v7.23: Promote the custom target calculator before inventory and pool explorer; defer preset depth charts and per-target evidence.
 
 - [x] v7.24: Defer historical liquidity, LP events, swaps and fees; section shortcuts open deferred panels; keep custom target results concise with expandable pool and fixed-fee evidence.
+
+- [x] v7.25: Construct only requested trading activity sections; defer position and efficiency computations until their section is requested. Preserve all accounting calculations.
+
+- [x] v7.26: Reduce trading primary tabs from seven to five, keep Open P&L and coverage as contextual links with network scope and active route state.
+
+- [x] v7.27: Put current Trading exposure ahead of history; defer market activity and fee-efficiency evidence, keep shared lookback visible and scoped.
