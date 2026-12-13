@@ -14,7 +14,7 @@ function openPublication(root){
  const chunks=new Set(),memo=new Map();
  function logical(name){
   assert.match(name,logicalPattern);assert.ok(Object.hasOwn(manifest.files,name));
-  const meta=manifest.files[name];assert.ok(Number.isSafeInteger(meta.bytes)&&meta.bytes>0&&meta.bytes<=50_000_000,'Logical byte limit');
+  const meta=manifest.files[name];assert.ok(Number.isSafeInteger(meta.bytes)&&meta.bytes>0&&meta.bytes<=(name==='governance_daily.json'||/^governance-\d{4}-(?:0[1-9]|1[0-2])\.json$/.test(name)?250_000_000:50_000_000),'Logical byte limit');
   if(!transport)return checked(readSafe(root,name),meta,name);
   const specs=transport[name];assert.ok(Array.isArray(specs)&&specs.length>0&&specs.length<=4096,'Chunk count');
   let total=0;const buffers=[];

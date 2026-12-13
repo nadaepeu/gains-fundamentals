@@ -674,3 +674,6 @@ Maintain with each release; distinguish implementation from live verification.
 - v5.32: Delisting impact report: exact archived baseline coverage, fixed/full-universe DEX sell-depth comparisons, native-quote pre/post CEX hourly medians and linked LP event evidence. Historical RPC baseline reconstruction and fee-inclusive routed execution comparisons remain open.
 
 - [x] v5.91: prioritize delisting deadlines and market readings, group custody and alternative liquidity, defer detailed impact and depth panels, and localize banner cutoffs.
+
+- [x] v6.88: emergency large governance archive transport and parser compatibility (250 MB governance only); other logical bounds unchanged.
+- [ ] Shard historical governance archives and bound browser memory; live deployment verification pending.

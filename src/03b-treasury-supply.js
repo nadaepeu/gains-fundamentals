@@ -211,7 +211,7 @@ async function loadSwapHistory(){
     const request=++swapHistoryRequest;swapHistoryBusy=true;swapHistoryMessage='';
     if(data&&currentRoute()==='treasury'&&treasuryView==='swaps')render();
     try{
-        const read=async(file,month)=>{const raw=await freshText(file,true);if(raw.length>50000000)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');return v;};
+        const read=async(file,month)=>{const raw=await freshText(file,true);if(raw.length>GOVERNANCE_ARCHIVE_MAX_BYTES)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');return v;};
         await readPublicationManifest();const recent=await read('governance_daily.json'),months=[...new Set(arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort();
         const reports=[{wallet_exchange_candidates:recent.wallet_exchange_candidates}],loaded=[],missing=[],marks=protocolGnsDayMarks(recent.daily);
         for(const m of months){if(request!==swapHistoryRequest)return;try{const monthly=await read('governance-'+m+'.json',m);reports.push({wallet_exchange_candidates:monthly.wallet_exchange_candidates});protocolGnsDayMarks(monthly.daily,marks);loaded.push(m);}catch{missing.push(m);}}

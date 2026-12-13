@@ -15,7 +15,7 @@ async function loadDailyGovernance(background=false,inspectOnly=false,useCache=t
     const request=++dailyMovementRequest;
     const selected=dailyMovementMonth;
     try{
-        const parse=raw=>{if(raw.length>50000000)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
+        const parse=raw=>{if(raw.length>GOVERNANCE_ARCHIVE_MAX_BYTES)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
         const recent=parse(await freshText('governance_daily.json',useCache));
         const months=arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m));
         const chosen=months.includes(selected)?selected:'recent';

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='6.87';
+const DASHBOARD_VERSION='6.88';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -2460,7 +2460,7 @@ async function loadDailyGovernance(background=false,inspectOnly=false,useCache=t
     const request=++dailyMovementRequest;
     const selected=dailyMovementMonth;
     try{
-        const parse=raw=>{if(raw.length>50000000)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
+        const parse=raw=>{if(raw.length>GOVERNANCE_ARCHIVE_MAX_BYTES)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!['daily','events','intervals'].every(k=>Array.isArray(v[k])&&v[k].every(r=>r&&typeof r==='object')))throw Error('Invalid archive');return v;};
         const recent=parse(await freshText('governance_daily.json',useCache));
         const months=arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m));
         const chosen=months.includes(selected)?selected:'recent';
@@ -3337,7 +3337,7 @@ async function loadSwapHistory(){
     const request=++swapHistoryRequest;swapHistoryBusy=true;swapHistoryMessage='';
     if(data&&currentRoute()==='treasury'&&treasuryView==='swaps')render();
     try{
-        const read=async(file,month)=>{const raw=await freshText(file,true);if(raw.length>50000000)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');return v;};
+        const read=async(file,month)=>{const raw=await freshText(file,true);if(raw.length>GOVERNANCE_ARCHIVE_MAX_BYTES)throw Error('Archive too large');const v=JSON.parse(raw);if(v.schema!==1||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');return v;};
         await readPublicationManifest();const recent=await read('governance_daily.json'),months=[...new Set(arr(recent.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort();
         const reports=[{wallet_exchange_candidates:recent.wallet_exchange_candidates}],loaded=[],missing=[],marks=protocolGnsDayMarks(recent.daily);
         for(const m of months){if(request!==swapHistoryRequest)return;try{const monthly=await read('governance-'+m+'.json',m);reports.push({wallet_exchange_candidates:monthly.wallet_exchange_candidates});protocolGnsDayMarks(monthly.daily,marks);loaded.push(m);}catch{missing.push(m);}}
@@ -8408,8 +8408,10 @@ const DELISTING_EXPORT_SCHEMA = 1;
 let publicationTransport={},transportWorker=null,transportWorkerFailed=false,transportWorkerId=0;
 const transportPending=new Map(),transportInFlight=new Map();
 const transportStats={networkBytes:0,cacheBytes:0,logicalBytes:0,rawFallbacks:0,workerChunks:0};
-function transportSpec(meta,specs){
-    return !!meta&&/^[a-f0-9]{64}$/.test(meta.sha256)&&Number.isSafeInteger(meta.bytes)&&meta.bytes>0&&meta.bytes<=50000000&&Array.isArray(specs)&&specs.length>0&&specs.length<=4096&&specs.every(s=>s&&/^public-chunk-[a-f0-9]{64}\.gz$/.test(s.file)&&/^[a-f0-9]{64}$/.test(s.sha256)&&Number.isSafeInteger(s.bytes)&&s.bytes>0&&s.bytes<=1000000&&Number.isSafeInteger(s.gzip_bytes)&&s.gzip_bytes>0&&s.gzip_bytes<=1001024)&&specs.reduce((n,s)=>n+s.bytes,0)===meta.bytes;
+const GOVERNANCE_ARCHIVE_MAX_BYTES = 250000000;
+function publicLogicalLimit(file){return file==='governance_daily.json'||/^governance-\d{4}-(?:0[1-9]|1[0-2])\.json$/.test(file)?GOVERNANCE_ARCHIVE_MAX_BYTES:50000000;}
+function transportSpec(meta,specs,file){
+    return !!meta&&/^[a-f0-9]{64}$/.test(meta.sha256)&&Number.isSafeInteger(meta.bytes)&&meta.bytes>0&&meta.bytes<=publicLogicalLimit(file)&&Array.isArray(specs)&&specs.length>0&&specs.length<=4096&&specs.every(s=>s&&/^public-chunk-[a-f0-9]{64}\.gz$/.test(s.file)&&/^[a-f0-9]{64}$/.test(s.sha256)&&Number.isSafeInteger(s.bytes)&&s.bytes>0&&s.bytes<=1000000&&Number.isSafeInteger(s.gzip_bytes)&&s.gzip_bytes>0&&s.gzip_bytes<=1001024)&&specs.reduce((n,s)=>n+s.bytes,0)===meta.bytes;
 }
 function stopTransportWorker(){transportWorkerFailed=true;transportWorker?.terminate();transportWorker=null;for(const p of transportPending.values()){clearTimeout(p.timer);p.reject(Error('Decompression worker unavailable'));}transportPending.clear();}
 async function nativeChunkDecode(packed,bytes){
@@ -8446,7 +8448,7 @@ async function transportChunk(spec){
     })();transportInFlight.set(key,request);try{return await request;}finally{transportInFlight.delete(key);}
 }
 async function transportText(file,meta,specs){
-    if(!transportSpec(meta,specs))throw Error('Invalid compressed descriptor');
+    if(!transportSpec(meta,specs,file))throw Error('Invalid compressed descriptor');
     const out=new Uint8Array(meta.bytes),offsets=[];let offset=0,cursor=0;
     for(const spec of specs){offsets.push(offset);offset+=spec.bytes;}
     async function worker(){while(cursor<specs.length){const i=cursor++,raw=await transportChunk(specs[i]);out.set(raw,offsets[i]);}}
@@ -8458,7 +8460,7 @@ async function transportText(file,meta,specs){
 }
 function diskCacheDiagnostics(){return {...diskReadStats,disabled:diskDisabled,pending:diskPending.size,pendingBytes:diskPendingBytes};}
 function publicationTransferStats(){
-    const files=Object.entries(publicationFiles),unique=new Map();for(const [name,meta] of files){const specs=publicationTransport[name];if(transportSpec(meta,specs))for(const s of specs)unique.set(s.file,s.gzip_bytes);}
+    const files=Object.entries(publicationFiles),unique=new Map();for(const [name,meta] of files){const specs=publicationTransport[name];if(transportSpec(meta,specs,name))for(const s of specs)unique.set(s.file,s.gzip_bytes);}
     const timing=typeof performance!=='undefined'&&typeof performance.getEntriesByType==='function'?performance.getEntriesByType('resource').filter(r=>{try{const u=new URL(r.name);return u.origin===location.origin&&(isPublicDataset(u.pathname.split('/').at(-1))||/^public-chunk-[a-f0-9]{64}\.gz$/.test(u.pathname.split('/').at(-1))||u.pathname.endsWith('/publication.json'));}catch{return false;}}):[];
     return {logical:files.reduce((n,[,m])=>n+(Number.isSafeInteger(m.bytes)?m.bytes:0),0),compressed:unique.size?[...unique.values()].reduce((a,b)=>a+b,0):null,chunks:unique.size,resourceTransfer:timing.length?timing.reduce((n,r)=>n+(r.transferSize||0),0):null,requests:timing.length,...transportStats};
 }
@@ -8468,7 +8470,7 @@ async function freshText(file,useManifest=false,expectedPart=null){
     if(useManifest&&isPublicDataset(file)&&validDiskIdentity(expected,meta?.bytes)){
         const disk=await readDiskPublic(expected,meta.bytes);if(disk!==null){rememberPublicText(file,disk,expected);return disk;}
     }
-    const useTransport=(useManifest||expectedPart&&expectedPart.sha256===expected&&expectedPart.bytes===meta?.bytes)&&transportSpec(meta,publicationTransport[file]);
+    const useTransport=(useManifest||expectedPart&&expectedPart.sha256===expected&&expectedPart.bytes===meta?.bytes)&&transportSpec(meta,publicationTransport[file],file);
     if(useTransport&&globalThis.crypto?.subtle&&typeof DecompressionStream==='function'&&typeof TextDecoder==='function'){try{return await transportText(file,meta,publicationTransport[file]);}catch{transportStats.rawFallbacks++;}}
     const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(file==='publication.json'?4000:20000)});if(!r.ok)throw Error('HTTP '+r.status);
     const raw=await r.text();
@@ -8476,7 +8478,7 @@ async function freshText(file,useManifest=false,expectedPart=null){
     if(isPublicDataset(file)&&!/^metrics-part-/.test(file)&&globalThis.crypto?.subtle){try{const bytes=new TextEncoder().encode(raw),hash=await sha256Text(bytes);rememberPublicText(file,raw,hash);if(hash===expected&&bytes.length===meta?.bytes)void storeDiskPublic(hash,bytes.length,raw);}catch{}}
     return raw;
 }
-async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));publicationTransport=Object.fromEntries(Object.entries(m.transport_v1||{}).filter(([k,v])=>isPublicDataset(k)&&transportSpec(publicationFiles[k],v)));}catch{publicationFiles={};publicationTransport={};}}
+async function readPublicationManifest(){try{const m=JSON.parse(await freshText('publication.json'));if(m.schema!==1||!m.files||!m.files['metrics.json'])throw Error('No manifest');publicationFiles=Object.fromEntries(Object.entries(m.files).filter(([k,v])=>isPublicDataset(k)&&v&&/^[a-f0-9]{64}$/.test(v.sha256)));publicationTransport=Object.fromEntries(Object.entries(m.transport_v1||{}).filter(([k,v])=>isPublicDataset(k)&&transportSpec(publicationFiles[k],v,k)));}catch{publicationFiles={};publicationTransport={};}}
 
 // Preserve raw JSON number tokens when reassembling a download, including integers
 // larger than the browser's safe integer range. The input is already JSON-validated.

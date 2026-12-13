@@ -18,6 +18,16 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'gf-compact-test-'));
  assert.equal(run('transportStats.networkBytes'),[...chunks.values()].reduce((s,b)=>s+b.length,0));
  assert.equal(await run('freshText("metrics.json",true)'),raw.toString());assert.equal(requests.length,3,'in-memory logical cache');
  corrupt=true;run('publicResponseCache.clear()');assert.equal(await run('freshText("metrics.json",true)'),raw.toString());assert.ok(requests.includes('metrics.json'));assert.equal(run('transportStats.rawFallbacks'),1);
+ const large=Buffer.from('{"schema":1,"daily":[],"events":[],"intervals":[],"padding":"'+'x'.repeat(60_000_000)+'"}');
+ const month='governance-2026-12.json',largeSpecs=[];
+ for(let i=0;i<large.length;i+=250000){const p=large.subarray(i,i+250000),gz=zlib.gzipSync(p),file='public-chunk-'+sha(gz)+'.gz';chunks.set(file,gz);fs.writeFileSync(path.join(root,file),gz);largeSpecs.push({file,...identity(p),gzip_bytes:gz.length});}
+ manifest.files[month]=identity(large);manifest.transport_v1[month]=largeSpecs;
+ fs.writeFileSync(path.join(root,'publication.json'),JSON.stringify(manifest));
+ assert.ok(openPublication(root).logical(month).equals(large));
+ corrupt=false;await run('readPublicationManifest()');
+ assert.equal(run('transportSpec(publicationFiles["governance-2026-12.json"],publicationTransport["governance-2026-12.json"],"governance-2026-12.json")'),true);
+ assert.equal(run('transportSpec(publicationFiles["governance-2026-12.json"],publicationTransport["governance-2026-12.json"],"metrics.json")'),false);
+ assert.equal(await run('freshText("governance-2026-12.json",true)'),large.toString());
  const first=specs[0].file;fs.writeFileSync(path.join(root,first),Buffer.alloc(chunks.get(first).length));assert.throws(()=>openPublication(root).logical('metrics.json'),/Checksum/);
  fs.writeFileSync(path.join(root,first),chunks.get(first));const broken=structuredClone(manifest);broken.transport_v1['metrics.json'][0].file='../private';fs.writeFileSync(path.join(root,'publication.json'),JSON.stringify(broken));assert.throws(()=>openPublication(root).logical('metrics.json'),/Invalid chunk filename/);
  console.log('Compact publication: exact reconstruction, worker-compatible gzip decoding, corruption fallback, cache reuse, checksum and path guards passed.');
