@@ -34,3 +34,8 @@ assert.match(run(`independentEarningsReadinessPanel({earnings_coverage:{"7d":{ve
 
 assert.match(run(`claimPriceRecoveryPanel({claim_price_runs:{rows:[{chain:"polygon",status:"completed_observed",completed_at:"2026-12-13T10:00:00Z",attempted:4,stored:2,total_timestamps:10,missing_timestamps:3,time_budget_reached:false}]}})`),/7 \/ 10/);
 assert.doesNotMatch(run(`claimPriceRecoveryPanel({claim_price_runs:{rows:[{chain:"polygon",status:"completed_observed",completed_at:"2026-12-13T10:00:00Z",attempted:4,stored:5,total_timestamps:10,missing_timestamps:3,time_budget_reached:false}]}})`),/7 \/ 10/);
+
+assert.equal(run(`migrationSelectedDepth({}, {}, 'buy')`),null);
+ctx.mk=(gns,pool)=>({pool_shares:[{band:'2',side:'buy',total_gns:gns,observed:1,expected:1,shares:[{chain:'base',pool:'0x'+pool.repeat(40),gns,share_pct:100}]}]});
+assert.equal(run(`migrationSelectedDepth(mk(100,'a'),mk(120,'a'),'buy').delta_gns`),20);
+assert.equal(run(`migrationSelectedDepth(mk(100,'a'),mk(120,'b'),'buy')`),null);

@@ -713,3 +713,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.05: Show priced vault collateral subtotal with explicit coverage.
 
 - [x] v7.06: Display completed historical claim price recovery summaries.
+
+- [x] v7.07: Compare two selected retained matched liquidity snapshots.
