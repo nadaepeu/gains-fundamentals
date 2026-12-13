@@ -88,3 +88,8 @@ assert.equal(run(`realizedPnlWindowSummary({rows:[{value:12},{value:null,partial
 assert.equal(run(`realizedPnlWindowSummary({rows:[{value:null}]}).observedNet`),null);
 assert.equal(run(`realizedPnlWindowSummary({rows:[{value:0}]}).net`),0);
 assert.match(run('dailyTraderCounterPanel()'),/Period net settlement proxy/);
+
+assert.deepEqual(JSON.parse(run(`JSON.stringify(realizedPnlCumulativeRows({rows:[{day:'a',value:12},{day:'b',value:null,partialValue:999},{day:'c',value:-5},{day:'d',value:0}]}).map(r=>r.value))`)),[12,null,7,7]);
+assert.match(run('realizedHistoryPeriod="7";dailyTraderCounterPanel()'),/Last 7 completed UTC days/);
+assert.match(run('dailyTraderCounterPanel()'),/Cumulative realized P&amp;L proxy/);
+assert.match(run('dailyTraderCounterPanel()'),/Incomplete daily coverage/);

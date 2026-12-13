@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.48';
+const DASHBOARD_VERSION='7.49';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -26,6 +26,7 @@ let vaultShareChoice='', vaultSharePeriod='30d';
 let collateralScale='linear', vaultCoveragePeriod='7d', vaultCoverageAxis='focus', vaultCoverageMode='evolving';
 let hourlyCustodyPeriod='1d', hourlyCustodySeriesId='identified_holdings', hourlyCustodyUnit='gns';
 let custodyMetric='staking_exchanges', custodyUnit='gns', vaultHistoryChoice='', distributionHistoryChoice='identified_holdings', distributionHistoryUnit='gns', assetHistoryChoice='conditional_assets_usd', supplyPeriod='all', supplySeries='effective', pairStatusFilter='all', pairAssetFilter='all', newsView='news', pairSearch='', showAllPairs=false;
+let realizedHistoryPeriod='30';
 let activityLookbackDays='90', dailyPairDay='all';
 let marketHistoryMetric='fees', gainsHistoryMetric='fees';
 let marketView='summary', marketCohort='all', marketPeer='hyperliquid-perps', marketMetric='revenue', relativeBasis='reported', relativeMetric='revenue', relativePeer='';

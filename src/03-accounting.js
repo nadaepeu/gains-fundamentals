@@ -1444,12 +1444,21 @@ function realizedPnlWindowCards(history){
     const x=realizedPnlWindowSummary(history), basis=x.covered+' / '+x.days+' fully priced days · end marks';
     return kpis(dollarKpi('Period net settlement proxy',x.net,x.net===null?'Incomplete daily coverage':basis),dollarKpi('Observed net · complete days only',x.observedNet,basis),dollarKpi('Positive daily net changes',x.gains,basis),dollarKpi('Negative daily net changes',x.losses,basis))+'<p class="sub">Positive and negative daily net changes are not gross winning and losing trades. Partial days are excluded from these sums; daily end-mark values are not execution-time settlement USD.</p>';
 }
+// Accumulate fully priced days only. Missing dates remain gaps; never a full-period total.
+function realizedPnlCumulativeRows(history){
+    let total=0;
+    return arr(history?.rows).map(r=>({day:r.day,value:Number.isFinite(r.value)?(total+=r.value):null}));
+}
+function realizedPnlCumulativePanel(history){
+    const x=realizedPnlWindowSummary(history);
+    return panel('Cumulative realized P&L proxy','Running sum of fully priced daily vault counter changes at daily end marks; incomplete dates are omitted, not assumed zero.',kpis(dollarKpi('Observed cumulative change',x.observedNet,x.covered+' / '+x.days+' fully priced days'),dollarKpi('Complete-period change',x.net,x.net===null?'Incomplete daily coverage':'All selected days priced'))+chart('Cumulative observed daily settlement proxy',realizedPnlCumulativeRows(history),'value')+'<p class="sub">The cumulative series restarts at the selected window boundary. Gaps interrupt the line; later points include only fully priced days. This is not lifetime P&amp;L or verified after-fee trader profit.</p>');
+}
 function dailyTraderCounterPanel(){
-    const history=traderRealizedPnlHistorySeries(30);
+    const days=realizedHistoryPeriod==='7'?7:30, history=traderRealizedPnlHistorySeries(days);
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
-    return panel('Daily vault PnL counter history','Last 30 completed UTC days · end-observation USD marks · not verified net trader profit.',
-        kpis(kpi('Fully priced days',fmt(history.fullDays,0)+' / 30','Configured vault scope'),kpi('Recovered boundary days',history.recoveredDays===null?'—':fmt(history.recoveredDays,0)+' / 30','Both endpoints from archive recovery'))+
-        realizedPnlWindowCards(history)+signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+    return panel('Daily vault PnL counter history','Last '+days+' completed UTC days · end-observation USD marks · not verified net trader profit.',
+        selector('realizedHistoryPeriod',[['7','7 days'],['30','30 days']],String(days))+kpis(kpi('Fully priced days',fmt(history.fullDays,0)+' / '+days,'Configured vault scope'),kpi('Recovered boundary days',history.recoveredDays===null?'—':fmt(history.recoveredDays,0)+' / '+days,'Both endpoints from archive recovery'))+
+        realizedPnlWindowCards(history)+signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+realizedPnlCumulativePanel(history)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
         researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults priced','Recovered pairs','Full-scope counter change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.recoveredPairs===null?'—':fmt(r.recoveredPairs,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
         '<p class="sub">Recovered midnight pins preferred; fallback within 15 minutes. Outlined bars: partial subtotals. Not net trader profit.</p>');
 }
@@ -1639,7 +1648,7 @@ function trading(view=tradingView){
     if(view==='settlements')return heading+dailyTraderCounterPanel()+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+settlementReconciliationPanel()+settlementEventPanel()+traderRealizationEvidence()+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
     if(view==='positions')return heading+scoped()+liquidationReadinessPanel(filtered(data.chains))+positionRiskPanel();
     if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)));}
-    if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. P&amp;L series cover 30 completed UTC days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+settlementReconciliationPanel()+dailyOpenPnlPanel()+traderStakeHistoryPanel('all');
+    if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. Realized P&amp;L has a selectable 7- or 30-day window; open P&amp;L covers 30 completed days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+settlementReconciliationPanel()+dailyOpenPnlPanel()+traderStakeHistoryPanel('all');
     const stats=activityStatistics(data), p=protocolActivitySections(stats,view!=='financials');
     if(view==='financials')return heading+p.core+scoped()+p.chainPanel+p.periodPanel+activityLookbackControl()+'<p class="sub">History lookback applies to average activity and daily market research (market history limited to 90 days).</p>'+
         researchDetails('trading/efficiency','Average activity & fee efficiency',()=>p.efficiencyPanel)+
