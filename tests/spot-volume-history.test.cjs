@@ -19,6 +19,8 @@ vm.runInContext(`(()=>{
  check(spotVolumeHistory(w,d(12)).length===0,'Future latest mark');
  check(spotVolumeHistory(w,d(13),2).every(r=>r.history.length===2),'Window bound');
  data={observed_at:d(13)};const html=spotVolumeHistoryPanel(w);
+ check(html.includes('id="spotVolumePeriod"'),'Independent turnover period control');
+ spotVolumePeriod='7';check(spotVolumeHistoryPanel(w).includes('last 7 calendar dates'),'Selected period label');
  check(html.includes('Historical CEX vs DEX turnover')&&html.includes('No combined USD market share')&&!/NaN|Infinity|>undefined</.test(html),'Render and provenance');
 })()`,ctx);
 console.log('Fixed-cohort rolling spot volume: currencies, scope, missing, zero, duplicates, partial, future and rendering passed.');
