@@ -432,3 +432,5 @@
 - [x] v7.29: Replace duplicated fund and liquidity panels on News overview with contextual links; defer older release sections.
 
 - [x] v7.30: Group monitoring diagnostics into expandable evidence sections; retain the recovery summary.
+
+- [x] v7.31: Strengthen keyboard focus, touch targets and reduced-motion support.

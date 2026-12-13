@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.30';
+const DASHBOARD_VERSION='7.31';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -8937,7 +8937,7 @@ $('navToggle').onclick=()=>setMobileNavigation($('navToggle').getAttribute('aria
 let focusPageOnNavigation=false;
 $('nav').addEventListener('click',e=>{const link=e.target.closest('a');if(!link)return;setMobileNavigation(false);if(link.hash===location.hash||(!location.hash&&link.hash==='#overview'))$('content').focus({preventScroll:true});else focusPageOnNavigation=true;});
 $('nav').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('navToggle').getAttribute('aria-expanded')==='true'){setMobileNavigation(false);$('navToggle').focus();}});
-$('navToggle').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('navToggle').getAttribute('aria-expanded')==='true')setMobileNavigation(false);});
+$('navToggle').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('navToggle').getAttribute('aria-expanded')==='true'){e.preventDefault();setMobileNavigation(false);}if(e.key==='ArrowDown'){e.preventDefault();setMobileNavigation(true);($('nav').querySelector('a[aria-current="page"]')||$('nav').querySelector('a'))?.focus();}});
 document.addEventListener('click',e=>{if($('navToggle').getAttribute('aria-expanded')==='true'&&!e.target.closest?.('.rail'))setMobileNavigation(false);});
 $('refresh').onclick=async()=>{await load(true);};$('chartDialog').addEventListener('close',hideChartPoint);
 const themeNames=['synthwave','dark','light'];let currentTheme='dark';
