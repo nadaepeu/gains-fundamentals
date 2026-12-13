@@ -81,3 +81,10 @@ assert.equal(run('traderRealizedPnlHistorySeries().recoveredDays'),1);
 assert.match(run('dailyTraderCounterPanel()'),/Recovered boundary days/);
 ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows[1].recovered_pair_priced_vaults=5;
 assert.equal(run('traderRealizedPnlHistorySeries().recoveredDays'),null);
+
+assert.equal(run(`realizedPnlWindowSummary({rows:[{value:12},{value:-5},{value:0}]}).net`),7);
+assert.equal(run(`realizedPnlWindowSummary({rows:[{value:12},{value:null,partialValue:999},{value:-5}]}).net`),null);
+assert.equal(run(`realizedPnlWindowSummary({rows:[{value:12},{value:null,partialValue:999},{value:-5}]}).observedNet`),7);
+assert.equal(run(`realizedPnlWindowSummary({rows:[{value:null}]}).observedNet`),null);
+assert.equal(run(`realizedPnlWindowSummary({rows:[{value:0}]}).net`),0);
+assert.match(run('dailyTraderCounterPanel()'),/Period net settlement proxy/);

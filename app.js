@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.44';
+const DASHBOARD_VERSION='7.45';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1781,12 +1781,23 @@ function settlementEventPanel(){
         settlementRetainedHistoryPanel(observed)+(observed.length?researchDetails('trading/settlement-event-native','Native amounts and candidate counter residuals',()=>table(['Vault','Sent','Gross received','Post-depletion received','Counter change','Gross residual','Post-depletion residual'],observed,r=>{const w=r.window;return [esc(chain(r.chain)+' / '+r.vault),...['sent_raw','received_raw','received_less_deplete_raw','counter_delta_raw','gross_residual_raw','post_deplete_residual_raw'].map(k=>native(w,k))];})):'')+
         '<p class="sub">Residual = counter change minus (sent − received), calculated separately for gross and post-depletion receipts. A zero residual is arithmetic agreement only; amounts are native collateral and not summed across vaults. No after-fee trader P&amp;L inference.</p>');
 }
+// Aggregate only fully priced calendar days; do not silently bridge gaps.
+function realizedPnlWindowSummary(history){
+    const rows=arr(history?.rows), full=rows.filter(r=>Number.isFinite(r.value));
+    const gains=full.length?full.reduce((n,r)=>n+Math.max(0,r.value),0):null;
+    const losses=full.length?full.reduce((n,r)=>n+Math.min(0,r.value),0):null;
+    return {days:rows.length,covered:full.length,gains,losses,observedNet:full.length?gains+losses:null,net:rows.length&&full.length===rows.length?gains+losses:null};
+}
+function realizedPnlWindowCards(history){
+    const x=realizedPnlWindowSummary(history), basis=x.covered+' / '+x.days+' fully priced days · end marks';
+    return kpis(dollarKpi('Period net settlement proxy',x.net,x.net===null?'Incomplete daily coverage':basis),dollarKpi('Observed net · complete days only',x.observedNet,basis),dollarKpi('Positive daily net changes',x.gains,basis),dollarKpi('Negative daily net changes',x.losses,basis))+'<p class="sub">Positive and negative daily net changes are not gross winning and losing trades. Partial days are excluded from these sums; daily end-mark values are not execution-time settlement USD.</p>';
+}
 function dailyTraderCounterPanel(){
     const history=traderRealizedPnlHistorySeries(30);
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
     return panel('Daily vault PnL counter history','Last 30 completed UTC days · end-observation USD marks · not verified net trader profit.',
         kpis(kpi('Fully priced days',fmt(history.fullDays,0)+' / 30','Configured vault scope'),kpi('Recovered boundary days',history.recoveredDays===null?'—':fmt(history.recoveredDays,0)+' / 30','Both endpoints from archive recovery'))+
-        signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+        realizedPnlWindowCards(history)+signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
         researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults priced','Recovered pairs','Full-scope counter change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.recoveredPairs===null?'—':fmt(r.recoveredPairs,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
         '<p class="sub">Recovered midnight pins preferred; fallback within 15 minutes. Outlined bars: partial subtotals. Not net trader profit.</p>');
 }
