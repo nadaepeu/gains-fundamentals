@@ -92,6 +92,7 @@ assert.match(run('dailyTraderCounterPanel()'),/Period net settlement proxy/);
 assert.deepEqual(JSON.parse(run(`JSON.stringify(realizedPnlCumulativeRows({rows:[{day:'a',value:12},{day:'b',value:null,partialValue:999},{day:'c',value:-5},{day:'d',value:0}]}).map(r=>r.value))`)),[12,null,7,7]);
 assert.match(run('realizedHistoryPeriod="7";dailyTraderCounterPanel()'),/Last 7 completed UTC days/);
 assert.match(run('dailyTraderCounterPanel()'),/Cumulative realized P&amp;L proxy/);
+assert.doesNotMatch(run('dailyTraderCounterPanel()'),/Observed cumulative change|Complete-period change/); // period totals already shown above the chart
 assert.match(run('dailyTraderCounterPanel()'),/Incomplete daily coverage/);
 
 assert.match(run('settlementCalendarPanel()'),/Network settlement breakdown/);

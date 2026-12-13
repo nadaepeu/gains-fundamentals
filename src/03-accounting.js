@@ -1455,8 +1455,7 @@ function realizedPnlCumulativeRows(history){
     return arr(history?.rows).map(r=>({day:r.day,value:Number.isFinite(r.value)?(total+=r.value):null}));
 }
 function realizedPnlCumulativePanel(history){
-    const x=realizedPnlWindowSummary(history);
-    return panel('Cumulative realized P&L proxy','Running sum of fully priced daily vault counter changes at daily end marks; incomplete dates are omitted, not assumed zero.',kpis(dollarKpi('Observed cumulative change',x.observedNet,x.covered+' / '+x.days+' fully priced days'),dollarKpi('Complete-period change',x.net,x.net===null?'Incomplete daily coverage':'All selected days priced'))+chart('Cumulative observed daily settlement proxy',realizedPnlCumulativeRows(history),'value')+'<p class="sub">The cumulative series restarts at the selected window boundary. Gaps interrupt the line; later points include only fully priced days. This is not lifetime P&amp;L or verified after-fee trader profit.</p>');
+    return panel('Cumulative realized P&L proxy','Running sum of fully priced daily vault counter changes at daily end marks; incomplete dates are omitted, not assumed zero.',chart('Cumulative observed daily settlement proxy',realizedPnlCumulativeRows(history),'value')+'<p class="sub">The cumulative series restarts at the selected window boundary. Gaps interrupt the line; later points include only fully priced days. This is not lifetime P&amp;L or verified after-fee trader profit.</p>');
 }
 function dailyTraderCounterPanel(){
     const days=realizedHistoryPeriod==='7'?7:30, history=traderRealizedPnlHistorySeries(days);
