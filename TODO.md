@@ -743,3 +743,9 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.20: Simplify supply overview and defer advanced evidence.
 
 - [x] v7.21: Render only active staking and exchange panels.
+
+- [x] v7.22: Clarify active liquidity navigation.
+
+- [x] v7.23: Prioritize custom DEX target calculation.
+
+- [x] v7.24: Defer historical DEX evidence and detailed target results.

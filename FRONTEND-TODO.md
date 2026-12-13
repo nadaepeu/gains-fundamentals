@@ -414,3 +414,9 @@
 - [x] v7.20: Supply overview prioritizes current network inventory and selected history; defer circulation reconciliation, holdings and advanced legacy evidence with existing research controls.
 
 - [x] v7.21: Render staking, gGNS and CEX panels only on active routes; defer trader staking evidence and avoid hidden chart construction.
+
+- [x] v7.22: Mark the active liquidity, staking or exchange-accessibility domain, including nested legacy routes.
+
+- [x] v7.23: Promote the custom target calculator before inventory and pool explorer; defer preset depth charts and per-target evidence.
+
+- [x] v7.24: Defer historical liquidity, LP events, swaps and fees; section shortcuts open deferred panels; keep custom target results concise with expandable pool and fixed-fee evidence.
