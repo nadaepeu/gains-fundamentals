@@ -456,3 +456,7 @@
 - [x] v7.41: Display configured previous-team wallet balances. Live publication validation pending.
 
 - [x] v7.52: Compact revenue review and deferred recovery charts. Live publication validation pending.
+
+- [x] v7.53: Use Gains trade display terminology; preserve provider IDs and source URLs.
+
+- [x] v7.54: Historical rolling CEX and DEX turnover by fixed latest-report cohort, with native currency separation and coverage.

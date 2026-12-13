@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.53';
+const DASHBOARD_VERSION='7.54';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -7763,13 +7763,46 @@ function spotOverviewComparison(depth,rows=[]){
     const quotes=x=>Object.entries(x.quotes||{}).map(([k,v])=>vaultAmount(v,k)).join(' · ')||'—';
     return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'],side=>{const c=depth['CEX'+side],d=depth['DEX'+side];return [side==='buy'?'Buy cost · +'+depth.band+'%':'Sale proceeds · −'+depth.band+'%',quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band)+spotDexCoveragePanel(rows,depth.band)+researchDetails('distribution/spot-cex-contributions','Individual CEX contributions',()=>spotVenueContributions(rows,'CEX',depth.band))+researchDetails('distribution/spot-dex-contributions','Individual DEX pool contributions',()=>spotVenueContributions(rows,'DEX',depth.band)):''));
 }
+// Fixed latest-report cohorts prevent changing market coverage from appearing as turnover changes.
+// Rolling 24h snapshots are observations, never additive daily trading volume.
+function spotVolumeHistory(w,anchor,days=30){
+    const end=Date.parse(anchor);if(!Number.isFinite(end)||!Number.isSafeInteger(days)||days<1||days>365)return [];
+    const cutoff=Math.floor(end/86400000)*86400000-(days-1)*86400000;
+    const core=r=>['arbitrum','base','polygon','megaeth'].includes(r?.chain);
+    const cexKey=r=>typeof r?.venue==='string'&&r.venue&&typeof r.quote_currency==='string'&&r.quote_currency?JSON.stringify([r.venue,r.quote_currency]):null;
+    const dexKey=r=>core(r)&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null;
+    const latest=Date.parse(w?.observed_at),validLatest=Number.isFinite(latest)&&latest<=end;
+    if(!validLatest)return [];
+    const cex=arr(w.ticker_rows),dex=arr(w.dex_volume_pools).filter(core);
+    const currencies=[...new Set(cex.filter(cexKey).map(r=>r.quote_currency))].sort();
+    const definitions=[...currencies.map(currency=>({type:'CEX',currency,raw:cex.filter(r=>r.quote_currency===currency),key:cexKey,fields:['status','volume_quote'],get:r=>r.status==='observed'?r.volume_quote:null})),{type:'DEX',currency:'USD',raw:dex,key:dexKey,fields:['reported_volume_24h_usd'],get:r=>r.reported_volume_24h_usd}];
+    const marks=delistingMarks([...arr(w.history),w],false,anchor).filter(r=>Date.parse(r.day)>=cutoff);
+    return definitions.map(def=>{
+        const keys=new Set(def.raw.map(def.key).filter(Boolean)),expected=keys.size;
+        const history=marks.map(r=>{
+            const raw=def.type==='CEX'?arr(r.ticker_rows):arr(r.dex_volume_pools).filter(core);
+            const rows=uniqueSpotObservations(raw.filter(x=>keys.has(def.key(x))),def.key,def.fields),observed=observedSpotSum(rows,def.get);
+            const complete=expected>0&&observed.read===expected&&Number.isFinite(observed.value);
+            return {day:r.day,observed_at:r.observed_at,read:observed.read,expected,subtotal:Number.isFinite(observed.value)?observed.value:null,value:complete?observed.value:null};
+        });
+        return {type:def.type,currency:def.currency,expected,history};
+    }).filter(r=>r.expected>0);
+}
+function spotVolumeHistoryPanel(w){
+    const series=spotVolumeHistory(w,data.observed_at),amount=(n,c)=>num(n)===null?'—':compactAmountLabel(n)+' '+c;
+    if(!series.length)return panel('Historical CEX vs DEX turnover','Rolling 24h reports; not summed across days.','<p class="empty">No eligible current volume reporting cohort.</p>');
+    return panel('Historical CEX vs DEX turnover','Latest retained rolling 24h observation per date, last 30 calendar dates. Fixed latest-report cohort by currency or DEX pool; not the entire market.',
+        '<p class="sub">CEX quote currencies are not assumed to be USD. DEX reports may include routed trades more than once. No combined USD market share is calculated. Only fully observed cohort totals are plotted; missing readings are not zero.</p>'+table(['Series','Latest observation','Reporting coverage','Complete cohort dates','Complete amount','Observed subtotal'],series,r=>{const x=r.history.at(-1);return [esc(r.type+' · '+r.currency),esc(x?dt(x.observed_at):'—'),x?x.read+'/'+r.expected:'—',r.history.filter(d=>d.value!==null).length+'/'+r.history.length,esc(amount(x?.value,r.currency)),esc(amount(x?.subtotal,r.currency))];})+
+        chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+
+        researchDetails('comparison/volume-coverage','Historical volume reporting coverage',()=>table(['Date','Series','Markets / pools observed','Complete amount','Observed subtotal'],series.flatMap(r=>r.history.map(x=>({...x,type:r.type,currency:r.currency}))).sort((a,b)=>b.day.localeCompare(a.day)||a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)),r=>[esc(r.day.slice(0,10)),esc(r.type+' · '+r.currency),r.read+'/'+r.expected,esc(amount(r.value,r.currency)),esc(amount(r.subtotal,r.currency))])));
+}
 function gnsSpotComparisonPage(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=spotOverviewRows(),depth=crossVenueDepthSummary(rows).find(r=>r.band===Number(spotOverviewBand));
     const books=arr(d.exchange_depth?.rows),profiles=dexPoolProfiles(rs=>dexScope(rs,'all'));
     return head('GNS markets','CEX vs DEX · Global observed CEX books and four core-chain DEX pools.')+distributionSectionTabs('comparison')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+
         `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+
-        selectedVenueHistoryPanel()+researchDetails('comparison/all-bands','All current depth bands & liquidity health',()=>crossVenueDepthPanel(books,profiles,'Four core chains',false))+
+        selectedVenueHistoryPanel()+spotVolumeHistoryPanel(w)+researchDetails('comparison/all-bands','All current depth bands & liquidity health',()=>crossVenueDepthPanel(books,profiles,'Four core chains',false))+
         researchDetails('comparison/fixed-sell','Equal-input sell execution by venue',()=>fixedSellComparisonPanel(d));
 }
 function gnsSpotMarketsOverview(){
