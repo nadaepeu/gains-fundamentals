@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.56';
+const DASHBOARD_VERSION='7.57';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -8681,7 +8681,7 @@ function pageHealthStatus(rows){return rows.length>0&&rows.every(r=>!healthNeeds
 function renderPage(route){
     const rows=pageHealthRows(route),ok=pageHealthStatus(rows),issues=rows.filter(r=>healthNeedsAttention(r)).length;
     const top=`<button type="button" class="page-health-indicator ${ok?'positive':'negative'}" aria-label="Data health: ${ok?'checks passed':issues+' checks need attention'}" title="${ok?'Data health checks passed':issues+' data health checks need attention'}" aria-controls="page-data-health" aria-expanded="false" data-page-health>${ok?'✓':'×'}</button>`;
-    const bottom=`<details id="page-data-health" class="panel page-data-health" data-health-route="${esc(route)}"><summary><span>Data health</span><small>${issues?issues+' checks need attention':'Reported checks passed'}</small></summary><div class="page-health-body"><p class="sub">Coverage and freshness, not vault solvency or proof of complete history.</p>`+'<p class="sub">'+esc(healthSummary(rows))+'</p>'+healthRowsTable(rows)+(route==='sources'?publicationQualityPanel()+sourceHealthPanel()+dataFreshnessPanel()+collectionIntegrityPanel()+marketHealthPanel(['financial','benchmark','matrix','news']):'')+'</div></details>';
+    const bottom=`<details id="page-data-health" class="panel page-data-health" data-health-route="${esc(route)}"><summary><span>Data health</span><small>${issues?issues+' checks need attention':'Reported checks passed'}</small></summary><div class="page-health-body"><p class="sub">Coverage and freshness, not vault solvency or proof of complete history.</p>`+'<p class="sub">'+esc(healthSummary(rows))+'</p>'+healthRowsTable(rows)+(route==='sources'?researchDetails('sources/publication-quality','Publication-time quality and integrity',()=>publicationQualityPanel()+collectionIntegrityPanel())+researchDetails('sources/source-freshness','Detailed source freshness and coverage',()=>sourceHealthPanel()+dataFreshnessPanel()):'')+'</div></details>';
     const page=renderers[route]().replace('</h1>',top+'</h1>');
     return page+(overviewMetricsOnly?'<p class="sub deferred-metrics-note">Page-specific data loaded. Other datasets are fetched when needed; full JSON remains available.</p>':'')+bottom;
 }
