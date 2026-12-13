@@ -721,3 +721,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v7.09: Consistent revenue reference and coverage in Market Benchmarks.
 
 - [x] v7.10: Display reported DEX pool universe changes.
+
+- [x] v7.11: Display retained pool discovery change history.

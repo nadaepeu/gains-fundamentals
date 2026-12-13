@@ -45,3 +45,10 @@ assert.match(run('poolUniversePanel(poolReport)'),/Missing/);
 assert.match(run('poolUniversePanel(poolReport)'),/0xaaaa/);
 ctx.poolReport.after_count=2;assert.match(run('poolUniversePanel(poolReport)'),/No comparable/);
 assert.match(run('poolUniversePanel(null)'),/No comparable/);
+
+ctx.poolReport.after_count=1;
+assert.match(run('poolUniverseHistoryPanel([poolReport])'),/0xaaaa/);
+assert.match(run('poolUniverseHistoryPanel([poolReport,poolReport])'),/Retained pool discovery changes/);
+ctx.poolReport.after_count=2;
+assert.match(run('poolUniverseHistoryPanel([poolReport])'),/No retained pool discovery changes/);
+assert.match(run('poolUniverseHistoryPanel(null)'),/No retained pool discovery changes/);
