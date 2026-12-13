@@ -6,3 +6,7 @@ ctx.e={h:{daily_candidates:[{day:'2026-01-03',claims:1,development_dai_raw:'2',g
 assert.equal(run('developmentDailyHistory(e,Date.parse("2026-02-01")/1000)[1].cumulative_raw'),'5');
 assert.equal(run('e.h.daily_candidates[0].development_dai_raw="4";developmentDailyHistory(e,Date.parse("2026-02-01")/1000)'),null);
 console.log('Daily development claim reconciliation passed');
+
+ctx.snapshot={aggregates:{development_fee_claims:{status:'observed',asset:'asset',retained_candidates:2,historical_reference_valuation:{source:'https://coins.llama.fi',coin:'polygon:asset',claims:2,valued_claims:1,missing_price_claims:1,observed_development_usd:'9.5'}}}};
+assert.match(run('data=snapshot;historicalClaimValuationPanel()'),/9\.5/);
+assert.match(run('reviewedCostComponentsPanel({earnings_coverage:{}})'),/Only complete operator-reviewed days/);
