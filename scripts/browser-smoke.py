@@ -75,7 +75,13 @@ def main():
                         page.locator('[data-distribution-view="all"]').click()
                         expect(page.locator('#distributionHistoryChoice')).to_have_count(0)
                         expect(page.locator('#spotOverviewBand')).to_be_visible()
+                        expect(page.get_by_role('heading', name='Spot liquidity comparison', exact=True)).to_have_count(0)
+                        page.locator('[data-distribution-view="comparison"]').click()
                         expect(page.get_by_role('heading', name='Spot liquidity comparison', exact=True)).to_be_visible()
+                        expect(page.get_by_role('heading', name='Historical CEX vs DEX turnover', exact=True)).to_be_visible()
+                        expect(page.locator('#spotVolumePeriod')).to_be_visible()
+                        page.locator('#spotVolumePeriod').select_option('7')
+                        expect(page.locator('#spotVolumePeriod')).to_have_value('7')
                     if section == 'news':
                         page.locator('[data-news-view="funds"]').click()
                         expect(page.locator('#fundNewsDate')).to_be_visible()

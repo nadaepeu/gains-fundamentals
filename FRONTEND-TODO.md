@@ -474,3 +474,5 @@
 - [x] v7.60: Group individual wallet reads and development claim evidence. Live publication validation pending.
 
 - [x] v7.61: Independent historical turnover period control. Live publication validation pending.
+
+- [x] v7.62: Update browser smoke coverage for dedicated CEX vs DEX comparison and turnover controls. Live publication validation pending.
