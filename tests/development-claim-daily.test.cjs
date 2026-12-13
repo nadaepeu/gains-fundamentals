@@ -30,3 +30,8 @@ assert.equal(run('migrationConcentrationSeries([{day:"2026-01-01"}],"buy")[0].va
 
 assert.match(run('data=snapshot;historicalClaimValuationPanel()'),/Price coverage/);
 assert.match(run('independentEarningsReadinessPanel({earnings_coverage:{"30d":{verified_earnings_days:21}}})'),/Missing verified days/);
+
+assert.match(run('rekuWatchPanel({})'),/Reku GNS\/IDR/);
+assert.equal(run('rekuStatusValue({status:"unavailable",services:{sell:"offline"}},"sell")'),"Unavailable");
+assert.equal(run('rekuStatusValue({status:"observed",services:{withdraw:"active"}},"withdraw")'),"Active");
+assert.match(run('rekuWatchPanel({reku:{service_status:{status:"unavailable"},last_observed_service_status:{status:"observed",services:{withdraw:"active"}}}})'),/Last successful observation/);

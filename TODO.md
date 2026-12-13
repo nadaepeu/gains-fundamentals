@@ -699,3 +699,5 @@ Maintain with each release; distinguish implementation from live verification.
 - [x] v6.98: Show historical claim price coverage and missing verified earnings days.
 
 - [x] v6.99: Preserve native GNS exposure and label partial asset valuations.
+
+- [x] v7.00: Add Reku delisting schedule and reported service availability.
