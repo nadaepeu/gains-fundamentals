@@ -466,3 +466,5 @@
 - [x] v7.56: Group matched-date reconciliation and latest-day revenue evidence. Live publication validation pending.
 
 - [x] v7.57: Consolidate source diagnostics and remove repeated market health table. Live publication validation pending.
+
+- [x] v7.58: Keep realized P&L prominent and group settlement audit evidence. Live publication validation pending.
