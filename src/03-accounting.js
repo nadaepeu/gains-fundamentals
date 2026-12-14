@@ -2003,6 +2003,26 @@ function reconciliationGapDates(raw,from,to){
     const dates=[...new Set(raw.filter(d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>=from&&d<to&&Number.isFinite(Date.parse(d))&&new Date(Date.parse(d)).toISOString().slice(0,10)===d))].sort();
     return dates.length===0?(raw.length?'—':'None'):esc(dates.join(', '));
 }
+// A daily breakdown is optional on older snapshots. Reject the entire metric
+// detail if its dates, amount types, counts or totals disagree with the summary.
+function matchedFeeDailyRows(v,from,to,days){
+    const n=v?.matched_days,raw=v?.matched_daily;
+    if(!Number.isSafeInteger(n)||n<1||n>days||![v.provider_days,v.proxy_days].every(k=>Number.isSafeInteger(k)&&k>=n&&k<=days)||!Array.isArray(raw)||raw.length!==n)return null;
+    const seen=new Set(),rows=[];
+    for(const x of raw){
+        const d=x?.day,a=observedFeeAmount(x?.provider_usd),b=observedFeeAmount(x?.proxy_usd);
+        if(typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<from||d>=to||!Number.isFinite(Date.parse(d))||new Date(Date.parse(d)).toISOString().slice(0,10)!==d||seen.has(d)||a===null||b===null)return null;
+        seen.add(d);rows.push({day:d,provider:a,proxy:b});
+    }
+    const close=(a,b)=>a!==null&&Number.isFinite(b)&&Math.abs(a-b)<=Math.max(1e-8,Math.abs(a)*1e-12);
+    if(!close(observedFeeAmount(v.provider_matched_usd),rows.reduce((n,x)=>n+x.provider,0))||!close(observedFeeAmount(v.proxy_matched_usd),rows.reduce((n,x)=>n+x.proxy,0)))return null;
+    return rows.sort((a,b)=>b.day.localeCompare(a.day));
+}
+function matchedFeeDailyPanel(w,days){
+    const groups=['fees','revenue'].map(k=>({name:k==='fees'?'Trading fees':'Protocol revenue',rows:matchedFeeDailyRows(w[k],w.from_utc,w.to_exclusive_utc,days)}));
+    if(!groups.some(g=>g.rows))return '';
+    return '<p class="sub">Individual matched dates only. A higher provider amount can reflect unindexed events or a different scope; a higher independent proxy can reflect allocation or scope differences. Neither is a verified missing payment.</p>'+groups.map(g=>'<h4>'+esc(g.name)+'</h4>'+(g.rows?table(['Date','Provider USD','Independent proxy USD','Comparison'],g.rows,x=>[esc(x.day),esc(observedFeeDisplay(x.provider)),esc(observedFeeDisplay(x.proxy)),x.provider>x.proxy?'Provider higher':x.provider<x.proxy?'Independent proxy higher':'Equal observed amounts']):'<p class="sub">Daily matched amounts unavailable.</p>')).join('');
+}
 function matchedFeeComparison(r,day,p){
     const spec={'1d':['day',1],'7d':['week',7],'30d':['month',30],'365d':['year',365],all:['all',null]}[p];
     const q=r?.date_matched_comparison;
@@ -2017,7 +2037,7 @@ function matchedFeeComparison(r,day,p){
         return {name:k==='fees'?'Trading fees':'Protocol revenue',provider,proxy,counts:valid?counts:null,dates:[...new Set(dates)],review:valid&&provider!==null&&proxy!==null&&v.status==='scope_review'&&dates.length>0&&dates.length<=counts[2]};
     });
     const review=rows.some(x=>x.review);
-    return '<h3>Same-date reconciliation · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(w.from_utc)+' to '+esc(day)+' · '+days+' calendar days searched. '+(requested===null||requested>90?'Limited to the last 90 completed days of public independent history; not the full selected period. ':'')+'Only dates with amounts from both sources enter these subtotals. Matched dates do not imply complete event coverage.</p>'+(review?'<p class="negative"><strong>Scope review required:</strong> independent partial proxy exceeds provider amount on at least one matched day. Not a verified discrepancy.</p>':'')+table(['Metric','Provider days','Independent days','Matched days','Provider · matched USD','Independent · matched USD','Matched date coverage','Review dates'],rows,x=>[esc(x.name),...(x.counts||[null,null,null]).map(n=>n===null?'—':esc(n+' / '+days)),esc(observedFeeDisplay(x.provider)),esc(observedFeeDisplay(x.proxy)),x.counts?pct(100*x.counts[2]/days):'—',x.review?esc(x.dates.join(', ')):'—'])+researchDetails('revenue/reconciliation-gaps','Missing comparison dates',()=>table(['Metric','Provider only','Independent only','Missing from both'],['fees','revenue'],k=>[esc(k),...['provider_only_dates','proxy_only_dates','missing_both_dates'].map(f=>reconciliationGapDates(w[k]?.[f],w.from_utc,w.to_exclusive_utc))]))+'<p class="sub">Historical ABI, economic allocation and full chain coverage are unverified. These subtotals are not used in rankings or valuation multiples.</p>';
+    return '<h3>Same-date reconciliation · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(w.from_utc)+' to '+esc(day)+' · '+days+' calendar days searched. '+(requested===null||requested>90?'Limited to the last 90 completed days of public independent history; not the full selected period. ':'')+'Only dates with amounts from both sources enter these subtotals. Matched dates do not imply complete event coverage.</p>'+(review?'<p class="sub"><strong>Scope review required:</strong> independent partial proxy exceeds provider amount on at least one matched day. Not a verified discrepancy.</p>':'')+table(['Metric','Provider days','Independent days','Matched days','Provider · matched USD','Independent · matched USD','Matched date coverage','Review dates'],rows,x=>[esc(x.name),...(x.counts||[null,null,null]).map(n=>n===null?'—':esc(n+' / '+days)),esc(observedFeeDisplay(x.provider)),esc(observedFeeDisplay(x.proxy)),x.counts?pct(100*x.counts[2]/days):'—',x.review?esc(x.dates.join(', ')):'—'])+(rows.some((x,i)=>x.counts&&Array.isArray(w[['fees','revenue'][i]]?.matched_daily)&&x.counts[2]>0)?researchDetails('revenue/matched-daily','Matched daily amounts',()=>matchedFeeDailyPanel(w,days)):'')+researchDetails('revenue/reconciliation-gaps','Missing comparison dates',()=>table(['Metric','Provider only','Independent only','Missing from both'],['fees','revenue'],k=>[esc(k),...['provider_only_dates','proxy_only_dates','missing_both_dates'].map(f=>reconciliationGapDates(w[k]?.[f],w.from_utc,w.to_exclusive_utc))]))+'<p class="sub">Historical ABI, economic allocation and full chain coverage are unverified. These subtotals are not used in rankings or valuation multiples.</p>';
 }
 const FEE_COMPONENT_LABELS={governance:'Governance',vault:'Vault rewards',gns_otc:'GNS OTC',referral:'Referral',trigger:'Trigger',borrowing:'Borrowing'};
 function feeComponentCounts(x,k){

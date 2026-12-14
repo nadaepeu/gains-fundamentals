@@ -113,3 +113,14 @@ assert.equal(run("peerRankValue(g,'p_revenue','30d',30)"),null);
 assert.match(run("revenueHeadline(g,'30d').label"),/Reference only/);
 assert.equal(run("revenueHeadline({...g,reported_revenue_30d:0},'30d').value"),null);
 assert.match(src,/function marketSummary\(\)[^\n]+headline=revenueHeadline\(g,p\)/);
+
+// Optional daily breakdown is not a verified discrepancy; malformed rows fail closed.
+run(`var dailyMatch={from_utc:'2026-12-06',to_exclusive_utc:'2026-12-09',fees:{provider_days:2,proxy_days:2,matched_days:2,provider_matched_usd:'520',proxy_matched_usd:'795.92',matched_daily:[{day:'2026-12-07',provider_usd:'100',proxy_usd:'0'},{day:'2026-12-08',provider_usd:'420',proxy_usd:'795.92'}]}}`);
+assert.match(run('matchedFeeDailyPanel(dailyMatch,3)'),/Provider higher/);
+assert.match(run('matchedFeeDailyPanel(dailyMatch,3)'),/Independent proxy higher/);
+assert.match(run('matchedFeeDailyPanel(dailyMatch,3)'),/Neither is a verified missing payment/);
+assert.match(run('matchedFeeDailyPanel(dailyMatch,3)'),/795\.92/);
+assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,provider_matched_usd:"521"},dailyMatch.from_utc,dailyMatch.to_exclusive_utc,3)'),null);
+assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,matched_daily:[dailyMatch.fees.matched_daily[0],dailyMatch.fees.matched_daily[0]]},dailyMatch.from_utc,dailyMatch.to_exclusive_utc,3)'),null);
+assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,matched_daily:[{...dailyMatch.fees.matched_daily[0],day:"2026-12-09"},dailyMatch.fees.matched_daily[1]]},dailyMatch.from_utc,dailyMatch.to_exclusive_utc,3)'),null);
+assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,matched_daily:undefined},dailyMatch.from_utc,dailyMatch.to_exclusive_utc,3)'),null);

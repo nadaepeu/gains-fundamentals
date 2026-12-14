@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.07: show validated matched daily provider and independent fee/revenue amounts; distinguish both comparison directions without implying loss or verified discrepancy.
+
 - 8.06: show development recipient coverage by count and DAI value; enforce validated-capital-only OC in treasury and clearly label priced subtotals when full accounting is unavailable.
 
 - 8.04: Surface the Base Protocol Treasury candidate (Pending confirmation) in the treasury asset overview and account directory; keep pinned direct balances and NFT count separate from ownership-confirmed assets. LP principal, transaction history and actual ownership verification remain pending.
