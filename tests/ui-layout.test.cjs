@@ -144,6 +144,7 @@ assert.equal(run('vaultCoverageMode'),'evolving');
 assert.ok(run('vaultCoverageMode="current";liveVaultPanel()').includes('data-vault-coverage="current" aria-pressed="true"'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Cash / LP claims aggregate coverage</h2>'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Cash / LP claims coverage history ·'));
+assert.ok(run('liveVaultPanel()').includes('<h2>Cash / capital coverage history ·'));
 assert.ok(run('liveVaultPanel()').includes('Linear axis'));
 assert.ok(run('vaultCoverageMode="epoch";liveVaultPanel()').includes('data-vault-coverage="epoch" aria-pressed="true"'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch aggregate coverage</h2>'));

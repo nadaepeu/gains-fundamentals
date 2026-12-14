@@ -15,6 +15,18 @@ ctx.v.lp_claims='99';assert.equal(series().at(-1).day.slice(0,10),'2026-12-04');
 ctx.v.lp_claims='19';ctx.history.hourly=[{hour:'2026-12-07T12:00:00Z',vaults:{[key]:mark('2026-12-07',7,'19','25')}}];
 assert.equal(series('24h').length,1);assert.equal(series('24h')[0].claims,19);
 ctx.snapshot={observed_at:'2026-12-07T13:00:00Z',aggregates:{vault_coverage_history:ctx.history}};
+// Validated capital history: use only the same pinned native amounts.
+ctx.v.accounting={status:'formula_matched',capital_basis_units:'40'};
+ctx.history.daily=[row('2026-12-01',mark('2026-12-01',1,'10','20',{reward_capital_basis_units:'40'})),row('2026-12-02',mark('2026-12-02',2,'10','0',{reward_capital_basis_units:'20'})),row('2026-12-03',mark('2026-12-03',3,'10','20',{reward_capital_basis_units:'0'})),row('2026-12-04',mark('2026-12-04',4,'10','20')),row('2026-12-05',mark('2026-12-05',5,'10','20',{reward_capital_basis_units:'40',asset_decimals:18})),row('2026-12-06',mark('2026-12-06',6,'10','20',{reward_capital_basis_units:'40'})),row('2026-12-06',mark('2026-12-06',6,'10','20',{reward_capital_basis_units:'50'})),row('2026-12-07',mark('2026-12-07',7,'19','25',{reward_capital_basis_units:'40'}))];
+ctx.history.hourly=[{hour:'2026-12-07T12:00:00Z',vaults:{[key]:mark('2026-12-07',7,'19','25',{reward_capital_basis_units:'40'})}}];
+ctx.snapshot.vaults=[ctx.v];run('data=snapshot');
+const coverage=period=>JSON.parse(run(`JSON.stringify(currentCoverageSeries(v,'${period}','capital'))`));
+assert.deepEqual(coverage('30d').map(r=>[r.day.slice(0,10),r.value]),[['2026-12-01',50],['2026-12-02',0],['2026-12-07',62.5]]);
+assert.equal(coverage('7d').length,1);assert.equal(coverage('24h')[0].value,62.5);
+ctx.v.accounting.capital_basis_units='41';assert.equal(coverage('7d').length,0); // conflicting same-block capital
+ctx.v.accounting={status:'formula_mismatch',capital_basis_units:'41'};assert.equal(coverage('7d')[0].value,62.5);
+ctx.history.hourly=[];assert.equal(coverage('7d').length,0); // no legacy or mismatched formula substitute
+ctx.v.accounting={status:'formula_matched',capital_basis_units:'40'};ctx.v.cash='25';assert.equal(coverage('7d')[0].value,62.5);
 const html=run('data=snapshot;vaultCapitalPeriod="7d";vaultCapitalHistoryPanel([v],true)');
 assert.match(html,/Staked vault capital history/);assert.match(html,/Staked collateral/);assert.match(html,/Physical backing history/);assert.match(html,/USDC/);assert.doesNotMatch(html,/Logarithmic|100%/);
 console.log('Native capital history: exact pin, missing vs zero, conflicts, future dates, hourly and daily, linear charts passed.');

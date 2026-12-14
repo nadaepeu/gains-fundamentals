@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.73';
+const DASHBOARD_VERSION='7.74';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -5375,7 +5375,12 @@ function overviewVaultCoverage(p=valuationPeriod){
         vaultYieldControls(rows,p,true)+table(['Network / vault','Evolving coverage','Historical APY','OC / UC (token)','OC / UC (USD)'],rows,r=>[vaultLink(r),colored(pct(r.collateralization_pct),r.collateralization_pct===null?null:r.collateralization_pct-100),vaultYieldCell(r,p),vaultNetFor(r,mode)===null?'—':`<span class="metric-change${tone(vaultNetFor(r,mode))}">${vaultAmount(rawVaultNet(r,mode),r.asset_symbol,true)}</span>`,`<span class="metric-change${tone(r.coverageNet)}">${vaultDollar(r.coverageNet)}</span>`]));
 }
 function currentCoverageSeries(row,period=vaultCoveragePeriod,mode="current"){
-    if(mode==='capital')return []; // historical validated capital is not retained
+    if(mode==='capital'){
+        const v=arr(data.vaults).find(v=>v.chain===row.chain&&addressKey(v.contract)===addressKey(row.contract)&&addressKey(v.asset)===addressKey(row.asset));
+        if(!v)return [];
+        return vaultCapitalSeries(v,period,data.aggregates?.vault_coverage_history,data.completed_at||data.observed_at,['24h','7d'].includes(period))
+            .map(r=>({day:r.day,value:vaultCashCapitalRatio(r)})).filter(r=>r.value!==null);
+    }
     const epoch=mode==='epoch', evolving=mode==='evolving', field=evolving?'evolving_coverage_pct':epoch?'epoch_coverage_pct':'current_coverage_pct';
     const key=row.chain+'/'+addressKey(row.contract)+'/'+addressKey(row.asset), marks=new Map();
     const hourly=['24h','7d'].includes(period), cadence=hourly?3600000:86400000;
@@ -5554,27 +5559,27 @@ function vaultStakeBlocks(rows){
 }
 // Use only native collateral readings tied to the same vault, asset, decimals and pinned block.
 let vaultCapitalPeriod='30d';
-function vaultCapitalSeries(v,period,history,end){
-    const contract=addressKey(v?.contract),asset=addressKey(v?.asset),now=Date.parse(end),hourly=period==='24h',step=hourly?3600000:86400000;
+function vaultCapitalSeries(v,period,history,end,hourly=period==='24h'){
+    const contract=addressKey(v?.contract),asset=addressKey(v?.asset),now=Date.parse(end),step=hourly?3600000:86400000;
     if(!contract||!asset||!v.chain||!Number.isInteger(v.asset_decimals)||v.asset_decimals<0||!Number.isFinite(now))return [];
-    const key=v.chain+'/'+contract+'/'+asset,last=Math.floor(now/step)*step,count=({'24h':24,'7d':7,'30d':30,'365d':365})[period],first=count?last-(count-1)*step:-Infinity;
-    const marks=new Map(),conflicts=new Set(),amount=x=>typeof x==='boolean'||num(x)===null||num(x)<0?null:num(x);
+    const key=v.chain+'/'+contract+'/'+asset,last=Math.floor(now/step)*step,count=({'24h':24,'7d':hourly?168:7,'30d':30,'365d':365})[period],first=count?last-(count-1)*step:-Infinity;
+    const marks=new Map(),conflicts=new Set(),amount=x=>!['string','number'].includes(typeof x)||(typeof x==='string'&&!/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(x))||num(x)===null||num(x)<0?null:num(x);
     function add(label,m){
         const bucket=Date.parse(label),stamp=Date.parse(m?.block_utc);
         if(typeof label!=='string'||(!hourly&&!/^\d{4}-\d{2}-\d{2}$/.test(label))||!Number.isFinite(bucket)||bucket%step!==0||bucket<first||bucket>last||!Number.isFinite(stamp)||stamp>now||Math.floor(stamp/step)*step!==bucket||m?.asset_decimals!==v.asset_decimals||!Number.isSafeInteger(m.block)||m.block<0||!/^0x[0-9a-f]{64}$/i.test(m.block_hash||''))return;
-        const row={day:new Date(bucket).toISOString(),stamp,block:m.block,hash:m.block_hash.toLowerCase(),claims:amount(m.lp_claims_units),cash:amount(m.cash_units)};
+        const row={day:new Date(bucket).toISOString(),stamp,block:m.block,hash:m.block_hash.toLowerCase(),claims:amount(m.lp_claims_units),cash:amount(m.cash_units),capital:amount(m.reward_capital_basis_units)};
         const prev=marks.get(bucket);
         if(!prev||stamp>prev.stamp){if(!prev||row.block>=prev.block){marks.set(bucket,row);conflicts.delete(bucket);}else conflicts.add(bucket);}
         else if(stamp===prev.stamp){
-            if(prev.block!==row.block||prev.hash!==row.hash||['claims','cash'].some(k=>prev[k]!==null&&row[k]!==null&&prev[k]!==row[k]))conflicts.add(bucket);
-            else for(const k of ['claims','cash'])if(prev[k]===null)prev[k]=row[k];
+            if(prev.block!==row.block||prev.hash!==row.hash||['claims','cash','capital'].some(k=>prev[k]!==null&&row[k]!==null&&prev[k]!==row[k]))conflicts.add(bucket);
+            else for(const k of ['claims','cash','capital'])if(prev[k]===null)prev[k]=row[k];
         }
         else if(row.block>prev.block)conflicts.add(bucket);
     }
     for(const entry of arr(hourly?history?.hourly:history?.daily))add(hourly?entry.hour:entry.day,entry.vaults?.[key]);
     // Current publication may supply the newest pinned mark; never use a browser refresh as retained history.
-    if(typeof v.block_utc==='string'){const stamp=Date.parse(v.block_utc);if(Number.isFinite(stamp)){const date=new Date(Math.floor(stamp/step)*step).toISOString();add(hourly?date:date.slice(0,10),{...v,lp_claims_units:v.lp_claims,cash_units:v.cash});}}
-    return [...marks.entries()].filter(([k])=>!conflicts.has(k)).sort((a,b)=>a[0]-b[0]).map(([,r])=>({day:r.day,claims:r.claims,cash:r.cash}));
+    if(typeof v.block_utc==='string'){const stamp=Date.parse(v.block_utc);if(Number.isFinite(stamp)){const date=new Date(Math.floor(stamp/step)*step).toISOString();add(hourly?date:date.slice(0,10),{...v,lp_claims_units:v.lp_claims,cash_units:v.cash,reward_capital_basis_units:v.accounting?.status==='formula_matched'?v.accounting.capital_basis_units:null});}}
+    return [...marks.entries()].filter(([k])=>!conflicts.has(k)).sort((a,b)=>a[0]-b[0]).map(([,r])=>({day:r.day,claims:r.claims,cash:r.cash,capital:r.capital}));
 }
 function vaultCapitalHistoryPanel(vaults,includeCash=false){
     const period=vaultCapitalPeriod,cadence=period==='24h'?3600000:86400000,history=a().vault_coverage_history,end=data.completed_at||data.observed_at;
@@ -5590,7 +5595,7 @@ function vaultCoverageComparison(series,expected){
 }
 function vaultCoverageComparisonPanel(row,period){
     const expected=({'24h':24,'7d':168,'30d':30,'365d':365})[period];
-    const rows=['evolving','current','epoch'].map(mode=>({mode,...vaultCoverageComparison(currentCoverageSeries(row,period,mode),expected)}));
+    const rows=['evolving','current','capital','epoch'].map(mode=>({mode,...vaultCoverageComparison(currentCoverageSeries(row,period,mode),expected)}));
     return '<p class="sub">First and last retained observations within the selected window; dates may differ by basis. Missing buckets are not interpolated.</p>'+table(['Coverage basis','First observation','First coverage','Last observation','Last coverage','Change (pp)','Observed buckets'],rows,r=>[esc(vaultBasisLabel(r.mode)),r.first?esc(dt(r.first.day)):'—',pct(r.first?.value),r.last?esc(dt(r.last.day)):'—',pct(r.last?.value),r.delta===null?'—':fmt(r.delta,3),r.observed+' / '+r.expected]);
 }
 function liveVaultPanel(view='all'){
@@ -5606,7 +5611,7 @@ function liveVaultPanel(view='all'){
     const accountingPanel=()=>panel('Vault accounting reconciliation','Reward-inclusive capital and evolving PnL are shown only when the on-chain share-price and epoch-ratio identities match. The evolving accumulator is not a fresh mark of all open positions. Cash remains a separate observation.',table(['Network / vault','Cash / LP claims coverage','Cash / capital coverage','Epoch coverage','Evolving coverage','Capital basis','Epoch reduction','Epoch net OC / UC','Evolving net OC / UC','Evolving implied assets minus cash','Formula check'],rows,r=>{const q=r.accounting||{},f=k=>num(q[k])===null?'—':vaultAmount(q[k],r.asset_symbol);return [vaultLink(r),ratio(r.cashRatio,true),ratio(vaultCashCapitalRatio(r),true),ratio(r.collateralization_pct),ratio(r.evolvingRatio??null),f('capital_basis_units'),f('epoch_accounted_reduction_units'),f('epoch_net_units'),f('evolving_net_units'),f('evolving_minus_cash_units'),esc(({formula_matched:'Matched',formula_mismatch:'Mismatch',missing_inputs:'Missing inputs'})[q.status]||'New Monitor reading required')];})+`<details class="holdings-detail"><summary>Raw contract accounting readings</summary>${table(['Network / vault','Getter','Raw ABI value'],rows.flatMap(r=>Object.entries(r.accounting?.raw||{}).map(([k,v])=>({r,k,v}))),x=>[esc(chain(x.r.chain)+' · '+x.r.vault),esc(x.k),esc(x.v??'—')])}<p class="sub">Signed accumulators and liability fields are retained with their ABI signs; raw values are not automatically treated as available collateral.</p></details>`);
     const aggregate=()=>panel(basis+' aggregate coverage','Cash / LP claims is claim-weighted; cash / capital uses only validated capital. Evolving accounting uses validated reward-inclusive capital. Epoch uses validated capital where available, otherwise the legacy LP-claims approximation. Missing inputs suppress totals; USD marks are published.',table(['Chain','Vaults read','Balance · USD',vaultCoverageMode==='current'?'LP claims · USD':'Capital basis · USD',basis+' coverage','Surplus · USD','Shortfall · USD'],groups,g=>{const t=liveVaultTotals(g.rows), total=f=>sum(...g.rows.map(r=>net(r)===null||r.price===null?null:f(net(r))*r.price));return [esc(chain(g.chain)),g.rows.filter(r=>coverage(r)!==null).length+' / '+g.rows.length,usd(t.cash),usd(sum(...g.rows.map(r=>vaultCapitalFor(r,vaultCoverageMode)===null||r.price===null?null:vaultCapitalFor(r,vaultCoverageMode)*r.price))),ratio(vaultCoverageMode==='evolving'?t.evolving:vaultCoverageMode==='epoch'?t.contract:vaultCoverageMode==='capital'?t.capitalRatio:t.cashRatio,vaultCashMode(vaultCoverageMode)),usd(total(x=>Math.max(0,x))),usd(total(x=>Math.max(0,-x)))];}));
     const byVault=()=>panel(basis+' coverage by vault','Selected coverage basis at the latest observed block.',collateralBars(rows.map(r=>({...r,collateralization_pct:coverage(r)}))));
-    const historyPanel=()=>panel('Coverage history','Daily or hourly retained observations. The three retained historical coverage definitions use linear axes. Historical cash / capital is unavailable because validated capital basis is not retained in the historical series. Zoomed axes show small changes; their ranges may differ. The dashed line marks 100% when visible.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+selector('vaultCoverageAxis',[['focus','Zoom to observations'],['full','From zero']],vaultCoverageAxis)+selector('vaultHistoryChoice',rows.map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),historyVault?historyVault.chain+'/'+historyVault.contract:'')+(historyVault?vaultCoverageComparisonPanel(historyVault,vaultCoveragePeriod)+chartGroup(...['evolving','current','epoch'].map((m,i)=>chart(['Evolving coverage history','Cash / LP claims coverage history','Epoch coverage history'][i]+' · '+chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,m),'value',pct,vaultCoverageAxis==='full'?'linear':'coverage-focus',['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000))):'<p class="empty">No vault observations available.</p>'));
+    const historyPanel=()=>panel('Coverage history','Daily or hourly retained observations. The four coverage definitions use linear axes. Cash / capital uses only pinned native cash and validated reward-inclusive capital from Monitor v0.7.398 or later; earlier observations may be recovered from retained snapshots. Missing capital is not estimated from LP claims. Cash / capital history excludes browser-only refreshes. Zoomed axes show small changes; their ranges may differ. The dashed line marks 100% when visible.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+selector('vaultCoverageAxis',[['focus','Zoom to observations'],['full','From zero']],vaultCoverageAxis)+selector('vaultHistoryChoice',rows.map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),historyVault?historyVault.chain+'/'+historyVault.contract:'')+(historyVault?vaultCoverageComparisonPanel(historyVault,vaultCoveragePeriod)+chartGroup(...['evolving','current','capital','epoch'].map((m,i)=>chart(['Evolving coverage history','Cash / LP claims coverage history','Cash / capital coverage history','Epoch coverage history'][i]+' · '+chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,m),'value',pct,vaultCoverageAxis==='full'?'linear':'coverage-focus',['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000))):'<p class="empty">No vault observations available.</p>'));
     const controls=()=>panel('Mint & burn controls','Read at the same pinned block as the balances.',table(['Vault','Assets/share','Mint limit','Loss-burn','Contract'],rows,r=>[vaultLink(r),amount(r,'share'),pct(r.live?.mint),pct(r.live?.burn),link(r.contract)]));
     const surplus=()=>panel(basis+(vaultCashMode(vaultCoverageMode)?' cash excess / deficit':' collateral surplus / shortfall'),'Cash / LP claims uses redemption claims; cash / capital and evolving use validated reward-inclusive capital; epoch uses validated capital where available, otherwise a legacy approximation. Accounting OC is not confirmed recoverable assets.',table(['Vault','Surplus','Shortfall','Surplus · USD','Shortfall · USD'],rows,r=>{const n=net(r),o=n===null?null:Math.max(0,n),u=n===null?null:Math.max(0,-n);return [vaultLink(r),o===null?'Unknown':fmt(o,6)+' '+esc(r.asset_symbol),u===null?'Unknown':fmt(u,6)+' '+esc(r.asset_symbol),usd(o===null||r.price===null?null:o*r.price),usd(u===null||r.price===null?null:u*r.price)];}));
     if(view==='overview')return readings()+`<p class="sub"><a href="#vaults/locks">Withdrawal timing &amp; pending requests →</a> · <a href="#vaults/accounting">Coverage reconciliation →</a></p>`+researchDetails('vault/coverage-bars','Coverage by vault · chart',byVault)+vaultCapitalHistoryPanel(filtered(data.vaults));
