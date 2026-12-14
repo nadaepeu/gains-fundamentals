@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.91';
+const DASHBOARD_VERSION='7.92';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -8632,15 +8632,50 @@ function cexCheckpointRows(report,snapshot,original=cexRecipientRows(report,snap
     if(c.scanned!==rows.filter(x=>x.r.status!=='not_scanned').length||c.at_snapshot_pin!==rows.filter(x=>x.r.status==='at_snapshot_pin').length)return [];
     return rows;
 }
+// A separate review of direct disposals within this exact checkpoint. Invalid or
+// older classification must not hide an otherwise reconciled wallet balance.
+function cexCheckpointSwapReview(x){
+    const r=x.r,v=r.swap_review,amount=t=>typeof t==='string'&&/^\d{1,78}(?:\.\d{1,18})?$/.test(t)?delistingFlowRaw(t):null;
+    const hash=t=>typeof t==='string'&&/^0x[0-9a-f]{64}$/.test(t),addr=t=>typeof t==='string'&&/^0x[0-9a-f]{40}$/.test(t)&&t!=='0x'+'0'.repeat(40);
+    if(x.outgoing===undefined||v?.schema!==1||v.status!=='local_direct_swap_review'||!Array.isArray(v.rows)||v.rows.length>2000)return null;
+    const matched=amount(v.matched_gns),unclassified=amount(v.unclassified_gns);
+    if(matched===null||unclassified===null||matched<0n||unclassified<0n||matched+unclassified!==x.outgoing)return null;
+    const outgoing=new Map(r.onward.map(y=>[y.address,{amount:amount(y.gns),txs:new Set(y.transactions)}])),txs=new Set(r.onward.flatMap(y=>y.transactions));
+    const seen=new Set(),poolTotals=new Map(),sales=[];let sold=0n,other=0n,unavailable=0;
+    const indices=a=>Array.isArray(a)&&a.length>0&&a.length<=4000&&a.every((i,j)=>Number.isSafeInteger(i)&&i>=0&&(j===0||i>a[j-1]));
+    for(const y of v.rows){
+        if(!y||!hash(y.tx)||seen.has(y.tx)||!txs.has(y.tx)||!Number.isSafeInteger(y.block)||y.block<=r.from_block||y.block>r.to_block||!hash(y.block_hash)||(y.block===r.to_block&&y.block_hash!==r.to_block_hash))return null;
+        seen.add(y.tx);const n=amount(y.gns);if(n===null||n<=0n)return null;
+        if(y.status==='matched_direct_pool_swap'){
+            const dest=outgoing.get(y.pool),d=y.quote_decimals,q=y.quote_units;
+            if(!addr(y.pool)||!addr(y.quote_token)||new Set([r.owner,r.token,y.pool,y.quote_token]).size!==4||!dest||!dest.txs.has(y.tx)||!['camelot_v3','uniswap_v3'].includes(y.pool_kind)||y.pool_kind==='camelot_v3'&&r.chain!=='arbitrum'||y.pool_kind==='uniswap_v3'&&!['arbitrum','base','polygon'].includes(r.chain)||!Number.isInteger(d)||d<0||d>36||typeof q!=='string'||!/^\d{1,78}(?:\.\d{1,36})?$/.test(q))return null;
+            const [whole,fraction='']=q.split('.');if(fraction.length>d)return null;
+            const raw=BigInt(whole+fraction.padEnd(d,'0'));if(raw<=0n||raw>=2n**256n)return null;
+            if(!indices(y.gns_log_indices)||!indices(y.quote_log_indices)||!Number.isSafeInteger(y.swap_log_index)||y.swap_log_index<0||new Set([...y.gns_log_indices,...y.quote_log_indices,y.swap_log_index]).size!==y.gns_log_indices.length+y.quote_log_indices.length+1)return null;
+            const total=(poolTotals.get(y.pool)||0n)+n;if(total>dest.amount)return null;poolTotals.set(y.pool,total);sold+=n;sales.push(y);
+        }else if(['no_registered_direct_match','verification_unavailable'].includes(y.status)){other+=n;if(y.status==='verification_unavailable')unavailable++;}
+        else return null;
+    }
+    if(sold!==matched||other!==unclassified)return null;
+    return {matched,unclassified,sales,unavailable};
+}
+function cexCheckpointSwapDetails(x){
+    const review=cexCheckpointSwapReview(x);
+    if(!review)return '<p class="sub">Direct swap evidence not reviewed or unavailable for this checkpoint.</p>';
+    if(x.outgoing===0n)return '<p class="sub">No outgoing GNS in this reviewed interval.</p>';
+    const r=x.r,amount=n=>fmt(delistingFlowNumber(n),8)+' GNS';
+    return '<p class="sub">Matched direct DEX disposal: '+amount(review.matched)+' · Unclassified: '+amount(review.unclassified)+(review.unavailable?' · '+fmt(review.unavailable,0)+' transaction(s) not fully verified':'')+'. Unclassified transfers may include routed swaps or other activity.</p>'+
+        (review.sales.length?table(['Pool','GNS disposed','Quote received','Receipt'],review.sales,y=>[addressLink(r.chain,y.pool,y.pool_kind==='camelot_v3'?'Camelot V3':'Uniswap V3'),vaultAmount(y.gns,'GNS'),vaultAmount(y.quote_units)+' '+flowAssetCell({chain:r.chain,token:y.quote_token}),txLink(r.chain,y.tx)],true):'');
+}
 function cexCheckpointPanel(report,snapshot,original){
     if(!report?.checkpoints)return '';
     const rows=cexCheckpointRows(report,snapshot,original),title='Incremental recipient monitoring';
     if(!rows.length)return panel(title,'Latest retained checkpoints, not live balances.','<p class="sub">Checkpoint evidence unavailable or incompatible with this snapshot.</p>');
     const c=report.checkpoints,amount=n=>n===undefined?'—':fmt(delistingFlowNumber(n),8)+' GNS',addr=(chain,v)=>addressLink(chain,v,v.slice(0,8)+'…'+v.slice(-4));
     const status=r=>r.status==='not_scanned'?'Not scanned':r.status==='at_snapshot_pin'?'At snapshot block':fmt(r.target_block-r.to_block,0)+' blocks behind';
-    return panel(title,'Latest validated interval per wallet; do not sum across addresses or successive hops. No sale or ownership attribution.',
-        '<p class="sub">'+c.scanned+'/'+c.tracked+' scanned · '+c.at_snapshot_pin+'/'+c.tracked+' at snapshot block. Older checkpoints are retained when a scan fails.</p>'+table(['Network / wallet','Checkpoint coverage','Closing GNS','Interval incoming','Interval outgoing'],rows,x=>[esc(chain(x.r.chain))+' · '+addr(x.r.chain,x.r.owner),esc(status(x.r)),amount(x.closing),amount(x.incoming),amount(x.outgoing)],true)+
-        researchDetails('delisting/checkpoint/details','Latest interval and onward transfer details',()=>rows.filter(x=>x.closing!==undefined).map(x=>'<h4>'+addr(x.r.chain,x.r.owner)+'</h4><p class="sub">Blocks '+fmt(x.r.from_block,0)+'–'+fmt(x.r.to_block,0)+' · Opening '+amount(x.opening)+'</p>'+(x.r.onward.length?table(['Recipient','GNS transferred','Receipts'],x.r.onward,y=>[addr(x.r.chain,y.address),amount(delistingFlowRaw(y.gns)),y.transactions.map(t=>txLink(x.r.chain,t)).join(' · ')],true):'<p class="sub">No onward transfer in this reviewed interval.</p>')).join('')||'<p class="sub">No validated intervals yet.</p>'));
+    return panel(title,'Latest validated interval per wallet; do not sum across addresses or successive hops. Direct swaps require separate receipt and pool evidence; other transfers are not proven sales.',
+        '<p class="sub">'+c.scanned+'/'+c.tracked+' scanned · '+c.at_snapshot_pin+'/'+c.tracked+' at snapshot block. Older checkpoints are retained when a scan fails.</p>'+table(['Network / wallet','Checkpoint coverage','Closing GNS','Interval incoming','Interval outgoing','Matched direct disposal'],rows,x=>{const review=cexCheckpointSwapReview(x);return [esc(chain(x.r.chain))+' · '+addr(x.r.chain,x.r.owner),esc(status(x.r)),amount(x.closing),amount(x.incoming),amount(x.outgoing),review?amount(review.matched):'—'];},true)+
+        researchDetails('delisting/checkpoint/details','Latest interval, onward transfers & direct swap evidence',()=>rows.filter(x=>x.closing!==undefined).map(x=>'<h4>'+addr(x.r.chain,x.r.owner)+'</h4><p class="sub">Blocks '+fmt(x.r.from_block,0)+'–'+fmt(x.r.to_block,0)+' · Opening '+amount(x.opening)+'</p>'+(x.r.onward.length?table(['Recipient','GNS transferred','Receipts'],x.r.onward,y=>[addr(x.r.chain,y.address),amount(delistingFlowRaw(y.gns)),y.transactions.map(t=>txLink(x.r.chain,t)).join(' · ')],true):'<p class="sub">No onward transfer in this reviewed interval.</p>')+cexCheckpointSwapDetails(x)).join('')||'<p class="sub">No validated intervals yet.</p>'));
 }
 function cexRecipientPanel(report,snapshot){
     const rows=cexRecipientRows(report,snapshot),title='Exchange recipient research';

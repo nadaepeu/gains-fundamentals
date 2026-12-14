@@ -23,6 +23,17 @@ vm.runInContext(`(()=>{
  const cpReport={...report,checkpoints:cp};check(cexCheckpointRows(cpReport,snapshot).length===2,'current checkpoint plus unavailable target');
  const cpHtml=cexRecipientPanel(cpReport,snapshot);check(cpHtml.includes('Incremental recipient monitoring')&&cpHtml.includes('Not scanned')&&cpHtml.includes('1/2 scanned'),'checkpoint display');
  for(const change of [{owner:addr(99)},{target_block:21},{closing_gns:'0'},{status:'behind_snapshot_pin'},{to_block_hash:hash(21)},{onward:[row.onward[0]]}])check(!cexCheckpointRows({...report,checkpoints:{...cp,rows:[{...checkpoint,...change},missing]}},snapshot).length,'reject checkpoint '+JSON.stringify(change));
+ const disposal={...checkpoint,opening_gns:'9',incoming_gns:'9',closing_gns:'9',outgoing_gns:'9',onward:[{address:addr(6),gns:'9',transactions:[hash(6)]}]};
+ const trade={tx:hash(6),block:15,block_hash:hash(15),gns:'9',status:'matched_direct_pool_swap',pool:addr(6),pool_kind:'uniswap_v3',quote_token:addr(7),quote_units:'1.234567',quote_decimals:6,swap_log_index:2,gns_log_indices:[0],quote_log_indices:[1]};
+ const swapReview={schema:1,status:'local_direct_swap_review',matched_gns:'9',unclassified_gns:'0',rows:[trade]};
+ const disposalReport={...report,checkpoints:{...cp,rows:[{...disposal,swap_review:swapReview},missing]}};
+ const dx=cexCheckpointRows(disposalReport,snapshot).find(x=>x.r.owner===disposal.owner);
+ check(cexCheckpointSwapReview(dx).matched===9000000000000000000n,'validated direct sale');
+ const dxHtml=cexCheckpointPanel(disposalReport,snapshot);check(dxHtml.includes('Matched direct disposal')&&dxHtml.includes('Unclassified: 0 GNS')&&dxHtml.includes(hash(6))&&dxHtml.includes('1.234567'),'direct sale details');
+ for(const change of [{gns:'10'},{pool:addr(99)},{quote_units:'0'},{quote_decimals:3},{swap_log_index:0},{block:21},{tx:hash(99)},{quote_token:addr(1)}])check(!cexCheckpointSwapReview({...dx,r:{...dx.r,swap_review:{...swapReview,rows:[{...trade,...change}]}}}),'reject direct swap '+JSON.stringify(change));
+ const bad={...disposalReport,checkpoints:{...cp,rows:[{...disposal,swap_review:{...swapReview,matched_gns:'10'}},missing]}};
+ check(cexCheckpointRows(bad,snapshot).length===2&&cexCheckpointPanel(bad,snapshot).includes('Direct swap evidence not reviewed or unavailable'),'invalid swap isolated');
+ const unknown={...dx,r:{...dx.r,swap_review:{...swapReview,matched_gns:'0',unclassified_gns:'9',rows:[{...trade,status:'verification_unavailable'}]}}};check(cexCheckpointSwapReview(unknown).unclassified===9000000000000000000n&&cexCheckpointSwapDetails(unknown).includes('not fully verified'),'unknown is not a sale');
  const later={...snapshot,chains:[{...snapshot.chains[0],block:30,block_hash:hash(30)}]};const lag={...cp,at_snapshot_pin:0,rows:[{...checkpoint,target_block:30,target_block_hash:hash(30),status:'behind_snapshot_pin'},{...missing,target_block:30,target_block_hash:hash(30)}]};
  check(cexCheckpointPanel({...report,checkpoints:lag},later,cexRecipientRows(report,later)).includes('10 blocks behind'),'stale checkpoint explicit');
  check(!cexRecipientPanel(undefined,snapshot),'legacy snapshot');check(!cexRecipientRows({...report,interval_observed_at:'2027-01-01'},snapshot).length,'future evidence');
