@@ -29,3 +29,4 @@ jobs:
           name: dashboard-performance-${{ github.sha }}
           path: performance.json
           if-no-files-found: error
+          retention-days: 30

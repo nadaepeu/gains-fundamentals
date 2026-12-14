@@ -2,7 +2,7 @@ name: Deploy Gains Fundamentals
 
 on:
   push:
-    branches: [main]
+    branches: [main, dashboard-publication]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.refs.outputs.source_sha }}
+      publication_sha: ${{ steps.refs.outputs.publication_sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Pin source and publication generation
+        id: refs
+        run: |
+          set -euo pipefail
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          status=0
+          result=$(git ls-remote --exit-code origin refs/heads/dashboard-publication) || status=$?
+          if [ "$status" = 2 ] && [ "$GITHUB_REF" != refs/heads/dashboard-publication ]; then
+            echo 'publication_sha=' >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 0 ]; then
+            sha=${result%%$'\t'*}
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            echo "publication_sha=$sha" >> "$GITHUB_OUTPUT"
+          else
+            echo 'Publication branch lookup failed' >&2
+            exit 1
+          fi
   build:
+    needs: resolve
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -24,10 +51,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
+        with:
+          ref: ${{ needs.resolve.outputs.source_sha }}
+      - name: Checkout pinned compact publication
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.publication_sha }}
+          path: .publication-input
+          persist-credentials: false
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Overlay verified publication data
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        run: node scripts/overlay-publication.cjs .publication-input
       - name: Verify dashboard source bundle
         run: node scripts/build-app.cjs --check && node --check app.js
       - name: Verify published data files and release markers
@@ -46,14 +84,31 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: "_site"
+          retention-days: 1
 
   browser-smoke:
+    needs: resolve
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.source_sha }}
+      - name: Checkout pinned compact publication
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.publication_sha }}
+          path: .publication-input
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Overlay verified publication data
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        run: node scripts/overlay-publication.cjs .publication-input
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
