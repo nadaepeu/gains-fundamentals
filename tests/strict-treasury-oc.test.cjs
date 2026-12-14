@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.v={vault:'gUSDC',collateralization_pct:90,lp_claims:'1000',price_usd:2,oc_net_units:'-100',oc_net_usd:-200,oc_usd:0,oc_shortfall_usd:200};
+assert.equal(run('netOCUnits(v)'),null);assert.equal(run('vaultOC(v)'),null);assert.equal(run('vaultUC(v)'),null);
+ctx.v.accounting={status:'formula_matched',capital_basis_units:'2000',epoch_net_units:'-200'};
+assert.equal(run('netOCUnits(v)'),-200);assert.equal(run('vaultOC(v)'),0);assert.equal(run('vaultUC(v)'),400);
+ctx.fixture={vaults:[ctx.v],summary:{wallet_erc20_usd:100,dex_principal_usd:0,dex_collectible_usd:0,dex_total_usd:0,pending_gov_usd:10},aggregates:{wallet_dex_pending_gov_usd:110,protocol_assets:{estimated_gross_assets_usd:999}}};
+assert.equal(run('data=fixture;assetsOC().total'),110);
+ctx.v.accounting.status='formula_mismatch';
+assert.equal(run('assetsOC().total'),null);assert.equal(run('assetsOC().covered'),0);
+assert.equal(run('currentPricedAssets().combined'),110);assert.equal(run('currentPricedAssets().partial'),true);
+console.log('Strict treasury OC: no ratio fallback, verified deficit, legacy total rejection, priced subtotal passed.');

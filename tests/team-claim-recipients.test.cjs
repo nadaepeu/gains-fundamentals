@@ -26,3 +26,7 @@ ctx.e.h.recipient_monthly=ctx.e.h.recipient_totals.map(r=>({...r,month:'2026-01'
 assert.equal(run('teamMonthlyReceiptRows(e,"polygon").length'),2);
 assert.match(run('teamMonthlyReceiptPanel()'),/All retained claims · reconciled monthly partition/);
 ctx.e.h.recipient_monthly[0].dai_raw='2';assert.equal(run('teamMonthlyReceiptRows(e,"polygon")'),null);
+assert.match(run('teamClaimRecipientsPanel()'),/DAI identified/);
+assert.match(run('teamClaimRecipientsPanel()'),/Pending claims/);
+assert.match(run('teamClaimRecipientsPanel()'),/100\.00%|100%/);
+assert.match(run('teamClaimRecipientsPanel()'),/not necessarily funds/);
