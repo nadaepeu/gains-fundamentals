@@ -17,6 +17,14 @@ vm.runInContext(`(()=>{
  check(cexFollowupRows(extended,snapshot).length===1,'next-hop row');check(cexRecipientPanel(extended,snapshot).includes('Subsequent recipient observations'),'integrated follow-up');
  for(const change of [{owner:addr(99)},{linked_incoming_gns:'10'},{linked_transactions:[hash(99)]},{closing_gns:'0'},{refresh:true},{from_block_hash:hash(9)}])check(!cexFollowupRows({...extended,followup:{...extended.followup,rows:[{...follow,...change}]}},snapshot).length,'reject follow-up '+JSON.stringify(change));
  check(cexFollowupPanel({...report,followup:{status:'evidence_unavailable'}},snapshot).includes('unknown'),'unavailable follow-up separate');
+ const checkpoint={chain:'arbitrum',owner:addr(3),token:addr(1),role:'initial_next_hop',target_block:20,target_block_hash:hash(20),from_block:10,from_block_hash:hash(10),to_block:20,to_block_hash:hash(20),status:'at_snapshot_pin',opening_gns:'0',closing_gns:'9',incoming_gns:'9',outgoing_gns:'0',onward:[]};
+ const missing={chain:'arbitrum',owner:addr(2),token:addr(1),role:'original_recipient',target_block:20,target_block_hash:hash(20),status:'not_scanned'};
+ const cp={schema:1,status:'local_checkpoint_review',tracked:2,scanned:1,at_snapshot_pin:1,rows:[checkpoint,missing]};
+ const cpReport={...report,checkpoints:cp};check(cexCheckpointRows(cpReport,snapshot).length===2,'current checkpoint plus unavailable target');
+ const cpHtml=cexRecipientPanel(cpReport,snapshot);check(cpHtml.includes('Incremental recipient monitoring')&&cpHtml.includes('Not scanned')&&cpHtml.includes('1/2 scanned'),'checkpoint display');
+ for(const change of [{owner:addr(99)},{target_block:21},{closing_gns:'0'},{status:'behind_snapshot_pin'},{to_block_hash:hash(21)},{onward:[row.onward[0]]}])check(!cexCheckpointRows({...report,checkpoints:{...cp,rows:[{...checkpoint,...change},missing]}},snapshot).length,'reject checkpoint '+JSON.stringify(change));
+ const later={...snapshot,chains:[{...snapshot.chains[0],block:30,block_hash:hash(30)}]};const lag={...cp,at_snapshot_pin:0,rows:[{...checkpoint,target_block:30,target_block_hash:hash(30),status:'behind_snapshot_pin'},{...missing,target_block:30,target_block_hash:hash(30)}]};
+ check(cexCheckpointPanel({...report,checkpoints:lag},later,cexRecipientRows(report,later)).includes('10 blocks behind'),'stale checkpoint explicit');
  check(!cexRecipientPanel(undefined,snapshot),'legacy snapshot');check(!cexRecipientRows({...report,interval_observed_at:'2027-01-01'},snapshot).length,'future evidence');
  check(cexRecipientPanel({...report,rows:[]},snapshot).includes('unavailable'),'missing not zero');
 })()`,ctx);console.log('Exchange recipient research: exact balances, bounds, duplicate suppression, block pins, onward receipts, unavailable and historical scope passed.');

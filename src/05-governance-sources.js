@@ -2133,6 +2133,45 @@ function cexFollowupPanel(report,snapshot,original){
         table(['Network / wallet','Observation','Closing balance','Matched prior inflow','Total onward'],rows,x=>[esc(chain(x.r.chain))+' · '+addr(x.r.chain,x.r.owner),esc(x.r.refresh?'Refreshed recipient':'Next-hop recipient'),amount(x.closing),amount(x.linked),amount(x.outgoing)],true)+
         researchDetails('delisting/followup/details','Follow-up balances, linked receipts & onward transfers',()=>rows.map(x=>'<h4>'+addr(x.r.chain,x.r.owner)+'</h4>'+table(['Opening balance','Total incoming','Total outgoing','Closing balance'],[x],y=>[amount(y.opening),amount(y.incoming),amount(y.outgoing),amount(y.closing)])+'<p class="sub">Blocks '+fmt(x.r.from_block,0)+'–'+fmt(x.r.to_block,0)+' · Linked receipts: '+(txs(x.r.chain,x.r.linked_transactions)||'None')+'</p>'+(x.r.onward.length?table(['Recipient','GNS transferred','Receipts'],x.r.onward,y=>[addr(x.r.chain,y.address),amount(delistingFlowRaw(y.gns)),txs(x.r.chain,y.transactions)],true):'<p class="sub">No onward transfer in the reviewed interval.</p>')).join('')));
 }
+// Local incremental evidence is a latest interval per reviewed address, not cumulative flow.
+function cexCheckpointRows(report,snapshot,original=cexRecipientRows(report,snapshot)){
+    const c=report?.checkpoints,expected=new Map();
+    const key=r=>[r.chain,r.owner,r.token].join('/'),hash=v=>typeof v==='string'&&/^0x[0-9a-f]{64}$/.test(v),addr=v=>typeof v==='string'&&/^0x[0-9a-f]{40}$/.test(v),amount=v=>typeof v==='string'&&/^\d{1,78}(?:\.\d{1,18})?$/.test(v)?delistingFlowRaw(v):null;
+    for(const x of original)expected.set(key(x.r),{role:'original_recipient',anchor:x.r.to_block,anchorHash:x.r.to_block_hash,required:x.r.to_block,opening:x.closing});
+    for(const x of original)for(const y of x.r.onward){
+        if(y.address==='0x'+'0'.repeat(40))continue;const k=key({...x.r,owner:y.address});
+        if(!expected.has(k))expected.set(k,{role:'initial_next_hop',anchor:x.r.from_block,anchorHash:x.r.from_block_hash,required:x.r.to_block});
+    }
+    if(c?.schema!==1||c.status!=='local_checkpoint_review'||!Array.isArray(c.rows)||c.rows.length!==expected.size||c.tracked!==expected.size||c.tracked<1||c.tracked>16)return [];
+    const seen=new Set(),rows=[];
+    for(const r of c.rows){
+        if(!r)return [];const k=key(r),e=expected.get(k),pins=arr(snapshot.chains).filter(p=>p.chain===r.chain),p=pins[0];
+        if(!e||seen.has(k)||r.role!==e.role||pins.length!==1||addressKey(p.token)!==r.token||!Number.isSafeInteger(p.block)||r.target_block!==p.block||!hash(r.target_block_hash)||r.target_block_hash!==String(p.block_hash).toLowerCase())return [];
+        seen.add(k);
+        if(r.status==='not_scanned'){rows.push({key:k,r});continue;}
+        if(!['at_snapshot_pin','behind_snapshot_pin'].includes(r.status)||!Number.isSafeInteger(r.from_block)||!Number.isSafeInteger(r.to_block)||r.from_block<e.anchor||r.to_block<e.required||r.to_block<=r.from_block||r.to_block>p.block||!hash(r.from_block_hash)||!hash(r.to_block_hash)||(r.from_block===e.anchor&&r.from_block_hash!==e.anchorHash)||(r.to_block===p.block&&r.to_block_hash!==r.target_block_hash)||(r.status==='at_snapshot_pin')!==(r.to_block===p.block))return [];
+        const values=['opening_gns','closing_gns','incoming_gns','outgoing_gns'].map(n=>amount(r[n]));
+        if(values.some(v=>v===null||v<0n||v>=2n**256n))return [];
+        const [opening,closing,incoming,outgoing]=values;
+        if(opening+incoming-outgoing!==closing||(r.from_block===e.anchor&&e.opening!==undefined&&e.opening!==opening)||!Array.isArray(r.onward)||r.onward.length>2000)return [];
+        const recipients=new Set();let total=0n;
+        for(const y of r.onward){const n=amount(y?.gns);if(!y||!addr(y.address)||y.address===r.owner||recipients.has(y.address)||n===null||n<0n||!Array.isArray(y.transactions)||!y.transactions.length||y.transactions.length>2000||!y.transactions.every(hash)||new Set(y.transactions).size!==y.transactions.length)return [];recipients.add(y.address);total+=n;}
+        if(total!==outgoing)return [];
+        rows.push({key:k,r,opening,closing,incoming,outgoing});
+    }
+    if(c.scanned!==rows.filter(x=>x.r.status!=='not_scanned').length||c.at_snapshot_pin!==rows.filter(x=>x.r.status==='at_snapshot_pin').length)return [];
+    return rows;
+}
+function cexCheckpointPanel(report,snapshot,original){
+    if(!report?.checkpoints)return '';
+    const rows=cexCheckpointRows(report,snapshot,original),title='Incremental recipient monitoring';
+    if(!rows.length)return panel(title,'Latest retained checkpoints, not live balances.','<p class="sub">Checkpoint evidence unavailable or incompatible with this snapshot.</p>');
+    const c=report.checkpoints,amount=n=>n===undefined?'—':fmt(delistingFlowNumber(n),8)+' GNS',addr=(chain,v)=>addressLink(chain,v,v.slice(0,8)+'…'+v.slice(-4));
+    const status=r=>r.status==='not_scanned'?'Not scanned':r.status==='at_snapshot_pin'?'At snapshot block':fmt(r.target_block-r.to_block,0)+' blocks behind';
+    return panel(title,'Latest validated interval per wallet; do not sum across addresses or successive hops. No sale or ownership attribution.',
+        '<p class="sub">'+c.scanned+'/'+c.tracked+' scanned · '+c.at_snapshot_pin+'/'+c.tracked+' at snapshot block. Older checkpoints are retained when a scan fails.</p>'+table(['Network / wallet','Checkpoint coverage','Closing GNS','Interval incoming','Interval outgoing'],rows,x=>[esc(chain(x.r.chain))+' · '+addr(x.r.chain,x.r.owner),esc(status(x.r)),amount(x.closing),amount(x.incoming),amount(x.outgoing)],true)+
+        researchDetails('delisting/checkpoint/details','Latest interval and onward transfer details',()=>rows.filter(x=>x.closing!==undefined).map(x=>'<h4>'+addr(x.r.chain,x.r.owner)+'</h4><p class="sub">Blocks '+fmt(x.r.from_block,0)+'–'+fmt(x.r.to_block,0)+' · Opening '+amount(x.opening)+'</p>'+(x.r.onward.length?table(['Recipient','GNS transferred','Receipts'],x.r.onward,y=>[addr(x.r.chain,y.address),amount(delistingFlowRaw(y.gns)),y.transactions.map(t=>txLink(x.r.chain,t)).join(' · ')],true):'<p class="sub">No onward transfer in this reviewed interval.</p>')).join('')||'<p class="sub">No validated intervals yet.</p>'));
+}
 function cexRecipientPanel(report,snapshot){
     const rows=cexRecipientRows(report,snapshot),title='Exchange recipient research';
     if(!rows.length)return report&&report.status!=='not_configured'?panel(title,'Historical evidence only.','<p class="sub">Recipient evidence unavailable or incompatible with this snapshot.</p>'):'';
@@ -2146,7 +2185,7 @@ function cexRecipientPanel(report,snapshot){
         '<p class="sub">Historical interval ending '+esc(dt(report.interval_observed_at))+' · '+rows.length+' reviewed recipient(s). Do not add successive hops or these historical balances to exchange custody totals.</p>'+
         rows.map(x=>'<div class="callout"><strong>'+esc(name(x.r)+' · '+chain(x.r.chain))+'</strong> · '+addr(x.r.chain,x.r.owner)+
             kpis(kpi('Received from exchange',amount(x.source)),kpi('Source inventory remaining',range(x),'At interval close; conservative bounds'),kpi('All onward transfers',amount(x.outgoing),'Includes pre-existing inventory'))+
-            '<p class="sub">'+(x.upper===0n?'No source inventory remained at this recipient.':x.lower===x.source?'Source inventory retained at interval close.':'Mixed inventory; exact source-token lineage is unknown.')+' Sale not established.</p>'+details(x)+'</div>').join(''))+cexFollowupPanel(report,snapshot,rows);
+            '<p class="sub">'+(x.upper===0n?'No source inventory remained at this recipient.':x.lower===x.source?'Source inventory retained at interval close.':'Mixed inventory; exact source-token lineage is unknown.')+' Sale not established.</p>'+details(x)+'</div>').join(''))+cexFollowupPanel(report,snapshot,rows)+cexCheckpointPanel(report,snapshot,rows);
 }
 function delistingWatch(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;
