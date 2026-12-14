@@ -57,6 +57,11 @@ assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],capital:0
 assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],cash:-1})`,ctx),null);
 assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],cash:0})`,ctx),0);
 assert.equal(vm.runInContext(`currentCoverageSeries(capitalRows[0],'7d','capital').length`,ctx),0);
+assert.equal(vm.runInContext(`vaultCashSignals(capitalRows[0]).claimsMaskCapital`,ctx),true);
+assert.equal(vm.runInContext(`vaultCashSignals(capitalRows[0]).claimsMaskEvolving`,ctx),true);
+assert.equal(vm.runInContext(`vaultCashSignals({...capitalRows[0],cashRatio:98,evolvingRatio:101}).claimsShort`,ctx),true);
+assert.equal(vm.runInContext(`vaultCashSignals({...capitalRows[0],cashRatio:null,capital:null,evolvingRatio:null}).incomplete`,ctx),true);
+assert.equal(vm.runInContext(`vaultCashSignals({...capitalRows[0],cashRatio:100,capital:35503.39,evolvingRatio:100}).capitalShort`,ctx),false);
 vm.runInContext('delete data.vaults[0].accounting',ctx);
 let current=vm.runInContext('overviewCoverageRows("current",liveVaultRows())[0]',ctx), epoch=vm.runInContext('overviewCoverageRows("epoch",liveVaultRows())[0]',ctx);
 assert.equal(current.collateralization_pct,120);assert.equal(current.coverageNet,200);

@@ -541,6 +541,11 @@ assert.equal(vaultSummaryFixture.cash.capital,300);assert.equal(vaultSummaryFixt
 assert.equal(vaultSummaryFixture.epoch.capital,360);assert.equal(vaultSummaryFixture.epoch.surplus,24);assert.equal(vaultSummaryFixture.epoch.shortfall,40);
 assert.equal(vaultSummaryFixture.evolving.surplus,24);assert.equal(vaultSummaryFixture.evolving.shortfall,12);assert.equal(vaultSummaryFixture.evolving.under,1);assert.equal(vaultSummaryFixture.missing.ratio,null);assert.equal(vaultSummaryFixture.missing.surplus,null);assert.equal(vaultSummaryFixture.missing.observed,1);assert.equal(vaultSummaryFixture.empty.capital,null);
 const vaultSummaryHTML=run('vaults("overview")');assert.ok(vaultSummaryHTML.indexOf('Physical collateral')<vaultSummaryHTML.indexOf('Network / vault'));assert.doesNotMatch(vaultSummaryHTML,/<h2>Vault accounting reconciliation<\/h2>/);assert.match(vaultSummaryHTML,/<h2>Staked vault capital history<\/h2>/);assert.doesNotMatch(vaultSummaryHTML,/<h2>Staked vault capital<\/h2>/);const accountingHTML=run('vaults("accounting")');assert.ok(accountingHTML.indexOf('Evolving aggregate coverage')<accountingHTML.indexOf('Vault accounting reconciliation'));
+assert.match(run('liveVaultPanel("overview")'),/Coverage flags/);
+assert.match(run(`vaultCashSignalCell({cashRatio:102.29,cash:35503.39,capital:62492.84,evolvingRatio:55.54})`),/LP claims covered; cash below capital/);
+assert.match(run(`vaultCashSignalCell({cashRatio:98.04,cash:2434317,capital:2482879,evolvingRatio:100.18})`),/Cash below LP claims/);
+assert.match(run(`vaultCashSignalCell({cashRatio:null,cash:null,capital:null,evolvingRatio:null})`),/Coverage incomplete/);
+assert.match(run(`vaultCashSignalCell({cashRatio:101,cash:101,capital:100,evolvingRatio:101})`),/No cash coverage flag/);
 const holdingsFixture=run(`(()=>{const state=a(),old=state.gns_distribution,at=data.observed_at,choice=distributionHistoryChoice,unit=distributionHistoryUnit,p=distributionPeriod;try{
  data.observed_at='2026-12-08T10:00:00Z';distributionHistoryChoice='identified_holdings';distributionHistoryUnit='gns';distributionPeriod='all';
  const entry=(day,gns,coverage_key='same',price_usd=1)=>({day,observed_at:day+'T09:00:00Z',price_usd,totals:{identified_holdings:{gns,coverage_key}}});
