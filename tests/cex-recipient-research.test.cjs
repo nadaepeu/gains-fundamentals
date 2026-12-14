@@ -12,6 +12,11 @@ vm.runInContext(`(()=>{
  const pass={...row,venue:'binance',owner:addr(4),source_gns:'5',opening_gns:'0',closing_gns:'0',incoming_gns:'5',outgoing_gns:'5',source_remaining_lower_gns:'0',source_remaining_upper_gns:'0',onward:[{address:addr(5),gns:'5',transactions:[hash(3)]}]};
  check(read([row,pass]).length===2,'two independent recipients');
  const html=cexRecipientPanel({...report,rows:[row,pass]},snapshot);check(html.includes('118,049.293–118,058.293 GNS')&&html.includes('No source inventory remained')&&html.includes('Sale not established')&&html.includes(hash(3)),'bounds, forwarding and receipts rendered');
+ const follow={chain:'arbitrum',owner:addr(3),token:addr(1),from_block:10,to_block:20,from_block_hash:hash(10),to_block_hash:hash(20),status:'retained_receipts_reconciled',opening_gns:'0',closing_gns:'9',incoming_gns:'9',outgoing_gns:'0',linked_incoming_gns:'9',linked_transactions:[hash(2)],refresh:false,onward:[]};
+ const extended={...report,followup:{status:'local_evidence_review',interval_observed_at:snapshot.observed_at,planned:1,reviewed:1,rows:[follow]}};
+ check(cexFollowupRows(extended,snapshot).length===1,'next-hop row');check(cexRecipientPanel(extended,snapshot).includes('Subsequent recipient observations'),'integrated follow-up');
+ for(const change of [{owner:addr(99)},{linked_incoming_gns:'10'},{linked_transactions:[hash(99)]},{closing_gns:'0'},{refresh:true},{from_block_hash:hash(9)}])check(!cexFollowupRows({...extended,followup:{...extended.followup,rows:[{...follow,...change}]}},snapshot).length,'reject follow-up '+JSON.stringify(change));
+ check(cexFollowupPanel({...report,followup:{status:'evidence_unavailable'}},snapshot).includes('unknown'),'unavailable follow-up separate');
  check(!cexRecipientPanel(undefined,snapshot),'legacy snapshot');check(!cexRecipientRows({...report,interval_observed_at:'2027-01-01'},snapshot).length,'future evidence');
  check(cexRecipientPanel({...report,rows:[]},snapshot).includes('unavailable'),'missing not zero');
 })()`,ctx);console.log('Exchange recipient research: exact balances, bounds, duplicate suppression, block pins, onward receipts, unavailable and historical scope passed.');

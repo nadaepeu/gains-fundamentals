@@ -2095,6 +2095,44 @@ function cexRecipientRows(report,snapshot){
     }
     return rows.filter(x=>counts.get(x.key)===1);
 }
+// A second scan is a distinct wallet observation, not an additional venue outflow.
+function cexFollowupRows(report,snapshot,original=cexRecipientRows(report,snapshot)){
+    const f=report?.followup,when=Date.parse(f?.interval_observed_at),start=Date.parse(report?.interval_observed_at),now=Date.parse(snapshot?.observed_at);
+    if(!['local_evidence_review','partial_or_unavailable'].includes(f?.status)||!Number.isFinite(when)||when<start||when>now||!Number.isSafeInteger(f.planned)||f.planned<0||f.planned>16||!Array.isArray(f.rows)||f.reviewed!==f.rows.length||f.reviewed>f.planned||(f.status==='local_evidence_review'&&(f.reviewed===0||f.reviewed!==f.planned)))return [];
+    const amount=v=>typeof v==='string'&&/^\d{1,78}(?:\.\d{1,18})?$/.test(v)?delistingFlowRaw(v):null,hash=v=>typeof v==='string'&&/^0x[0-9a-f]{64}$/.test(v),addr=v=>typeof v==='string'&&/^0x[0-9a-f]{40}$/.test(v),txs=(v,empty=false)=>Array.isArray(v)&&(empty||v.length>0)&&v.length<=2000&&v.every(hash)&&new Set(v).size===v.length;
+    const seen=new Map(),rows=[];
+    for(const r of f.rows){
+        if(!r||!Object.hasOwn(explorers,r.chain)||!addr(r.owner)||!addr(r.token)||!Number.isSafeInteger(r.from_block)||!Number.isSafeInteger(r.to_block))continue;
+        const key=[r.chain,r.owner,r.token,r.from_block,r.to_block].join('/');seen.set(key,(seen.get(key)||0)+1);
+        const pins=arr(snapshot.chains).filter(c=>c.chain===r.chain),p=pins[0];
+        if(pins.length!==1||addressKey(p.token)!==r.token||!Number.isSafeInteger(p.block)||r.from_block<0||r.to_block<=r.from_block||r.to_block>p.block||!hash(r.from_block_hash)||!hash(r.to_block_hash)||(r.to_block===p.block&&r.to_block_hash!==String(p.block_hash).toLowerCase())||r.status!=='retained_receipts_reconciled'||typeof r.refresh!=='boolean')continue;
+        const values=['opening_gns','closing_gns','incoming_gns','outgoing_gns','linked_incoming_gns'].map(k=>amount(r[k]));
+        if(values.some(v=>v===null||v<0n||v>=2n**256n))continue;
+        const [opening,closing,incoming,outgoing,linked]=values;
+        if(opening+incoming-outgoing!==closing||linked>incoming||!txs(r.linked_transactions,true)||(!r.linked_transactions.length&&linked!==0n)||!Array.isArray(r.onward)||r.onward.length>2000)continue;
+        const parents=original.filter(x=>x.r.chain===r.chain&&x.r.token===r.token&&r.to_block>=x.r.to_block&&(r.to_block!==x.r.to_block||r.to_block_hash===x.r.to_block_hash));
+        const refreshed=parents.filter(x=>x.r.owner===r.owner&&x.r.to_block===r.from_block&&x.r.to_block_hash===r.from_block_hash);
+        const next=parents.filter(x=>x.r.from_block===r.from_block&&x.r.from_block_hash===r.from_block_hash&&x.r.onward.some(y=>y.address===r.owner));
+        if(r.refresh!==(refreshed.length>0)||refreshed.some(x=>x.closing!==opening)||(!refreshed.length&&!next.length))continue;
+        const linkedSet=new Set(r.linked_transactions);
+        if(next.some(x=>x.r.onward.filter(y=>y.address===r.owner).some(y=>y.transactions.some(t=>!linkedSet.has(t)))))continue;
+        const addresses=new Set();let total=0n,valid=true;
+        for(const x of r.onward){const n=amount(x?.gns);if(!x||!addr(x.address)||x.address===r.owner||addresses.has(x.address)||n===null||n<0n||!txs(x.transactions)){valid=false;break;}addresses.add(x.address);total+=n;}
+        if(!valid||total!==outgoing)continue;
+        rows.push({key,r,opening,closing,incoming,outgoing,linked});
+    }
+    return rows.filter(x=>seen.get(x.key)===1);
+}
+function cexFollowupPanel(report,snapshot,original){
+    if(!report?.followup)return '';
+    const f=report.followup,rows=cexFollowupRows(report,snapshot,original),title='Subsequent recipient observations';
+    if(!rows.length)return panel(title,'Independent historical wallet observations.','<p class="sub">Follow-up evidence unavailable or not yet reconciled; balances and onward activity are unknown.</p>');
+    const amount=n=>fmt(delistingFlowNumber(n),8)+' GNS',addr=(c,v)=>addressLink(c,v,v.slice(0,8)+'…'+v.slice(-4)),txs=(c,x)=>x.map(t=>txLink(c,t)).join(' · ');
+    return panel(title,'Prior transfer logs matched in the retained scan. No automatic attribution of ownership or sale.',
+        '<p class="sub">Historical interval ending '+esc(dt(f.interval_observed_at))+' · '+rows.length+'/'+esc(f.planned)+' planned wallet scans displayed. Linked incoming GNS is part of total inflow, not another exchange withdrawal. Do not sum successive hops.</p>'+
+        table(['Network / wallet','Observation','Closing balance','Matched prior inflow','Total onward'],rows,x=>[esc(chain(x.r.chain))+' · '+addr(x.r.chain,x.r.owner),esc(x.r.refresh?'Refreshed recipient':'Next-hop recipient'),amount(x.closing),amount(x.linked),amount(x.outgoing)],true)+
+        researchDetails('delisting/followup/details','Follow-up balances, linked receipts & onward transfers',()=>rows.map(x=>'<h4>'+addr(x.r.chain,x.r.owner)+'</h4>'+table(['Opening balance','Total incoming','Total outgoing','Closing balance'],[x],y=>[amount(y.opening),amount(y.incoming),amount(y.outgoing),amount(y.closing)])+'<p class="sub">Blocks '+fmt(x.r.from_block,0)+'–'+fmt(x.r.to_block,0)+' · Linked receipts: '+(txs(x.r.chain,x.r.linked_transactions)||'None')+'</p>'+(x.r.onward.length?table(['Recipient','GNS transferred','Receipts'],x.r.onward,y=>[addr(x.r.chain,y.address),amount(delistingFlowRaw(y.gns)),txs(x.r.chain,y.transactions)],true):'<p class="sub">No onward transfer in the reviewed interval.</p>')).join('')));
+}
 function cexRecipientPanel(report,snapshot){
     const rows=cexRecipientRows(report,snapshot),title='Exchange recipient research';
     if(!rows.length)return report&&report.status!=='not_configured'?panel(title,'Historical evidence only.','<p class="sub">Recipient evidence unavailable or incompatible with this snapshot.</p>'):'';
@@ -2108,7 +2146,7 @@ function cexRecipientPanel(report,snapshot){
         '<p class="sub">Historical interval ending '+esc(dt(report.interval_observed_at))+' · '+rows.length+' reviewed recipient(s). Do not add successive hops or these historical balances to exchange custody totals.</p>'+
         rows.map(x=>'<div class="callout"><strong>'+esc(name(x.r)+' · '+chain(x.r.chain))+'</strong> · '+addr(x.r.chain,x.r.owner)+
             kpis(kpi('Received from exchange',amount(x.source)),kpi('Source inventory remaining',range(x),'At interval close; conservative bounds'),kpi('All onward transfers',amount(x.outgoing),'Includes pre-existing inventory'))+
-            '<p class="sub">'+(x.upper===0n?'No source inventory remained at this recipient.':x.lower===x.source?'Source inventory retained at interval close.':'Mixed inventory; exact source-token lineage is unknown.')+' Sale not established.</p>'+details(x)+'</div>').join(''));
+            '<p class="sub">'+(x.upper===0n?'No source inventory remained at this recipient.':x.lower===x.source?'Source inventory retained at interval close.':'Mixed inventory; exact source-token lineage is unknown.')+' Sale not established.</p>'+details(x)+'</div>').join(''))+cexFollowupPanel(report,snapshot,rows);
 }
 function delistingWatch(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},books=arr(w.books),tickers=arr(w.ticker_rows),pools=arr(w.dex_volume_pools),q=(b,k)=>b?.status==='observed'?num(b[k]):null;

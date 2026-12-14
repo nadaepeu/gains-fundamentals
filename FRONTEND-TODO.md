@@ -496,3 +496,5 @@
 - [x] v7.71: Restore consistent governance navigation including contests and public proposals. Live publication validation pending.
 
 - [x] v7.88: Historical exchange recipient evidence and conservative inventory bounds on delisting views; no custody or sale double counting. Live appearance pending.
+
+- [x] v7.89: Show validated follow-up exchange recipient observations separately, preserving matched prior inflow and unknown coverage. Live appearance pending.
