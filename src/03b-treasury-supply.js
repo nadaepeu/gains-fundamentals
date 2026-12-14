@@ -206,6 +206,37 @@ function protocolGnsTradesPanel(candidates,mode,periodLabel){
 }
 // All-history is explicitly loaded on the Swaps route only; do not inflate normal page payloads.
 let swapHistoryArchive=null,swapHistoryBusy=false,swapHistoryMessage='',swapHistoryMode='recent',swapHistoryPage='1',swapHistoryFilter='all',swapHistoryRequest=0;
+// Keep the narrow swap archive separate: operational reports require the full event ledger.
+let swapRecentArchive=null,swapRecentMonth='recent',swapRecentMonths=[],swapRecentMessage='',swapRecentRequest=0;
+const swapArchiveFields=['daily','wallet_exchange_candidates'];
+const swapArchiveMonths=v=>[...new Set(arr(v.archive_months).filter(m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort();
+function swapArchiveProjection(v,month){
+    if(v.schema!==1||!Array.isArray(v.daily)||!Array.isArray(v.wallet_exchange_candidates)||month&&v.archive_month!==month)throw Error('Invalid swap archive');
+    return {archive_month:month||null,daily:v.daily,wallet_exchange_candidates:v.wallet_exchange_candidates};
+}
+async function loadRecentSwapArchive(background=false,inspectOnly=false,useCache=true){
+    if(local)return false;
+    const request=++swapRecentRequest,generation=sourceGeneration,selected=swapRecentMonth;
+    const active=()=>request===swapRecentRequest&&generation===sourceGeneration&&!local;
+    const before=swapRecentArchive,beforeMessage=swapRecentMessage,beforeMonths=swapRecentMonths;
+    try{
+        const recent=await readGovernanceArchive('governance_daily.json',useCache,swapArchiveFields),months=swapArchiveMonths(recent);
+        const chosen=months.includes(selected)?selected:'recent';
+        const v=chosen==='recent'?swapArchiveProjection(recent):swapArchiveProjection(await readGovernanceArchive('governance-'+chosen+'.json',useCache,swapArchiveFields),chosen);
+        if(!active())return false;
+        const changed=JSON.stringify(before)!==JSON.stringify(v)||JSON.stringify(beforeMonths)!==JSON.stringify(months)||!!beforeMessage||chosen!==selected;
+        if(inspectOnly||background&&!autoRefresh)return changed;
+        swapRecentArchive=v;swapRecentMonths=months;swapRecentMonth=chosen;swapRecentMessage='';
+    }catch{
+        if(!active()||inspectOnly||background&&!autoRefresh)return false;
+        swapRecentMessage=before?'Previous swap archive retained; requested load failed.':'Swap archive unavailable; retry with Refresh.';
+        swapRecentMonth=before?.archive_month||'recent';
+    }
+    const changed=JSON.stringify(before)!==JSON.stringify(swapRecentArchive)||JSON.stringify(beforeMonths)!==JSON.stringify(swapRecentMonths)||beforeMessage!==swapRecentMessage||selected!==swapRecentMonth;
+    if(changed&&!background&&data&&currentRoute()==='treasury'&&treasuryView==='swaps'&&swapHistoryMode==='recent')render();
+    return changed;
+}
+function recentSwapReport(){return swapRecentArchive??dailyGovernance;}
 function mergeSwapArchiveCandidates(reports){return reports.flatMap(r=>arr(r?.wallet_exchange_candidates));}
 async function loadSwapHistory(){
     const request=++swapHistoryRequest;swapHistoryBusy=true;swapHistoryMessage='';
@@ -293,16 +324,16 @@ function protocolGnsDailyUsdPanel(trades,marks){
         '<p class="sub">Charts require all observed trades on the respective day and side to be priced. A priced subset is not total treasury expenditure, and sales are not protocol revenue.</p>');
 }
 function treasurySwapsPage(){
-    const all=swapHistoryMode==='all',report=dailyGovernance,archive=all?swapHistoryArchive:null;
+    const all=swapHistoryMode==='all',report=recentSwapReport(),archive=all?swapHistoryArchive:null;
     const source=all?archive?.candidates:report?.wallet_exchange_candidates;
-    const controls=`<div class="wallet-movement-controls">${selector('swapHistoryMode',[['recent','Selected recent / monthly archive'],['all','All published history (on demand)']],swapHistoryMode)}${!all?selector('dailyMovementMonth',[['recent','Recent 90 calendar days'],...dailyArchiveMonths.map(m=>[m,m])],dailyMovementMonth):'<button type="button" id="swapHistoryLoad"'+(swapHistoryBusy?' disabled':'')+'>'+(swapHistoryBusy?'Loading history…':archive?'Reload history':'Load all published history')+'</button>'}<form id="walletMovementRange" class="wallet-date-range"><div class="filters"><label for="walletMovementFrom">From</label><input id="walletMovementFrom" type="date" value="${esc(dailyMovementFrom)}"></div><div class="filters"><label for="walletMovementTo">To</label><input id="walletMovementTo" type="date" value="${esc(dailyMovementTo)}"></div><div class="wallet-date-actions"><button type="submit">Apply</button><button type="button" id="walletMovementClear">Clear</button></div></form></div>`;
+    const controls=`<div class="wallet-movement-controls">${selector('swapHistoryMode',[['recent','Selected recent / monthly archive'],['all','All published history (on demand)']],swapHistoryMode)}${!all?selector('dailyMovementMonth',[['recent','Recent 90 calendar days'],...(swapRecentArchive?swapRecentMonths:dailyArchiveMonths).map(m=>[m,m])],swapRecentArchive?swapRecentMonth:report?.archive_month||'recent'):'<button type="button" id="swapHistoryLoad"'+(swapHistoryBusy?' disabled':'')+'>'+(swapHistoryBusy?'Loading history…':archive?'Reload history':'Load all published history')+'</button>'}<form id="walletMovementRange" class="wallet-date-range"><div class="filters"><label for="walletMovementFrom">From</label><input id="walletMovementFrom" type="date" value="${esc(dailyMovementFrom)}"></div><div class="filters"><label for="walletMovementTo">To</label><input id="walletMovementTo" type="date" value="${esc(dailyMovementTo)}"></div><div class="wallet-date-actions"><button type="submit">Apply</button><button type="button" id="walletMovementClear">Clear</button></div></form></div>`;
     const note=all?(archive?'Recent archive + '+archive.loaded.length+' published months loaded · '+esc(dt(archive.observedAt))+' · '+(archive.missing.length?'Missing months: '+esc(archive.missing.join(', ')):'All advertised months loaded')+'. Reload to include later publications.':'Load all available monthly archives explicitly; ordinary pages do not download them.'):('Selected archive: '+esc(report?.archive_month||'Recent retained observations'));
-    const top=panel('Swaps','Protocol-wallet asset conversions only; not trader activity or operating expenditure.',controls+'<p class="sub">'+note+' Historical scan coverage is incomplete; not proof of all lifetime trades.</p>'+(swapHistoryMessage?callout(swapHistoryMessage):'')+(!all&&dailyGovernanceMessage?callout(dailyGovernanceMessage):''));
+    const top=panel('Swaps','Protocol-wallet asset conversions only; not trader activity or operating expenditure.',controls+'<p class="sub">'+note+' Historical scan coverage is incomplete; not proof of all lifetime trades.</p>'+(swapHistoryMessage?callout(swapHistoryMessage):'')+(!all&&swapRecentMessage?callout(swapRecentMessage):''));
     if(!Array.isArray(source))return top+callout('No swap archive loaded for this selection.');
     const selected=filtered(source).filter(r=>activityDay(r.day)!==null&&(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo));
-    const p=treasurySwapSelection(selected,swapHistoryFilter,swapHistoryPage),verified=p.rows.filter(r=>r.verified),trades=protocolGnsTrades(verified);
+    const p=treasurySwapSelection(selected,swapHistoryFilter,swapHistoryPage),verified=p.rows.filter(r=>r.verified),trades=protocolGnsTrades(verified),marks=all?archive?.marks:protocolGnsDayMarks(report?.daily);
     const legs=(r,items)=>arr(items).map(t=>(t.units==null?esc(t.raw):vaultAmount(t.units))+' '+flowAssetCell({chain:r.chain,token:addressKey(t.token)})+(t.units==null?' (raw units)':'')).join('<br>')||'—';
-    return top+panel('Protocol GNS buys & sells','Receipt-matched DAO / operating wallet exchanges. Amounts are observed execution legs, excluding separately paid fees. Other-network operating-wallet attribution remains unverified.', '<span class="flow-preserve-links"></span>'+(trades.length?protocolGnsMarkedFlowPanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily))+protocolGnsTradeHistoryPanel(trades,true):callout('No verified GNS buys or sells in this selection. Missing evidence is not zero activity.'))+walletGnsCashFlowPanel(verified,'month','month',false))+(trades.length?protocolGnsBuyPricePanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily))+protocolGnsDailyUsdPanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily))+protocolGnsCumulativeUsdPanel(trades,all?archive?.marks:protocolGnsDayMarks(report?.daily)):'')+
+    return top+panel('Protocol GNS buys & sells','Receipt-matched DAO / operating wallet exchanges. Amounts are observed execution legs, excluding separately paid fees. Other-network operating-wallet attribution remains unverified.', '<span class="flow-preserve-links"></span>'+(trades.length?protocolGnsMarkedFlowPanel(trades,marks)+protocolGnsTradeHistoryPanel(trades,true):callout('No verified GNS buys or sells in this selection. Missing evidence is not zero activity.'))+walletGnsCashFlowPanel(verified,'month','month',false))+(trades.length?protocolGnsBuyPricePanel(trades,marks)+protocolGnsDailyUsdPanel(trades,marks)+protocolGnsCumulativeUsdPanel(trades,marks):'')+
         panel('All wallet swaps','Verified conversions and separate unverified exchange / liquidity candidates. Spam and unsupported token contracts excluded.', '<span class="flow-preserve-links"></span>'+`<div class="wallet-movement-controls">${selector('swapHistoryFilter',[['all','All exchange evidence'],['verified','Verified swaps'],['Buy','GNS buys'],['Sell','GNS sells'],['candidate','Unverified / liquidity candidates']],swapHistoryFilter)}${selector('swapHistoryPage',Array.from({length:p.pages},(_,i)=>[String(i+1),'Page '+(i+1)+' / '+p.pages]),String(p.current))}</div><p class="sub">${verified.length} verified swaps · ${p.rows.length-verified.length} other candidates · ${p.shown.length} matching · Page ${p.current}/${p.pages}</p>`+(p.items.length?table(['date','Network / wallet','GNS side','Sent','Received','Counter units / GNS','Classification','Venue','Transaction'],p.items,r=>{const side=r.verified?treasurySwapSide(r):null,g=side==='Buy'?r.incoming[0]:r.outgoing[0],counter=side==='Buy'?r.outgoing[0]:r.incoming[0];return [esc(r.day),esc(chain(r.chain))+' · '+addressLink(r.chain,r.wallet),esc(side||'—'),legs(r,r.outgoing),legs(r,r.incoming),side&&num(g?.units)>0&&num(counter?.units)>0?fmt(Number(counter.units)/Number(g.units),8)+' '+esc(walletKnownToken({chain:r.chain,token:counter.token})||''):'—',esc(r.exchangeStatus),esc(r.venue),txLink(r.chain,r.transaction)];},true):'<p class="sub">No matching exchange evidence retained.</p>'));
 }
 let treasuryView='balances';
