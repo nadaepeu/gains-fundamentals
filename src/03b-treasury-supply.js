@@ -22,6 +22,7 @@ function operatingWalletPanel(){
     const core=arr(data.chains).map(c=>c.chain), rows=arr(w.chains);
     const treasuryAddress=c=>{const url=arr(data.chains).find(r=>r.chain===c)?.configured_treasury;return typeof url==='string'?url.split('/').pop():null;};
     const directory=core.flatMap(c=>[{chain:c,role:'DAO treasury',address:treasuryAddress(c),status:'Configured on-chain'},{chain:c,role:'Operating wallet',address,status:c==='arbitrum'?'Role manually confirmed':'Same address; network role unverified'}]);
+    if(core.includes('base')&&!directory.some(r=>r.chain==='base'&&addressKey(r.address)===provisionalTreasuryAddress))directory.push({chain:'base',role:'Protocol Treasury',address:provisionalTreasuryAddress,status:'Pending confirmation'});
     const tokens=rows.flatMap(r=>arr(r.tokens).map(t=>({...t,chain:r.chain,address:r.address,block:r.block})));
     const valued=tokens.filter(t=>num(t.usd)!==null), subtotal=valued.length?valued.reduce((n,t)=>n+Number(t.usd),0):null;
     return panel('Treasury accounts','DAO treasury and confirmed operating wallet.',

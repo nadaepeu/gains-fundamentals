@@ -1010,6 +1010,34 @@ function currentPricedAssets(){
     const missing=[...arr(data.wallet_tokens).filter(t=>num(t.amount)!==0&&num(t.usd)===null).map(t=>({chain:t.chain,symbol:t.symbol||'Unknown token',amount:t.amount})),...op.missing];
     return {combined,missing,partial:!op.complete||missing.length>0||vault===null};
 }
+// Provisional Base wallet custody is not verified treasury or protocol-owned LP.
+// This fixed identity is shared with the capital-migration research page.
+const provisionalTreasuryAddress='0x1b10bb2958a3dfeca6f16919dba47f5bf4a2e2ea',provisionalBaseGns='0xfb1aaba03c31ea98a3eec7591808acb1947ee7ac',provisionalBaseUsdc='0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',provisionalBaseManager='0x03a520b32c04bf3beef7beb72e919cf822ed34f1';
+function provisionalTreasuryEvidence(d=data){
+    const pins=arr(d?.chains).filter(c=>c.chain==='base'), pin=pins[0], row=d?.aggregates?.provisional_treasury;
+    const overlap=addressKey(pin?.configured_treasury)===provisionalTreasuryAddress||addressKey(d?.aggregates?.operating_wallet?.address)===provisionalTreasuryAddress||arr(d?.wallet_tokens).some(t=>t.chain==='base'&&addressKey(t.wallet)===provisionalTreasuryAddress);
+    const valid=pins.length===1&&!overlap&&row?.schema===1&&row.chain==='base'&&row.address===provisionalTreasuryAddress&&row.attribution==='pending_confirmation'&&addressKey(pin.token)===provisionalBaseGns&&Number.isSafeInteger(pin.block)&&pin.block>0&&row.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&row.block_hash===pin.block_hash;
+    const quantity=v=>typeof v==='string'&&v.length<=220&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
+    const tokens=[[provisionalBaseGns,'GNS'],[provisionalBaseUsdc,'USDC']].map(([token,symbol])=>{
+        const matched=valid?arr(row.tokens).filter(t=>t?.token===token):[],r=matched.length===1?matched[0]:null;
+        const amount=quantity(r?.amount),mark=quantity(r?.usd),usd=amount!==null&&(Number(amount)===0?Number(mark)===0&&mark!==null:Number(mark)>0)?mark:null;
+        return {token,symbol,amount,usd};
+    });
+    const total=tokens.every(t=>t.usd!==null)?sum(...tokens.map(t=>t.usd)):null, published=valid?quantity(row.direct_erc20_usd):null;
+    const subtotal=total!==null&&published!==null&&Math.abs(Number(published)-total)<=1e-10*Math.max(1,total)?total:null;
+    const count=valid&&row.lp_manager===provisionalBaseManager&&typeof row.lp_nft_count==='string'&&/^\d{1,78}$/.test(row.lp_nft_count)&&BigInt(row.lp_nft_count)<(1n<<256n)?row.lp_nft_count:null;
+    return {visible:pins.length>0,overlap,valid,block:valid?row.block:null,tokens,gns:tokens[0].amount,subtotal,native:valid?quantity(row.native_balance):null,count};
+}
+function provisionalTreasurySummary(effectiveSupply){
+    const r=provisionalTreasuryEvidence();if(!r.visible)return '';
+    const identity='<strong>Protocol Treasury · Base</strong> <span class="protocol-wallet-provisional">Pending confirmation</span> · '+assetContractCell('base',provisionalTreasuryAddress,provisionalTreasuryAddress);
+    const share=protocolGnsSupplyShare(r.gns,effectiveSupply);
+    return '<div class="protocol-assets-provisional"><p>'+identity+'</p>'+
+        (r.overlap?'<p class="sub">Already listed in another account; no separate subtotal.</p>':
+        table(['Observed asset','Direct balance','USD'],r.tokens,t=>[assetContractCell('base',t.token,t.symbol),vaultAmount(t.amount,t.symbol),usd(t.usd)])+
+        '<div class="protocol-assets-liquidity"><span>Direct GNS + USDC subtotal <strong>'+esc(compact(r.subtotal))+'</strong></span><span>Direct GNS / effective supply <strong>'+esc(pct(share))+'</strong></span><span>Native ETH (unpriced) <strong>'+esc(r.native===null?'—':compactAmountLabel(r.native))+'</strong></span><span>Uniswap LP NFTs <strong>'+esc(r.count===null?'—':r.count)+'</strong></span></div>'+
+        '<p class="sub">'+(r.valid?'Base block '+esc(fmt(r.block,0))+' · ':'Awaiting same-block observation · ')+'Separate from the protocol asset estimate and POL totals. LP principal not included.</p>')+'</div>';
+}
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();
     const {combined,missing,partial}=currentPricedAssets();
@@ -1034,7 +1062,7 @@ function protocolAssetsPanel(){
         '<div class="protocol-assets-composition"><div><h3>Asset composition · USD</h3>'+protocolAssetBars(dollars,usd)+'</div><div><h3>GNS component breakdown</h3>'+protocolAssetBars(gns.map(r=>[r.label,r.units]),gnsLabel)+'</div></div>'+
         `<div class="protocol-assets-liquidity"><span>Wallet &amp; LP GNS <strong>${esc(gnsLabel(walletLp))}</strong></span><span>In-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.inRange:null))}</strong></span><span>Out-of-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.outRange:null))}</strong></span><span>Range unknown <strong>${esc(gnsLabel(lp.positionReads?lp.unknownRange:null))}</strong></span><span>${partial?'Other priced assets':'Other assets'} <strong>${esc(usd(other))}</strong></span></div>`+
         '<p class="sub">Gross estimate includes confirmed vault claims where available; OC remains separate. GNS composition is already included.</p>'+(lp.managerScope.some(r=>r.status!=='read')?polManagerScopeNote(lp):'')+
-        researchDetails('assets/unified','Exact quantities, LP allocation, coverage and assumptions',details)+'</div>');
+        provisionalTreasurySummary(effectiveSupply)+researchDetails('assets/unified','Exact quantities, LP allocation, coverage and assumptions',details)+'</div>');
 }
 // Anonymous position rows. Legacy snapshots expose only ranked subsets.
 let positionRiskFilter='all',positionRiskOrder='size',positionRiskPage='1',positionRiskAsset='all',positionRiskSide='all',positionRiskMarket='all',positionRiskTableView=false,positionRiskPageSize=typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(max-width:900px)').matches?'25':'100';
@@ -2295,6 +2323,7 @@ function protocolWalletDirectoryRows(){
         if(addressKey(r.address)!==addressKey(w.address)||!addressKey(r.address))continue;
         add(r.chain,r.address,'Operating wallet',r.chain==='arbitrum'&&addressKey(r.address)===OPERATING_ADDRESS?'Confirmed role':(r.collected===true?'Balance observed; role unverified':'Network role unverified'));
     }
+    if(arr(data?.chains).some(c=>c.chain==='base'))add('base',provisionalTreasuryAddress,'Protocol Treasury','Pending confirmation');
     add('apechain','0x34f4911911a0883856e8d15e99fda2d8e0fdbf60','Gains multisig candidate','Provisional attribution');
     return [...rows.values()];
 }
@@ -2309,7 +2338,7 @@ function protocolWalletGroups(){
 }
 function protocolWalletDirectory(){
     const groups=protocolWalletGroups();
-    return panel('Protocol wallets',`${groups.length} unique addresses · ${groups.reduce((n,g)=>n+g.networks.length,0)} network entries`, '<div class="protocol-wallet-groups">'+groups.map(g=>`<div class="protocol-wallet-group"><div class="protocol-wallet-heading"><strong>${esc([...g.roles].join(' / '))}</strong><span class="protocol-wallet-address" title="${esc(g.address)}">${esc(g.address.slice(0,10)+'…'+g.address.slice(-6))}<button type="button" class="copy-wallet-address" data-address="${esc(g.address)}" aria-label="Copy wallet address" title="Copy address">⧉</button></span></div><div class="protocol-wallet-networks">${g.networks.map(r=>`<a class="protocol-wallet-network-link" href="${esc(explorers[r.chain]+'/address/'+g.address)}" target="_blank" rel="noopener noreferrer">${esc(chain(r.chain))}</a>`).join('')}${g.networks.some(r=>r.evidence.includes('Provisional attribution'))?'<span class="protocol-wallet-provisional">Provisional attribution</span>':''}</div></div>`).join('')+'</div><p class="sub"><a href="#sources/wallets">Full wallet &amp; contract registry</a> · <a href="#treasury/balances">Treasury balances</a></p>');
+    return panel('Protocol wallets',`${groups.length} unique addresses · ${groups.reduce((n,g)=>n+g.networks.length,0)} network entries`, '<div class="protocol-wallet-groups">'+groups.map(g=>`<div class="protocol-wallet-group"><div class="protocol-wallet-heading"><strong>${esc([...g.roles].join(' / '))}</strong><span class="protocol-wallet-address" title="${esc(g.address)}">${esc(g.address.slice(0,10)+'…'+g.address.slice(-6))}<button type="button" class="copy-wallet-address" data-address="${esc(g.address)}" aria-label="Copy wallet address" title="Copy address">⧉</button></span></div><div class="protocol-wallet-networks">${g.networks.map(r=>`<a class="protocol-wallet-network-link" href="${esc(explorers[r.chain]+'/address/'+g.address)}" target="_blank" rel="noopener noreferrer">${esc(chain(r.chain))}</a>`).join('')}${g.networks.some(r=>r.evidence.includes('Provisional attribution'))?'<span class="protocol-wallet-provisional">Provisional attribution</span>':''}${g.networks.some(r=>r.evidence.includes('Pending confirmation'))?'<span class="protocol-wallet-provisional">Pending confirmation</span>':''}</div></div>`).join('')+'</div><p class="sub"><a href="#sources/wallets">Full wallet &amp; contract registry</a> · <a href="#treasury/balances">Treasury balances</a></p>');
 }
 function overview(){
     const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume(),vp=valuationPeriod,f=overviewFinancialPeriod(g,vp);
