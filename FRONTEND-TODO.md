@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v8.01: distinguish cash gaps from accounting coverage and share conversion; consolidate identical cash flags. Historical RPC and executable redemption verification remain pending.
+
 - [x] v7.99: display active historical POL recovery progress, with unavailable and partial coverage distinct from zero events.
 
 - [x] v7.98: show validated per-owner LP NFT read diagnostics in POL health; distinguish missing, invalid, empty and funded evidence. Live audit remains pending.

@@ -219,7 +219,7 @@ assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
 
 // First vault table follows the toggle; detailed reconciliation keeps all four ratios.
 for(const mode of ['current','capital','epoch','evolving']){
- const first=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`);
+ const first=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`).split('</table>')[0];
  const labels={current:'Cash / LP claims coverage',capital:'Cash / capital coverage',epoch:'Epoch coverage',evolving:'Evolving coverage'};
  assert.match(first,new RegExp('<th[^>]*>'+labels[mode]+'<\/th>'));
  for(const other of Object.keys(labels).filter(x=>x!==mode))assert.doesNotMatch(first,new RegExp('<th[^>]*>'+labels[other]+'<\/th>'));
@@ -545,6 +545,9 @@ const vaultSummaryHTML=run('vaults("overview")');assert.ok(vaultSummaryHTML.inde
 assert.match(run('liveVaultPanel("overview")'),/Coverage flags/);
 assert.match(run(`vaultCashSignalCell({cashRatio:102.29,cash:35503.39,capital:62492.84,evolvingRatio:55.54})`),/LP claims covered; cash below capital/);
 assert.match(run(`vaultCashSignalCell({cashRatio:98.04,cash:2434317,capital:2482879,evolvingRatio:100.18})`),/Cash below LP claims/);
+const sameCashFlag=run(`vaultCashSignalCell({cashRatio:98.02,cash:2430900,lp_claims:2480000,capital:2480000,evolvingRatio:100.16})`);
+assert.match(sameCashFlag,/Cash below LP claims and capital/);assert.doesNotMatch(sameCashFlag,/Cash below capital|class="negative/);
+assert.match(run('liveVaultPanel("overview")'),/Share conversion and coverage comparison/);
 assert.match(run(`vaultCashSignalCell({cashRatio:null,cash:null,capital:null,evolvingRatio:null})`),/Coverage incomplete/);
 assert.match(run(`vaultCashSignalCell({cashRatio:101,cash:101,capital:100,evolvingRatio:101})`),/No cash coverage flag/);
 const holdingsFixture=run(`(()=>{const state=a(),old=state.gns_distribution,at=data.observed_at,choice=distributionHistoryChoice,unit=distributionHistoryUnit,p=distributionPeriod;try{
