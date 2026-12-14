@@ -786,8 +786,8 @@ run(`yieldPeriod='7d'`);
 // Each sidebar entry has exactly one active target even for old bookmarked
 // subroutes. No extra data route or hash rewriting is needed.
 for(const [hash,active,title,tab,excluded] of [
- ['#treasury/liquidity','#treasury','Protocol-owned liquidity (POL)',null,'data-treasury-view="liquidity"'],
- ['#treasury/previous-team','#treasury','Previous team costs',null,'data-treasury-view="liquidity"'],
+ ['#treasury/liquidity','#treasury','Protocol-owned liquidity (POL)','data-treasury-view="liquidity" aria-pressed="true"','data-treasury-view="previous-team" aria-pressed="true"'],
+ ['#treasury/previous-team','#treasury','Previous team costs','data-treasury-view="previous-team" aria-pressed="true"','data-treasury-view="liquidity" aria-pressed="true"'],
  ['#distribution/staking','#distribution','Staking','data-distribution-view="staking"','data-distribution-view="dex"'],
  ['#distribution/vault','#distribution','Staking','data-distribution-view="vault"','data-distribution-view="cex"'],
  ['#distribution/dex','#distribution','GNS markets','data-distribution-view="dex"','data-distribution-view="staking"'],
