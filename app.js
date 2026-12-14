@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.89';
+const DASHBOARD_VERSION='7.90';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -9438,10 +9438,11 @@ $('navToggle').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('navToggle'
 document.addEventListener('click',e=>{if($('navToggle').getAttribute('aria-expanded')==='true'&&!e.target.closest?.('.rail'))setMobileNavigation(false);});
 $('supportJump')?.addEventListener('click',()=>{const section=$('researchSupport');if(!section)return;section.open=true;section.querySelector('summary')?.focus({preventScroll:true});section.scrollIntoView({block:'start'});});
 $('refresh').onclick=async()=>{await load(true);};$('chartDialog').addEventListener('close',hideChartPoint);
-const themeNames=['synthwave','dark','light'];let currentTheme='dark';
-function setTheme(name){currentTheme=themeNames.includes(name)?name:'dark';document.body.classList.remove('synthwave','dark');if(currentTheme!=='light')document.body.classList.add(currentTheme);$('theme').textContent=({synthwave:'Synthwave',dark:'Dark',light:'Light'})[currentTheme];$('theme').setAttribute('aria-label','Theme: '+currentTheme+'. Click to change');}
-try{setTheme(localStorage.getItem('gf-theme-v2')||'dark')}catch{setTheme('dark')}
-$('theme').onclick=()=>{setTheme(themeNames[(themeNames.indexOf(currentTheme)+1)%themeNames.length]);try{localStorage.setItem('gf-theme-v2',currentTheme)}catch{}};
+// A new preference generation starts in standard dark mode; explicit future choices persist.
+const themeNames=['dark','light','synthwave'],themeStorageKey='gf-theme-v3';let currentTheme='dark';
+function setTheme(name){currentTheme=themeNames.includes(name)?name:'dark';document.documentElement.style.colorScheme=currentTheme==='light'?'light':'dark';document.body.classList.remove('synthwave','dark');if(currentTheme!=='light')document.body.classList.add(currentTheme);$('theme').textContent=({synthwave:'Synthwave',dark:'Dark',light:'Light'})[currentTheme];$('theme').setAttribute('aria-label','Theme: '+currentTheme+'. Click to change');}
+try{setTheme(localStorage.getItem(themeStorageKey)||'dark')}catch{setTheme('dark')}
+$('theme').onclick=()=>{setTheme(themeNames[(themeNames.indexOf(currentTheme)+1)%themeNames.length]);try{localStorage.setItem(themeStorageKey,currentTheme)}catch{}};
 $('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const candidate=validate(JSON.parse(await f.text()));++sourceGeneration;++governanceRequest;++dailyMovementRequest;data=candidate;overviewMetricsOnly=false;acceptedDeferredFields=[];acceptedMetricsCore=null;overviewCoreText=null;overviewMetricsCache=null;local=true;pendingRender=false;pendingData=false;pendingCode=false;advertisedVersion=null;codeUpdateWarning='';refreshFeedback='';showUpdate();versionLabel();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);$('download').href=objectUrl;notice('Viewing local JSON. Automatic refresh is disabled until Refresh is pressed.');render()}catch(err){notice(err.message)}e.target.value=''};
 window.addEventListener('hashchange',event=>{if(event.oldURL&&event.newURL&&event.oldURL===event.newURL)return;restoreViewHash();requestRouteMetrics();render();window.scrollTo(0,0);if(focusPageOnNavigation){focusPageOnNavigation=false;$('content').focus({preventScroll:true});}});setInterval(checkUpdates,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkUpdates();}});setInterval(updateStatus,60000);setInterval(maybeRefreshLiveVaults,30000);cleanDashboardLocation();restoreViewHash();showUpdate();load();
 
