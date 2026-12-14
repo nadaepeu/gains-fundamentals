@@ -22,13 +22,20 @@ ctx.history.hourly=[{hour:'2026-12-07T12:00:00Z',vaults:{[key]:mark('2026-12-07'
 ctx.snapshot.vaults=[ctx.v];run('data=snapshot');
 const coverage=period=>JSON.parse(run(`JSON.stringify(currentCoverageSeries(v,'${period}','capital'))`));
 assert.deepEqual(coverage('30d').map(r=>[r.day.slice(0,10),r.value]),[['2026-12-01',50],['2026-12-02',0],['2026-12-07',62.5]]);
+assert.equal(series('30d').find(r=>r.day.startsWith('2026-12-03')).capital,null);
 assert.equal(coverage('7d').length,1);assert.equal(coverage('24h')[0].value,62.5);
 ctx.v.accounting.capital_basis_units='41';assert.equal(coverage('7d').length,0); // conflicting same-block capital
 ctx.v.accounting={status:'formula_mismatch',capital_basis_units:'41'};assert.equal(coverage('7d')[0].value,62.5);
 ctx.history.hourly=[];assert.equal(coverage('7d').length,0); // no legacy or mismatched formula substitute
 ctx.v.accounting={status:'formula_matched',capital_basis_units:'40'};ctx.v.cash='25';assert.equal(coverage('7d')[0].value,62.5);
+const paired=()=>JSON.parse(run(`JSON.stringify(vaultPairedCashCoverageSeries(v,'30d'))`));
+assert.equal(paired()[0].gap,150);assert.equal(paired()[0].masked,true);assert.equal(paired()[1].gap,0);assert.equal(paired()[1].masked,false);
+ctx.history.daily.push(row('2026-12-03',mark('2026-12-03',4,'40','20',{block_utc:'2026-12-03T13:15:00Z',reward_capital_basis_units:'10'})));
+assert.equal(paired()[2].gap,-150);assert.equal(paired()[2].masked,false);
+ctx.snapshot.vaults.push({...ctx.v});assert.equal(paired().length,0);ctx.snapshot.vaults.pop();
+const pairHtml=run(`vaultPairedCashCoveragePanel(v,'30d')`);assert.match(pairHtml,/4 \/ 30 paired buckets/);assert.match(pairHtml,/percentage points/);assert.match(pairHtml,/Cash coverage basis difference/);
 const html=run('data=snapshot;vaultCapitalPeriod="7d";vaultCapitalHistoryPanel([v],true)');
-assert.match(html,/Staked vault capital history/);assert.match(html,/Staked collateral/);assert.match(html,/Physical backing history/);assert.match(html,/USDC/);assert.doesNotMatch(html,/Logarithmic|100%/);
+assert.match(html,/Staked vault capital history/);assert.match(html,/Staked collateral/);assert.match(html,/Physical backing history/);assert.match(html,/Validated reward-inclusive capital history/);assert.match(html,/USDC/);assert.doesNotMatch(html,/Logarithmic|100%/);
 console.log('Native capital history: exact pin, missing vs zero, conflicts, future dates, hourly and daily, linear charts passed.');
 
 assert.equal(run(`vaultCoverageComparison([{value:100},{value:102}],30).delta`),2);assert.equal(run(`vaultCoverageComparison([{value:100}],30).delta`),null);assert.equal(run(`vaultCoverageComparison([],30).observed`),0);
