@@ -114,7 +114,7 @@ function netOC(v){let units=netOCUnits(v),price=num(v.price_usd);return num(v.oc
 function vaultUC(v){let n=netOC(v);return num(v.oc_shortfall_usd)??(n===null?null:Math.max(0,-n));}
 let vaultOCSeries='vault_oc_usd';
 function vaultOCMonitoringPanel(){
-    const rows=filtered(data.vaults), key=v=>v.chain+'/'+v.vault;
+    const rows=healthVaults(filtered(data.vaults)), key=v=>v.chain+'/'+v.vault;
     const history=stockRows();
     const holdings=table(['Vault','OC · USD','UC · USD','Depletion reserve (units)','Lifetime depleted collateral (units)'],rows,v=>[vaultLink(v),usd(vaultOC(v)),usd(vaultUC(v)),fmt(v.assets_to_deplete_units,6),fmt(v.depleted_lifetime_collateral_units,6)]);
     const v=selectedHistoryVault(rows),options=[['vault_oc_usd','OC in USD'],['vault_uc_usd','UC in USD'],['vault_depletion_reserve','Depletion reserve'],['vault_depleted_collateral','Lifetime depleted collateral']];

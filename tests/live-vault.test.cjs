@@ -9,6 +9,13 @@ vm.runInContext(part('function redactIpText(','const link=')+part('const sum=','
 const address='0x'+'1'.repeat(40), asset='0x'+'2'.repeat(40), feed='0x'+'3'.repeat(40), now=Math.floor(Date.now()/1000), v={chain:'arbitrum',vault:'gDAI',contract:address,asset,asset_symbol:'DAI',price_usd:1,cash:'9999',lp_claims:'1',collateralization_pct:999};
 ctx.data={vaults:[v],observed_at:new Date((now-3600)*1000).toISOString(),completed_at:new Date((now-3500)*1000).toISOString(),chains:[{chain:'arbitrum',block:255,utc:new Date((now-3560)*1000).toISOString(),block_hash:'0xold'}]};
 assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),9999);
+ctx.sunset={chain:'megaeth',vault:'gUSDm',contract:'https://mega.etherscan.io/address/0x46344456f130e9dcdea7f98cdb0e02fb9f4ab72d'};
+assert.equal(vm.runInContext('healthVaults([data.vaults[0],sunset]).length',ctx),1);
+assert.equal(vm.runInContext('liveVaultRows([sunset]).length',ctx),0);
+assert.equal(vm.runInContext('healthVaults([{...sunset,contract:"0x"+"1".repeat(40)}]).length',ctx),1);
+assert.equal(vm.runInContext('healthVaults([{...sunset,chain:"base"}]).length',ctx),1);
+assert.equal(ctx.data.vaults.length,1);
+
 assert.equal(vm.runInContext('liveVaultRows()[0].group.source',ctx),'Hourly snapshot');
 const word=x=>'0x'+BigInt(x).toString(16).padStart(64,'0');
 // Match signed PnL and the share-price identity using exact raw ABI words.

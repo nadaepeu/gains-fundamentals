@@ -146,7 +146,7 @@ async function readLiveYieldChain(c,vs,days,rpc){
 }
 async function refreshVaultYield(){
     const source=data,p=currentRoute()==='overview'?valuationPeriod:yieldPeriod,days=yieldDays(p);if(!source||!days||liveYieldBusy)return;
-    const vs=currentRoute()==='vaults'?filtered(source.vaults):arr(source.vaults),chains=[...new Set(vs.map(v=>v.chain))];
+    const vs=healthVaults(currentRoute()==='vaults'?filtered(source.vaults):arr(source.vaults)),chains=[...new Set(vs.map(v=>v.chain))];
     if(liveYieldSource!==source){liveYieldMarks={};liveYieldMessage={};liveYieldSource=source;}
     liveYieldBusy=true;renderPreservingView();
     try{const results=await Promise.all(chains.map(async c=>{try{
@@ -172,7 +172,7 @@ const rawVaultNet=(r,mode)=>mode==='evolving'?r.accounting?.evolving_net_units:m
 function vaultDollar(value){const n=num(value);return n===null?'—':`<span class="vault-amount" data-sort-number="${esc(String(n))}" title="${esc(String(value))+' USD'}">${esc(compact(n))}</span>`;}
 async function refreshLiveVaults(){
     if(liveVaultBusy||!data)return;
-    const source=data, vs=arr(source.vaults), chains=[...new Set(vs.map(v=>v.chain))], results={};
+    const source=data, vs=healthVaults(arr(source.vaults)), chains=[...new Set(vs.map(v=>v.chain))], results={};
     liveVaultBusy=true;lastAutomaticLiveVaultAttempt=Date.now();
     if(liveVaultSource!==source){liveVaultResults={};liveVaultSource=source;}
     if(liveVaultRoute())renderPreservingView();
@@ -199,8 +199,12 @@ function publishedVaultObservation(v){
     if(!Number.isSafeInteger(block)||block<0||!hash||!Number.isFinite(Date.parse(utc))||Date.parse(utc)>Date.parse(data.completed_at||data.observed_at)+300000)return null;
     return {group:{block,utc,source:'Hourly snapshot'},row:{vault:v.vault,contract:v.contract,cash:v.cash,claims:v.lp_claims,shareSupply:v.share_supply,oc:v.collateralization_pct,deplete:v.assets_to_deplete_units,share:v.assets_per_share,mint:v.mint_limit_pct,burn:v.losses_burn_pct,withdraw:v.withdraw_epochs,epoch:v.epoch_timing,recentWithdrawals:v.recent_withdrawal_requests,accounting:v.accounting,oc_basis:v.oc_basis}};
 }
-function liveVaultRows(vaults=filtered(data.vaults),mode='current'){
-    return vaults.map(v=>{
+// Sunset is an exact contract + chain classification, not a symbol-based exclusion.
+function sunsetVault(v){return v?.chain==='megaeth'&&addressKey(v.contract||v.address)==='0x46344456f130e9dcdea7f98cdb0e02fb9f4ab72d';}
+function healthVaults(rows){return arr(rows).filter(v=>!sunsetVault(v));}
+function sunsetVaultNote(){return arr(data?.vaults).some(sunsetVault)?'<p class="sub">MegaETH / gUSDm is sunset (maintainer-reported). Excluded from active vault health and APY; residual claims, treasury assets and historical records remain monitored. <a href="#treasury">Treasury →</a></p>':'';}
+function liveVaultRows(vaults=filtered(data.vaults),mode='current',includeSunset=false){
+    return (includeSunset?arr(vaults):healthVaults(vaults)).map(v=>{
         const published=publishedVaultObservation(v), browser=liveVaultSource===data?liveVaultResults[v.chain]:null;
         const br=arr(browser?.rows).find(r=>r.vault===v.vault&&addressKey(r.contract)===addressKey(v.contract));
         const coherentAccounting=br?.accounting?.status==='formula_matched'&&num(br.accounting.evolving_coverage_pct)!==null;
@@ -290,7 +294,7 @@ function overviewVaultRisk(){
     }).join('');
     const empty=flagged.length?'':`<p class="sub">${rows.length&&!missing.length&&!stale.length?'No observed vaults with evolving coverage below 105%.':'No flagged readings available; coverage or freshness is incomplete.'}</p>`;
     const gaps=missing.length?`<p class="sub">Unavailable: ${esc(missing.map(r=>chain(r.chain)+' / '+r.vault).join(', '))}</p>`:'';
-    return panel('Vault risk watch','Current evolving coverage, not cash solvency or proof of ownership. Below 100% indicates a coverage shortfall; 100–<105% is a dashboard watch band. Dashed line = 100%.',`<p class="overview-basis">Current coverage · independent of reporting period · ${esc(counts)}</p><div class="vault-risk-grid">${cards}</div>${empty}${gaps}${vaultCashWatch(rows)}${withdrawalOverviewIndicator(liveVaultRows(arr(data.vaults),'withdrawals'))}<div class="sub vault-risk-footer">Watch band: 100%–under 105% · Dashed line: 100% · USD marks from snapshot. <a href="#vaults">View vault health →</a></div>`);
+    return panel('Vault risk watch','Active vaults only. Current evolving coverage, not cash solvency or proof of ownership. Below 100% indicates a coverage shortfall; 100–<105% is a dashboard watch band. Dashed line = 100%.',`<p class="overview-basis">Current coverage · independent of reporting period · ${esc(counts)}</p><div class="vault-risk-grid">${cards}</div>${empty}${gaps}${sunsetVaultNote()}${vaultCashWatch(rows)}${withdrawalOverviewIndicator(liveVaultRows(arr(data.vaults),'withdrawals'))}<div class="sub vault-risk-footer">Watch band: 100%–under 105% · Dashed line: 100% · USD marks from snapshot. <a href="#vaults">View vault health →</a></div>`);
 }
 function overviewVaultCoverage(p=valuationPeriod){
     const mode='evolving';
@@ -298,7 +302,7 @@ function overviewVaultCoverage(p=valuationPeriod){
     const stale=rows.filter(r=>r.group&&Date.now()-Date.parse(r.group.utc)>PUBLISHED_VAULT_MAX_AGE_MS).length;
     const observed=rows.filter(r=>r.collateralization_pct!==null).length;
     const tabs=`<p class="sub">${local?'Local snapshot · manual refresh only':autoRefresh?'Direct RPC refresh every 3 minutes while this page is visible':'Automatic refresh paused'} · USD marks from snapshot.</p>`;
-    return panel('Vault collateralization','Evolving coverage uses the current PnL accumulator and reward-inclusive capital. Accounting OC is not confirmed recoverable cash.',`<p class="overview-basis">Current vault coverage · Historical APY follows ${esc(overviewPeriodLabel(p))}</p>`+tabs+
+    return panel('Vault collateralization','Active vaults only. Evolving coverage uses the current PnL accumulator and reward-inclusive capital. Accounting OC is not confirmed recoverable cash.',`<p class="overview-basis">Current vault coverage · Historical APY follows ${esc(overviewPeriodLabel(p))}</p>`+tabs+
         `<p class="sub">${observed} / ${rows.length} vaults with coverage · ${rows.filter(r=>r.group?.source==='Direct RPC').length} direct RPC readings${stale?' · '+stale+' stale vault reading(s)':''}</p>`+
         kpis(kpi('Evolving coverage',pct(vaultSummaryMetrics(rows,mode).ratio),'Capital-weighted'),kpi('Collateral surplus',compact(vaultSummaryMetrics(rows,mode).surplus),'Accounting OC'),kpi('Collateral shortfall',compact(vaultSummaryMetrics(rows,mode).shortfall),'Accounting UC'),kpi('Vaults below 100%',observed?vaultSummaryMetrics(rows,mode).under+' / '+observed:'—'))+
         vaultYieldControls(rows,p,true)+table(['Network / vault','Evolving coverage','Historical APY','OC / UC (token)','OC / UC (USD)'],rows,r=>[vaultLink(r),colored(pct(r.collateralization_pct),r.collateralization_pct===null?null:r.collateralization_pct-100),vaultYieldCell(r,p),vaultNetFor(r,mode)===null?'—':`<span class="metric-change${tone(vaultNetFor(r,mode))}">${vaultAmount(rawVaultNet(r,mode),r.asset_symbol,true)}</span>`,`<span class="metric-change${tone(r.coverageNet)}">${vaultDollar(r.coverageNet)}</span>`]));
@@ -541,7 +545,7 @@ function vaultCoverageComparisonPanel(row,period){
     return '<p class="sub">First and last retained observations within the selected window; dates may differ by basis. Missing buckets are not interpolated.</p>'+table(['Coverage basis','First observation','First coverage','Last observation','Last coverage','Change (pp)','Observed buckets'],rows,r=>[esc(vaultBasisLabel(r.mode)),r.first?esc(dt(r.first.day)):'—',pct(r.first?.value),r.last?esc(dt(r.last.day)):'—',pct(r.last?.value),r.delta===null?'—':fmt(r.delta,3),r.observed+' / '+r.expected]);
 }
 function liveVaultPanel(view='all'){
-    const rows=liveVaultRows(filtered(data.vaults),vaultCoverageMode), historyVault=selectedHistoryVault(rows), basis=vaultBasisLabel(vaultCoverageMode), coverage=r=>{const x=vaultRatioFor(r,vaultCoverageMode);return x!==null&&x>=0?x:null;}, net=r=>vaultNetFor(r,vaultCoverageMode), amount=(r,k)=>vaultAmount(r.live?.[k],r.asset_symbol);
+    const rows=liveVaultRows(filtered(data.vaults),vaultCoverageMode,view==='controls'||view==='capital'), historyVault=selectedHistoryVault(rows), basis=vaultBasisLabel(vaultCoverageMode), coverage=r=>{const x=vaultRatioFor(r,vaultCoverageMode);return x!==null&&x>=0?x:null;}, net=r=>vaultNetFor(r,vaultCoverageMode), amount=(r,k)=>vaultAmount(r.live?.[k],r.asset_symbol);
     const ratio=(x,cashBasis=false)=>x===null?'Unknown':colored(pct(x),cashBasis&&x>=100?null:x-100);
     const observed=r=>r.group?esc(r.group.source)+' · '+esc(r.group.block)+'<br>'+esc(dt(r.group.utc))+(Date.now()-Date.parse(r.group.utc)>PUBLISHED_VAULT_MAX_AGE_MS?'<br><small>Stale reading</small>':'')+(r.browserError&&r.group.source!=='Direct RPC'?'<br><small>RPC refresh incomplete; published reading retained</small>':''):r.browserError?esc(r.browserError):'Unavailable';
     const groups=[...new Set(rows.map(r=>r.chain))].map(c=>({chain:c,rows:rows.filter(r=>r.chain===c)}));
@@ -556,7 +560,7 @@ function liveVaultPanel(view='all'){
     const historyPanel=()=>panel('Coverage history','Daily or hourly retained observations. The four coverage definitions use linear axes. Cash / capital uses only pinned native cash and validated reward-inclusive capital from Monitor v0.7.398 or later; earlier observations may be recovered from retained snapshots. Missing capital is not estimated from LP claims. Cash / capital history excludes browser-only refreshes. Zoomed axes show small changes; their ranges may differ. The dashed line marks 100% when visible.',selector('vaultCoveragePeriod',[['24h','24 hours · hourly'],['7d','7 days · hourly'],['30d','30 days · daily'],['365d','1 year · daily']],vaultCoveragePeriod)+selector('vaultCoverageAxis',[['focus','Zoom to observations'],['full','From zero']],vaultCoverageAxis)+selector('vaultHistoryChoice',rows.map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),historyVault?historyVault.chain+'/'+historyVault.contract:'')+(historyVault?vaultCoverageComparisonPanel(historyVault,vaultCoveragePeriod)+chartGroup(...['evolving','current','capital','epoch'].map((m,i)=>chart(['Evolving coverage history','Cash / LP claims coverage history','Cash / capital coverage history','Epoch coverage history'][i]+' · '+chain(historyVault.chain)+' / '+historyVault.vault,currentCoverageSeries(historyVault,vaultCoveragePeriod,m),'value',pct,vaultCoverageAxis==='full'?'linear':'coverage-focus',['24h','7d'].includes(vaultCoveragePeriod)?3600000:86400000)))+vaultPairedCashCoveragePanel(historyVault,vaultCoveragePeriod):'<p class="empty">No vault observations available.</p>'));
     const controls=()=>panel('Mint & burn controls','Read at the same pinned block as the balances.',table(['Vault','Assets/share','Mint limit','Loss-burn','Contract'],rows,r=>[vaultLink(r),amount(r,'share'),pct(r.live?.mint),pct(r.live?.burn),link(r.contract)]));
     const surplus=()=>panel(basis+(vaultCashMode(vaultCoverageMode)?' cash excess / deficit':' collateral surplus / shortfall'),'Cash / LP claims uses redemption claims; cash / capital and evolving use validated reward-inclusive capital; epoch uses validated capital where available, otherwise a legacy approximation. Accounting OC is not confirmed recoverable assets.',table(['Vault','Surplus','Shortfall','Surplus · USD','Shortfall · USD'],rows,r=>{const n=net(r),o=n===null?null:Math.max(0,n),u=n===null?null:Math.max(0,-n);return [vaultLink(r),o===null?'Unknown':fmt(o,6)+' '+esc(r.asset_symbol),u===null?'Unknown':fmt(u,6)+' '+esc(r.asset_symbol),usd(o===null||r.price===null?null:o*r.price),usd(u===null||r.price===null?null:u*r.price)];}));
-    if(view==='overview')return readings()+`<p class="sub"><a href="#vaults/locks">Withdrawal timing &amp; pending requests →</a> · <a href="#vaults/accounting">Coverage reconciliation →</a></p>`+researchDetails('vault/coverage-bars','Coverage by vault · chart',byVault)+vaultCapitalHistoryPanel(filtered(data.vaults));
+    if(view==='overview')return readings()+`<p class="sub"><a href="#vaults/locks">Withdrawal timing &amp; pending requests →</a> · <a href="#vaults/accounting">Coverage reconciliation →</a></p>`+researchDetails('vault/coverage-bars','Coverage by vault · chart',byVault)+vaultCapitalHistoryPanel(healthVaults(filtered(data.vaults)));
     if(view==='accounting')return vaultCoverageTabs('vault-coverage',vaultCoverageMode)+aggregate()+surplus()+accountingPanel();
     if(view==='capital')return vaultCapitalHistoryPanel(filtered(data.vaults),true)+vaultStakeBlocks(rows);
     if(view==='history')return historyPanel()+observedEpochHistoryPanel();
@@ -597,7 +601,7 @@ function vaultHourlyShareSeries(vault,period='24h',hourly=a().vault_coverage_his
     return sorted.map((r,i)=>{const prev=sorted[i-1],elapsed=prev?r.pin-prev.pin:0;return {day:r.day,share:r.share,return_pct:prev&&r.stamp-prev.stamp===step&&r.block>prev.block&&elapsed>=step/2&&elapsed<=step*1.5?(r.share/prev.share-1)*100:null};});
 }
 function vaultShareHistoryPanel(){
-    const rows=filtered(data.vaults).filter(v=>addressKey(v.contract)&&addressKey(v.asset)),key=v=>v.chain+'/'+addressKey(v.contract)+'/'+addressKey(v.asset),selected=rows.find(v=>key(v)===vaultShareChoice)||rows[0];
+    const rows=healthVaults(filtered(data.vaults)).filter(v=>addressKey(v.contract)&&addressKey(v.asset)),key=v=>v.chain+'/'+addressKey(v.contract)+'/'+addressKey(v.asset),selected=rows.find(v=>key(v)===vaultShareChoice)||rows[0];
     const hourly=['24h','7d-hourly'].includes(vaultSharePeriod),cadence=hourly?3600000:86400000,interval=hourly?'hourly':'daily',expected=({'24h':24,'7d-hourly':168,'7d':7,'30d':30,'365d':365})[vaultSharePeriod]||30;
     const controls=selector('vaultSharePeriod',[['24h','24 hours · hourly'],['7d-hourly','7 days · hourly'],['7d','7 days · daily'],['30d','30 days · daily'],['365d','1 year · daily']],vaultSharePeriod)+selector('vaultShareChoice',rows.map(v=>[key(v),chain(v.chain)+' · '+v.vault]),selected?key(selected):'');
     const series=selected?(hourly?vaultHourlyShareSeries(selected,vaultSharePeriod):vaultShareSeries(selected,vaultSharePeriod)):[],label=selected?vaultDisplayName(selected):'';
@@ -614,9 +618,9 @@ function vaults(view=vaultView){
     const primaryTabs=vaultViews.filter(([key])=>primary.includes(key)).map(([key,label])=>[key,key==='overview'?'Health':label]);
     const specialist=vaultViews.filter(([key])=>!primary.includes(key));
     const links=specialist.map(([key,label])=>`<a href="#vaults/${esc(key)}"${view===key?' aria-current="page"':''}>${esc(label)}</a>`).join(' · ');
-    const heading=head('Vault health','Current collateral coverage, performance, rewards and historical accounting.')+sectionTabs('vault-view',view,primaryTabs)+`<p class="sub">More vault analysis: ${links} · <a href="#trading/settlements">Settlement P&amp;L</a></p>`+chooseChain();
+    const heading=head('Vault health','Current collateral coverage, performance, rewards and historical accounting.')+sectionTabs('vault-view',view,primaryTabs)+`<p class="sub">More vault analysis: ${links} · <a href="#trading/settlements">Settlement P&amp;L</a></p>`+chooseChain()+sunsetVaultNote();
     if(view==='capital')return heading+liveVaultPanel('capital');
-    if(view==='accounting')return heading+liveVaultPanel('accounting')+selector('vaultHistoryChoice',filtered(data.vaults).map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),(()=>{const v=selectedHistoryVault(filtered(data.vaults));return v?v.chain+'/'+v.contract:'';})())+vaultOCMonitoringPanel();
+    if(view==='accounting')return heading+liveVaultPanel('accounting')+selector('vaultHistoryChoice',healthVaults(filtered(data.vaults)).map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),(()=>{const v=selectedHistoryVault(healthVaults(filtered(data.vaults)));return v?v.chain+'/'+v.contract:'';})())+vaultOCMonitoringPanel();
     if(view==='performance')return heading+vaultYieldPanel()+vaultShareHistoryPanel();
     if(view==='rewards')return heading+rewardPanel();
     if(view==='locks')return heading+vaultWithdrawalTimingPanel(liveVaultRows(filtered(data.vaults),'withdrawals'))+`<p class="sub"><a href="#vaults/governance">Governance-scheduled capital removals →</a></p>`;
