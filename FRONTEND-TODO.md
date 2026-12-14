@@ -516,3 +516,5 @@
 - [x] v7.89: Show validated follow-up exchange recipient observations separately, preserving matched prior inflow and unknown coverage. Live appearance pending.
 
 - v8.00: show independent POL verification coverage and historical pin status; live publication validation pending.
+
+- [x] 8.05: show separately verified provisional Base GNS/USDC LP principal with explicit missing coverage and no confirmed POL attribution.

@@ -13,3 +13,25 @@ ctx.fixture.aggregates.provisional_treasury.block_hash='0x'+'a'.repeat(64);asser
 ctx.fixture.aggregates.provisional_treasury.block_hash=block_hash;ctx.fixture.wallet_tokens.push({chain:'base',wallet});assert.equal(run('provisionalTreasuryEvidence().subtotal'),null);assert.match(run('provisionalTreasurySummary(1000)'),/Already listed in another account/);ctx.fixture.wallet_tokens=[];
 delete ctx.fixture.aggregates.provisional_treasury;assert.match(run('provisionalTreasurySummary(1000)'),/Pending confirmation/);assert.equal(run('provisionalTreasuryEvidence().subtotal'),null);
 console.log('Provisional Base treasury: pending label, pinned balances, exact asset identity, legitimate zero, missing/duplicate evidence, stale pin and accounting isolation passed.');
+// Same-pin provisional LP principal stays out of confirmed asset and POL calculations.
+const candidate={schema:1,chain:'base',address:wallet,attribution:'pending_confirmation',block,block_hash,tokens:[{token:gns,amount:'20',usd:'10'},{token:usdc,amount:'0',usd:'0'}],direct_erc20_usd:'10',lp_manager:'0x03a520b32c04bf3beef7beb72e919cf822ed34f1',lp_nft_count:'4',native_balance:'0'};
+const lp={complete:true,observed:4,matched:2,funded:1,gns:'500',usdc:'75.25',usd:'325.25'};
+ctx.fixture.aggregates.provisional_treasury={...candidate,lp_principal:{...lp}};
+assert.equal(run('provisionalTreasuryEvidence().lp.gns'),'500');
+assert.equal(run('provisionalTreasuryEvidence().lp.usdc'),'75.25');
+assert.equal(run('provisionalTreasuryEvidence().lp.usd'),'325.25');
+assert.equal(run('provisionalTreasuryEvidence().subtotal'),10);
+assert.equal(run('treasuryGnsLiquidity(fixture).total'),null);
+let lpHtml=run('provisionalTreasurySummary(1000)');
+assert.match(lpHtml,/GNS\/USDC LP principal/);assert.match(lpHtml,/1 funded \/ 2 matched NFTs/);assert.match(lpHtml,/75.25/);assert.match(lpHtml,/Full-decrease simulation/);
+for(const bad of [{complete:false},{observed:3},{observed:21},{matched:5},{funded:3},{funded:0},{gns:null},{gns:'-1'},{usdc:'1e309'}]){
+  ctx.fixture.aggregates.provisional_treasury.lp_principal={...lp,...bad};assert.equal(run('provisionalTreasuryEvidence().lp'),null);assert.match(run('provisionalTreasurySummary(1000)'),/LP principal: unavailable/);
+}
+ctx.fixture.aggregates.provisional_treasury.lp_principal={...lp,usd:null};
+assert.equal(run('provisionalTreasuryEvidence().lp.usd'),null);assert.equal(run('provisionalTreasuryEvidence().lp.gns'),'500');
+ctx.fixture.aggregates.provisional_treasury.lp_principal={...lp,usd:'0'};assert.equal(run('provisionalTreasuryEvidence().lp.usd'),null);
+ctx.fixture.aggregates.provisional_treasury.lp_principal={...lp,funded:0,gns:'0',usdc:'0',usd:'0'};assert.equal(run('provisionalTreasuryEvidence().lp.usd'),'0');
+ctx.fixture.aggregates.provisional_treasury.block_hash='0x'+'a'.repeat(64);assert.equal(run('provisionalTreasuryEvidence().lp'),null);
+ctx.fixture.aggregates.provisional_treasury.block_hash=block_hash;
+ctx.fixture.dex_positions=[{chain:'base',owner:wallet}];assert.equal(run('provisionalTreasuryEvidence().lp'),null);assert.match(run('provisionalTreasurySummary(1000)'),/Already listed in another account/);ctx.fixture.dex_positions=[];
+console.log('Provisional LP principal: same-pin completeness, native and USD values, zero versus missing, overlap, and unchanged confirmed totals passed.');

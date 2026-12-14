@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.04';
+const DASHBOARD_VERSION='8.05';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1365,7 +1365,7 @@ function currentPricedAssets(){
 const provisionalTreasuryAddress='0x1b10bb2958a3dfeca6f16919dba47f5bf4a2e2ea',provisionalBaseGns='0xfb1aaba03c31ea98a3eec7591808acb1947ee7ac',provisionalBaseUsdc='0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',provisionalBaseManager='0x03a520b32c04bf3beef7beb72e919cf822ed34f1';
 function provisionalTreasuryEvidence(d=data){
     const pins=arr(d?.chains).filter(c=>c.chain==='base'), pin=pins[0], row=d?.aggregates?.provisional_treasury;
-    const overlap=addressKey(pin?.configured_treasury)===provisionalTreasuryAddress||addressKey(d?.aggregates?.operating_wallet?.address)===provisionalTreasuryAddress||arr(d?.wallet_tokens).some(t=>t.chain==='base'&&addressKey(t.wallet)===provisionalTreasuryAddress);
+    const overlap=addressKey(pin?.configured_treasury)===provisionalTreasuryAddress||addressKey(d?.aggregates?.operating_wallet?.address)===provisionalTreasuryAddress||arr(d?.wallet_tokens).some(t=>t.chain==='base'&&addressKey(t.wallet)===provisionalTreasuryAddress)||arr(d?.dex_positions).some(t=>t.chain==='base'&&addressKey(t.owner)===provisionalTreasuryAddress);
     const valid=pins.length===1&&!overlap&&row?.schema===1&&row.chain==='base'&&row.address===provisionalTreasuryAddress&&row.attribution==='pending_confirmation'&&addressKey(pin.token)===provisionalBaseGns&&Number.isSafeInteger(pin.block)&&pin.block>0&&row.block===pin.block&&/^0x[0-9a-f]{64}$/i.test(pin.block_hash||'')&&row.block_hash===pin.block_hash;
     const quantity=v=>typeof v==='string'&&v.length<=220&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
     const tokens=[[provisionalBaseGns,'GNS'],[provisionalBaseUsdc,'USDC']].map(([token,symbol])=>{
@@ -1376,7 +1376,13 @@ function provisionalTreasuryEvidence(d=data){
     const total=tokens.every(t=>t.usd!==null)?sum(...tokens.map(t=>t.usd)):null, published=valid?quantity(row.direct_erc20_usd):null;
     const subtotal=total!==null&&published!==null&&Math.abs(Number(published)-total)<=1e-10*Math.max(1,total)?total:null;
     const count=valid&&row.lp_manager===provisionalBaseManager&&typeof row.lp_nft_count==='string'&&/^\d{1,78}$/.test(row.lp_nft_count)&&BigInt(row.lp_nft_count)<(1n<<256n)?row.lp_nft_count:null;
-    return {visible:pins.length>0,overlap,valid,block:valid?row.block:null,tokens,gns:tokens[0].amount,subtotal,native:valid?quantity(row.native_balance):null,count};
+    const lp=valid&&count!==null?row.lp_principal:null;
+    const coverage=lp?.complete===true&&Number.isSafeInteger(lp.observed)&&lp.observed>=0&&lp.observed<=20&&BigInt(lp.observed)===BigInt(count)&&Number.isSafeInteger(lp.matched)&&lp.matched>=0&&lp.matched<=lp.observed&&Number.isSafeInteger(lp.funded)&&lp.funded>=0&&lp.funded<=lp.matched;
+    const lpGns=coverage?quantity(lp.gns):null,lpUsdc=coverage?quantity(lp.usdc):null;
+    const lpValid=lpGns!==null&&lpUsdc!==null&&(lp.funded>0||(Number(lpGns)===0&&Number(lpUsdc)===0));
+    const lpMark=lpValid?quantity(lp.usd):null;
+    const lpUsd=lpMark!==null&&((Number(lpGns)===0&&Number(lpUsdc)===0)?Number(lpMark)===0:Number(lpMark)>0)?lpMark:null;
+    return {visible:pins.length>0,overlap,valid,block:valid?row.block:null,tokens,gns:tokens[0].amount,subtotal,native:valid?quantity(row.native_balance):null,count,lp:lpValid?{gns:lpGns,usdc:lpUsdc,usd:lpUsd,matched:lp.matched,funded:lp.funded}:null};
 }
 function provisionalTreasurySummary(effectiveSupply){
     const r=provisionalTreasuryEvidence();if(!r.visible)return '';
@@ -1386,7 +1392,8 @@ function provisionalTreasurySummary(effectiveSupply){
         (r.overlap?'<p class="sub">Already listed in another account; no separate subtotal.</p>':
         table(['Observed asset','Direct balance','USD'],r.tokens,t=>[assetContractCell('base',t.token,t.symbol),vaultAmount(t.amount,t.symbol),usd(t.usd)])+
         '<div class="protocol-assets-liquidity"><span>Direct GNS + USDC subtotal <strong>'+esc(compact(r.subtotal))+'</strong></span><span>Direct GNS / effective supply <strong>'+esc(pct(share))+'</strong></span><span>Native ETH (unpriced) <strong>'+esc(r.native===null?'—':compactAmountLabel(r.native))+'</strong></span><span>Uniswap LP NFTs <strong>'+esc(r.count===null?'—':r.count)+'</strong></span></div>'+
-        '<p class="sub">'+(r.valid?'Base block '+esc(fmt(r.block,0))+' · ':'Awaiting same-block observation · ')+'Separate from the protocol asset estimate and POL totals. LP principal not included.</p>')+'</div>';
+        '<p class="sub">'+(r.valid?'Base block '+esc(fmt(r.block,0))+' · ':'Awaiting same-block observation · ')+'Separate from the protocol asset estimate and POL totals. LP principal not included in direct balance subtotal.</p>'+
+        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>'))+'</div>';
 }
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();
