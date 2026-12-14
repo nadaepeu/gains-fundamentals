@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.02: Show same-block one-share redemption quote comparisons for hourly and direct RPC observations; unavailable previews and different quotes are not withdrawal haircuts.
+
 - [x] v8.01: distinguish cash gaps from accounting coverage and share conversion; consolidate identical cash flags. Historical RPC and executable redemption verification remain pending.
 
 - [x] v7.99: display active historical POL recovery progress, with unavailable and partial coverage distinct from zero events.

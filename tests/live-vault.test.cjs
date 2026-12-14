@@ -9,6 +9,12 @@ vm.runInContext(part('function redactIpText(','const link=')+part('const sum=','
 const address='0x'+'1'.repeat(40), asset='0x'+'2'.repeat(40), feed='0x'+'3'.repeat(40), now=Math.floor(Date.now()/1000), v={chain:'arbitrum',vault:'gDAI',contract:address,asset,asset_symbol:'DAI',price_usd:1,cash:'9999',lp_claims:'1',collateralization_pct:999};
 ctx.data={vaults:[v],observed_at:new Date((now-3600)*1000).toISOString(),completed_at:new Date((now-3500)*1000).toISOString(),chains:[{chain:'arbitrum',block:255,utc:new Date((now-3560)*1000).toISOString(),block_hash:'0xold'}]};
 assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),9999);
+assert.equal(vm.runInContext(`vaultRedemptionQuote(1234567n,1234566n,18n,6).difference_raw`,ctx),'-1');
+assert.equal(vm.runInContext(`vaultRedemptionQuote(0n,0n,6n,6).status`,ctx),'match');
+assert.equal(vm.runInContext(`vaultRedemptionQuote(1n,null,6n,6).status`,ctx),'unavailable');
+assert.equal(vm.runInContext(`validatedVaultRedemption(vaultRedemptionQuote(1234567n,1234567n,18n,6),'1.234567').status`,ctx),'match');
+assert.equal(vm.runInContext(`validatedVaultRedemption(vaultRedemptionQuote(1234567n,1234567n,18n,6),'2')`,ctx),null);
+assert.equal(vm.runInContext(`validatedVaultRedemption({...vaultRedemptionQuote(1n,2n,6n,6),status:'match'},'0.000001')`,ctx),null);
 ctx.sunset={chain:'megaeth',vault:'gUSDm',contract:'https://mega.etherscan.io/address/0x46344456f130e9dcdea7f98cdb0e02fb9f4ab72d'};
 assert.equal(vm.runInContext('healthVaults([data.vaults[0],sunset]).length',ctx),1);
 assert.equal(vm.runInContext('liveVaultRows([sunset]).length',ctx),0);
