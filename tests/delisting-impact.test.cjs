@@ -21,6 +21,9 @@ const baseline={observed_at:new Date(t).toISOString()};data.aggregates.delisting
 const x={profile:m(t,[[1,10],[2,20]]),r:{rpc_recovered_pools:2,rpc_discovered_pin_pools:1,rpc_supplemental_pools:1}};
 check(delistingProfileProvenance(x).includes('1 reconstructed at original pins')&&delistingProfileProvenance(x).includes('1 reconstructed at timestamp-discovered pins'),'separate discovered and original counts');
 const b=data.aggregates.delisting_watch.impact_baselines.baselines[0];b.rpc_discovered_pin_pools=1;b.rpc_discovered_pins=[{method:'last_block_at_or_before_collection_start_v1',chain:'polygon',target_at:new Date(t).toISOString(),pin:{block:10,timestamp:t/1000,block_hash:hash},successor:{block:11,timestamp:t/1000+2,parent_hash:hash},reference:{snapshot:'earlier'},anchor:{snapshot:'later'}}];
+// Even retained legacy manifests must not expose links to unserved flat files.
+publicationFiles={'delisting-summary.json':{},'delisting-manifest.json':{}};
+check(!delistingImpactReport().includes('href="delisting-'),'no obsolete flat research download links');
 const html=delistingImpactReport();check(html.includes('1 reconstructed at timestamp-discovered pins')&&!html.includes('1 reconstructed at original pins')&&html.includes('Timestamp-discovered historical block evidence'),'discovered pin provenance visible');
 b.rpc_discovered_pins[0].successor.timestamp=t/1000;check(!delistingImpactReport().includes('Timestamp-discovered historical block evidence'),'invalid boundary omitted');
 })()`,ctx);

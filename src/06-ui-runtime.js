@@ -439,7 +439,6 @@ function rememberPublicText(file,raw,hash){publicResponseCache.delete(file);publ
 // Immutable gzip chunks are optional; raw JSON URLs are kept by the Pages build.
 // Every compressed chunk and the reassembled logical file have independent hashes.
 const PUBLIC_TRANSPORT_SCHEMA = 1;
-const DELISTING_EXPORT_SCHEMA = 1;
 let publicationTransport={},transportWorker=null,transportWorkerFailed=false,transportWorkerId=0;
 const transportPending=new Map(),transportInFlight=new Map();
 const transportStats={networkBytes:0,cacheBytes:0,logicalBytes:0,rawFallbacks:0,workerChunks:0};

@@ -1950,11 +1950,6 @@ function delistingBaselineQuality(base){
         return official+'<p class="sub">The two 24-hour analysis windows overlap. They are not independent samples. This table covers retained archive replay, not all fallback observations. Publication labels and scheduled deadlines are separate.</p>'+table(['Baseline','Book','Band','Valid books / 24','Valid bid / 24','Bid GNS median','Bid GNS p10 / p90','First / last observed'],bands,({x,q,b})=>{const s=q.statistics?.bands?.[b]?.sell_gns,n=s?.samples,valid=Number.isInteger(n)&&n>=0&&n<=24;return [esc(x.venue),esc(q.venue),'−'+b+'%',fmt(q.valid_books,0)+'/24',valid?n+'/24':'—',valid&&n>0?vaultAmount(s.median):'—',valid&&n>0?vaultAmount(s.p10)+' / '+vaultAmount(s.p90):'—',esc(q.first_observed_at?dt(q.first_observed_at):'—')+' / '+esc(q.last_observed_at?dt(q.last_observed_at):'—')];});
     });
 }
-function delistingExportLinks(){
-    const files=['summary','baselines','cex-daily','dex-depth','execution-quotes','exchange-flows','lp-flows','pol','coverage','manifest'];
-    if(typeof publicationFiles==='undefined'||!publicationFiles['delisting-manifest.json'])return '';
-    return '<p class="sub">Research data: '+files.filter(n=>publicationFiles['delisting-'+n+'.json']).map(n=>`<a href="delisting-${n}.json" download>${esc(n)}</a>`).join(' · ')+'</p>';
-}
 function delistingProfileProvenance(x){
     if(!x.profile)return 'Unavailable';
     const r=x.r||{},total=arr(x.profile.pools).length,count=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max?v:0;
@@ -1980,7 +1975,7 @@ function delistingImpactReport(){
     return panel('GNS Delisting Watch — Independent Liquidity Monitor','Can decentralized sell capacity offset deteriorating CEX depth? Same native GNS units, but order-book midpoint and pool-relative price targets differ. No claim of executable routed liquidity or market-wide replacement.',
         kpis(kpi('Baseline profiles',base.filter(x=>x.profile).length+' / 2',status),kpi('Current pinned profile',latest?latest.pools.length+' pools':'Unavailable',latest?dt(latest.observed_at):'No exact current historical mark'),kpi('Compensation assessment','Observed subset only','See fixed-cohort offset table; no market-wide verdict'))+
         table(['Baseline','Exact retained observation','DEX profile','Pre-cutoff archive hours'],base,x=>[esc(x.venue),esc(Number.isFinite(x.t)?dt(x.b.observed_at):'Unavailable'),delistingProfileProvenance(x),x.r?fmtHours(x.r.pre_books?.length||0):'Not replayed'])+
-        delistingDiscoveredPins(base)+delistingBaselineQuality(base)+delistingExportLinks()+
+        delistingDiscoveredPins(base)+delistingBaselineQuality(base)+
         (w.impact_baselines?.reference_universe?.pools?.length?researchDetails('delisting/reference-universe','Frozen baseline pool registry · coverage and observed subset',()=>'<p class="sub">Registry frozen at '+esc(dt(w.impact_baselines.reference_universe.observed_at))+'. The subtotal is not a comparable percentage change unless the same measured pools and method are used.</p>'+table(['Price decline','Reference pools measured now','Observed reference subset GNS'],series,s=>['−'+s.band+'%',s.rows.at(-1).referenceCount+' / '+s.rows.at(-1).referenceTotal,cell(s.rows.at(-1),'reference')])):'<p class="sub">Frozen reference universe unavailable until the original Bitvavo baseline pool registry is recovered.</p>')+
         '<h3>Historical sell capacity · matched universe</h3><p class="sub">Same pool identities at both pre-announcement baselines and the current snapshot, independently per band. Missing interior observations remain gaps. Full-universe subtotals are displayed separately and are not comparable changes. Native GNS capacity does not require a USD mark; missing USD valuation is not estimated.</p>'+
         table(['Price decline','Fixed pools','Before Bitvavo','Before Binance','Latest fixed GNS','Before Bitvavo full','Before Binance full','Latest full GNS','Latest full pools'],series,s=>['−'+s.band+'%',s.keys.length,cell(s.rows[0],'fixed'),cell(s.rows[1],'fixed'),cell(s.rows.at(-1),'fixed'),cell(s.rows[0],'full'),cell(s.rows[1],'full'),cell(s.rows.at(-1),'full'),s.rows.at(-1)?.count??0])+
