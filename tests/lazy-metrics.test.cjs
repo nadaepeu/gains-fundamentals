@@ -9,8 +9,11 @@ const run=s=>vm.runInContext(s,ctx);
 (async()=>{
  const raw=await run('readCompleteMetrics(false,true)');const preview=JSON.parse(raw), spec=preview.aggregates._publication_parts;
  if(spec){assert.ok(spec.fields.length>0);assert.ok(spec.fields.every(f=>f.scope==='aggregates'&&run(`OVERVIEW_DEFERRED_FIELDS.has(${JSON.stringify(f.key)})`)));for(const f of spec.fields)for(const p of f.parts)assert.ok(!loads.includes(p.file),p.file);assert.throws(()=>run(`validate(${raw})`),/incomplete/);}
- const first=loads.slice();ctx.previewRaw=raw;run('acceptMetrics(previewRaw,true,true);autoRefresh=false');assert.equal(run('overviewMetricsOnly'),!!spec);const previewHtml=run('overview()');
+ ctx.previewRaw=raw;run('acceptMetrics(previewRaw,true,true);autoRefresh=false');assert.equal(run('overviewMetricsOnly'),!!spec);const previewHtml=run('overview()');
  loads.length=0;
+ // The cache is content-addressed, not filename-addressed. A deferred part
+ // may share verified bytes with an eager part or another deferred part.
+ const cachedBefore=new Set(run('[...verifiedMetricsParts.keys()]'));
  let fullRaw;
  if(spec){
    // Navigation while auto refresh is paused must hydrate the accepted core,
@@ -22,8 +25,30 @@ const run=s=>vm.runInContext(s,ctx);
  }else fullRaw=await run('readCompleteMetrics(true)');
  const full=JSON.parse(fullRaw);assert.ok(!full.aggregates._publication_parts);ctx.fullRaw=fullRaw;run('acceptMetrics(fullRaw,true)');assert.equal(run('overviewMetricsOnly'),false);
  run('location.hash="#overview"');assert.equal(run('overview()'),previewHtml,'deferred fields must not change Overview calculations or widgets');
- if(spec){const deferred=spec.fields.flatMap(f=>f.parts.map(p=>p.file));assert.ok(deferred.every(f=>loads.includes(f)));assert.ok(!first.filter(f=>f.startsWith('metrics-part-')).some(f=>loads.includes(f)),'already verified fragments are not refetched');}
+ if(spec){
+   const identity=p=>p.sha256+':'+p.bytes;
+   const allParts=JSON.parse(run('acceptedMetricsCore')).aggregates._publication_parts.fields.flatMap(f=>f.parts);
+   const fetched=new Set(allParts.filter(p=>loads.includes(p.file)).map(identity));
+   for(const p of spec.fields.flatMap(f=>f.parts))assert.ok(cachedBefore.has(identity(p))||fetched.has(identity(p)),'Deferred content not fetched or already verified: '+p.file);
+   // Reuse is guaranteed only when the entire unique working set fits the
+   // bounded LRU. Larger publications may legitimately evict earlier parts.
+   const unique=new Map(allParts.map(p=>[identity(p),p.bytes]));
+   if(unique.size<=128&&[...unique.values()].reduce((a,b)=>a+b,0)<=24000000){
+     assert.ok(!allParts.some(p=>cachedBefore.has(identity(p))&&loads.includes(p.file)),'already verified content is not refetched');
+   }
+ }
  const restored=await require('./metrics-fixture.cjs').readMetricsFixture(root);assert.deepEqual(full,restored);
+ // Distinct filenames with identical verified content must hydrate without
+ // fetching the deferred alias. This reproduces the publication-dependent CI failure.
+ const shared=JSON.stringify('{"same":true}'),sharedHash=createHash('sha256').update(shared).digest('hex');
+ const aliasPart=file=>({file,bytes:Buffer.byteLength(shared),sha256:sharedHash});
+ ctx.aliasCore=JSON.stringify({schema:1,aggregates:{_publication_parts:{schema:1,fields:[{scope:'aggregates',key:'example_eager',parts:[aliasPart('metrics-part-9001.json')]},{scope:'aggregates',key:'timelocks',parts:[aliasPart('metrics-part-9002.json')]}]}}});
+ ctx.shared=shared;ctx.aliasLoads=[];
+ run('freshText=async f=>{aliasLoads.push(f);return f=== "metrics.json"?aliasCore:shared}');
+ const aliasPreview=JSON.parse(await run('readCompleteMetrics(false,true)'));
+ assert.equal(aliasPreview.aggregates.example_eager.same,true);assert.ok(aliasPreview.aggregates._publication_parts);assert.deepEqual(ctx.aliasLoads,['metrics.json','metrics-part-9001.json']);
+ const aliasFull=JSON.parse(await run('readCompleteMetrics(true,false,aliasCore)'));
+ assert.deepEqual(aliasFull.aggregates.example_eager,aliasFull.aggregates.timelocks);assert.ok(!aliasFull.aggregates._publication_parts);assert.deepEqual(ctx.aliasLoads,['metrics.json','metrics-part-9001.json']);
  // Deferred descriptors are validated even when no deferred content is fetched.
  const bad={schema:1,aggregates:{_publication_parts:{schema:1,fields:[{scope:'aggregates',key:'timelocks',parts:[{file:'../bad.json',bytes:5,sha256:'a'.repeat(64)}]}]}}};ctx.bad=bad;run('freshText=async()=>JSON.stringify(bad)');await assert.rejects(run('readCompleteMetrics(false,true)'),/Invalid metrics part/);
  // A corrupt deferred fragment must not turn a partial snapshot into a full one.

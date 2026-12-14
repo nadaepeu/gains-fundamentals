@@ -27,5 +27,19 @@ assert.match(run('polHealthPanel()'),/manager enumeration or position reads inco
 run('fixture.chains[1].dex_managers=null');
 assert.equal(run('polHealthEvidence().g.lpComplete'),false);
 assert.match(run('polHealthPanel()'),/manager evidence unavailable/);
+run(`fixture.chains[0].dex_managers[0].owner=owner;
+fixture.chains[0].dex_managers[0].liquidity_coverage={expected:1,observed:1,empty:1,funded:0,unavailable:0,missing:0,duplicate_rows:0,invalid_id_rows:0,complete:true}`);
+assert.equal(run('polManagerDiagnostics(fixture)[0].status'),'Complete');
+assert.match(run('polHealthPanel()'),/Detailed NFT evidence: 1\/1/);
+run('fixture.chains[0].dex_managers[0].liquidity_coverage.empty=0');
+assert.equal(run('polManagerDiagnostics(fixture)[0].status'),'Invalid evidence');
+run(`Object.assign(fixture.chains[0].dex_managers[0],{count:2,complete:false});Object.assign(fixture.chains[0].dex_managers[0].liquidity_coverage,{expected:2,missing:1,unavailable:1,complete:false})`);
+assert.equal(run('polManagerDiagnostics(fixture)[0].status'),'Partial');
+assert.equal(run('polManagerDiagnostics(fixture)[0].coverage.missing'),1);
+run('fixture.chains[0].dex_managers.push({...fixture.chains[0].dex_managers[0]})');
+assert.equal(run('polManagerDiagnostics(fixture)[0].status'),'Invalid evidence');
+run('fixture.chains[0].dex_managers.pop();delete fixture.chains[0].dex_managers[0].liquidity_coverage');
+assert.equal(run('polManagerDiagnostics(fixture)[0].status'),'Not published');
+assert.match(run('polManagerDiagnosticsPanel(fixture)'),/Missing diagnostics are not zero/);
 if(process.env.POL_SNAPSHOT){ctx.snapshot=JSON.parse(fs.readFileSync(process.env.POL_SNAPSHOT,'utf8'));run('data=validate(snapshot)');const e=run('polHealthEvidence()');assert.equal(e.active,8);assert.equal(e.empty,0);assert.equal(e.unknown,0);assert.ok(Math.abs(e.principal-50848.42177776719)<1e-6);assert.ok(Math.abs(e.g.principal-158221.65812287095)<1e-6);assert.equal(e.n.principal,9353853953n);console.log('Dec 13 snapshot: 8 active positions, principal',e.principal,'GNS',e.g.principal,'USDC',String(e.n.principal));}
 console.log('POL health: verified empty, unknown, conflict, funded and partial states passed.');

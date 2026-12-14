@@ -781,6 +781,27 @@ function polManagerScope(d,validatedRows){
         return {chain:c.chain,status:valid?'read':'partial',managers:managers.length,positions:rows.length};
     });
 }
+// Published manager diagnostics are counts of all LP NFTs, not GNS-only inventory.
+function polManagerDiagnostics(d=data){
+    const count=v=>Number.isSafeInteger(v)&&v>=0;
+    const rows=arr(d.chains).flatMap(c=>arr(c.dex_managers).map(m=>({chain:c.chain,m})));
+    const identities=rows.map(({chain,m})=>[chain,addressKey(m?.owner),addressKey(m?.manager)].join('/'));
+    return rows.map(({chain,m},i)=>{
+        const x=m?.liquidity_coverage,owner=addressKey(m?.owner),manager=addressKey(m?.manager);
+        const valid=!!(x&&owner&&manager&&identities.filter(k=>k===identities[i]).length===1&&
+            ['observed','empty','funded','unavailable','duplicate_rows','invalid_id_rows'].every(k=>count(x[k]))&&
+            (x.expected===null?x.missing===null:count(x.expected)&&x.expected===m.count&&count(x.missing)&&x.missing===Math.max(0,x.expected-x.observed))&&
+            x.empty+x.funded+x.unavailable===x.observed&&typeof x.complete==='boolean'&&x.complete===m.complete&&
+            (!x.complete||(x.expected===x.observed&&x.unavailable===0&&x.duplicate_rows===0&&x.invalid_id_rows===0)));
+        return {chain,owner,manager,dex:m?.dex,status:valid?(x.complete?'Complete':'Partial'):(x?'Invalid evidence':'Not published'),coverage:valid?x:null};
+    });
+}
+function polManagerDiagnosticsPanel(d=data){
+    const rows=polManagerDiagnostics(d),valid=rows.filter(r=>r.coverage);
+    if(!valid.length)return '<p class="sub">Detailed LP NFT read counts unavailable in this publication. Missing diagnostics are not zero.</p>';
+    const show=v=>v==null?'—':fmt(v,0);
+    return '<p class="sub">Detailed NFT evidence: '+valid.length+'/'+rows.length+' configured owner/manager rows. Counts include non-GNS NFTs; funded does not imply active liquidity.</p>'+researchDetails('treasury/pol-manager-coverage','LP NFT read coverage by owner and manager',()=>table(['Network / DEX','Owner','Manager','Expected','Observed','Empty','Funded','Unavailable','Missing','Duplicate / invalid rows','Status'],rows,r=>{const x=r.coverage;return [esc(chain(r.chain)+' / '+(r.dex||'Unknown')),r.owner?assetContractCell(r.chain,r.owner,'Owner'):'—',r.manager?assetContractCell(r.chain,r.manager,'Manager'):'—',...['expected','observed','empty','funded','unavailable','missing'].map(k=>show(x?.[k])),x?show(x.duplicate_rows)+' / '+show(x.invalid_id_rows):'—',esc(r.status)];})+'<p class="sub">Counts describe retained collector evidence, not an independent RPC audit or exhaustive protocol ownership.</p>');
+}
 function polManagerScopeNote(g){
     const rows=g.managerScope,issues=rows.filter(r=>r.status!=='read');
     if(!rows.length)return '<p class="sub">LP manager coverage unavailable; identified positions are not exhaustive.</p>';
@@ -2209,7 +2230,7 @@ function polHealthPanel(){
     const d=overviewDexOwnership(),e=polHealthEvidence(),{g,n}=e,complete=g.lpComplete&&g.managerScope.length>0&&g.managerScope.every(r=>r.status==='read'),allEmpty=complete&&e.pos.length>0&&e.empty===e.pos.length;
     const coverage=g.positionReads+'/'+(g.positionExpected??'—')+' positions read'+(complete?'':' · partial'),rangeCoverage=e.empty+' empty · '+e.unknown+' unknown range'+(complete?'':' · incomplete position reads'),zeroGuard=v=>v===0&&!complete?null:v;
     const usdc=n.principal===0n&&(!complete||n.reads!==n.positions)?null:n.principal,outside=e.unknown===0&&complete?g.outRange:g.outRange>0?g.outRange:null;
-    return panel('POL health','Identified DAO GNS liquidity positions; ownership of modeled principal is not ownership of active market depth.',kpis(kpi('Identified POL / DEX',pct(zeroGuard(d.share)),`${d.matched} matched · ${d.priced}/${d.candidates??'—'} pools priced`),dollarKpi('Treasury LP principal',zeroGuard(e.principal),coverage+' · all identified GNS pools'),kpi('GNS principal',zeroGuard(g.principal)===null?'—':compactAmountLabel(g.principal)+' GNS',coverage),kpi('Native USDC principal',usdc===null?'—':compactAmountLabel(polUsdcText(usdc))+' USDC',`${n.reads}/${n.positions} matched position assets${complete&&n.reads===n.positions?'':' · partial'}`),kpi('Positions in range',e.known?`${e.active}/${e.known}`:allEmpty?'0 funded':'—',rangeCoverage),kpi('GNS outside active range',outside===null?'—':compactAmountLabel(outside)+' GNS','Principal only; not executable depth'),dollarKpi('LP collectibles',zeroGuard(e.collectible),'Separate from principal; may include removed liquidity'))+(allEmpty?'<p class="sub"><strong>All identified GNS LP NFTs have verified zero contract liquidity.</strong> NFT ownership remains; this does not establish where withdrawn assets went.</p>':e.unknown||!complete?'<p class="sub">Some position or range observations are unavailable. Partial subtotals are not complete balances; missing reads are not zero.</p>':'')+polManagerScopeNote(g)+'<p class="sub">Range status is a count of funded positions, not a liquidity-weighted active depth share. The share uses only matched modeled principal ('+compact(d.identified)+'). <a href="#distribution/dex">Market depth</a> · <a href="#distribution/delisting">Delisting Watch</a></p>');
+    return panel('POL health','Identified DAO GNS liquidity positions; ownership of modeled principal is not ownership of active market depth.',kpis(kpi('Identified POL / DEX',pct(zeroGuard(d.share)),`${d.matched} matched · ${d.priced}/${d.candidates??'—'} pools priced`),dollarKpi('Treasury LP principal',zeroGuard(e.principal),coverage+' · all identified GNS pools'),kpi('GNS principal',zeroGuard(g.principal)===null?'—':compactAmountLabel(g.principal)+' GNS',coverage),kpi('Native USDC principal',usdc===null?'—':compactAmountLabel(polUsdcText(usdc))+' USDC',`${n.reads}/${n.positions} matched position assets${complete&&n.reads===n.positions?'':' · partial'}`),kpi('Positions in range',e.known?`${e.active}/${e.known}`:allEmpty?'0 funded':'—',rangeCoverage),kpi('GNS outside active range',outside===null?'—':compactAmountLabel(outside)+' GNS','Principal only; not executable depth'),dollarKpi('LP collectibles',zeroGuard(e.collectible),'Separate from principal; may include removed liquidity'))+(allEmpty?'<p class="sub"><strong>All identified GNS LP NFTs have verified zero contract liquidity.</strong> NFT ownership remains; this does not establish where withdrawn assets went.</p>':e.unknown||!complete?'<p class="sub">Some position or range observations are unavailable. Partial subtotals are not complete balances; missing reads are not zero.</p>':'')+polManagerScopeNote(g)+polManagerDiagnosticsPanel()+'<p class="sub">Range status is a count of funded positions, not a liquidity-weighted active depth share. The share uses only matched modeled principal ('+compact(d.identified)+'). <a href="#distribution/dex">Market depth</a> · <a href="#distribution/delisting">Delisting Watch</a></p>');
 }
 
 function overviewOwnershipPanel(){

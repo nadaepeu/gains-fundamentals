@@ -1,5 +1,9 @@
 # Fundamentals frontend backlog
 
+- [x] v7.98: show validated per-owner LP NFT read diagnostics in POL health; distinguish missing, invalid, empty and funded evidence. Live audit remains pending.
+
+- [x] v7.97: make lazy metrics regression checks content-addressed and bounded-cache aware; cover identical deferred aliases with a deterministic fixture.
+
 - [x] v7.96: distinguish identified POL sell depth from all-owner matched and modeled CL depth; expose depth coverage and qualify zero attribution. Live ownership migration and independent RPC verification remain open.
 
 - [x] v7.65: Remove repeated cumulative P&L totals while retaining daily and cumulative charts; production validation pending.
