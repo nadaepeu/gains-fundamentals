@@ -43,6 +43,20 @@ assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'current')[0].group.sour
 assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'withdrawals')[0].group.source`,ctx),'Hourly snapshot');
 assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'withdrawals')[0].cash`,ctx),9999);
 
+// A vault can have sufficient cash for reduced LP claims while remaining below capital.
+assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'capital')[0].group.source`,ctx),'Hourly snapshot');
+ctx.capitalRows=[{cash:35503.39,lp_claims:34709.89,capital:62492.84,price:1,cashRatio:102.29,net:793.5,epochNet:-27782.95,evolvingRatio:55.54,evolvingNet:-27782.95,collateralization_pct:55.54}];
+assert.ok(Math.abs(vm.runInContext(`vaultRatioFor(capitalRows[0],'capital')`,ctx)-56.8127)<.001);
+assert.ok(Math.abs(vm.runInContext(`vaultNetFor(capitalRows[0],'capital')`,ctx)+26989.45)<.001);
+assert.ok(Math.abs(vm.runInContext(`vaultSummaryMetrics(capitalRows,'capital').ratio`,ctx)-56.8127)<.001);
+assert.equal(vm.runInContext(`vaultSummaryMetrics(capitalRows,'capital').under`,ctx),1);
+assert.equal(vm.runInContext(`vaultSummaryMetrics([{...capitalRows[0],price:null}],'capital').ratio`,ctx),null);
+assert.equal(vm.runInContext(`vaultSummaryMetrics([{...capitalRows[0],price:null}],'capital').observed`,ctx),1);
+assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],capital:null})`,ctx),null);
+assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],capital:0})`,ctx),null);
+assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],cash:-1})`,ctx),null);
+assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],cash:0})`,ctx),0);
+assert.equal(vm.runInContext(`currentCoverageSeries(capitalRows[0],'7d','capital').length`,ctx),0);
 vm.runInContext('delete data.vaults[0].accounting',ctx);
 let current=vm.runInContext('overviewCoverageRows("current",liveVaultRows())[0]',ctx), epoch=vm.runInContext('overviewCoverageRows("epoch",liveVaultRows())[0]',ctx);
 assert.equal(current.collateralization_pct,120);assert.equal(current.coverageNet,200);

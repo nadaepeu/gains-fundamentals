@@ -142,18 +142,18 @@ for(const [mode,title] of [['collection','Collection status'],['history','Histor
 assert.equal(run('collateralScale'),'linear');
 assert.equal(run('vaultCoverageMode'),'evolving');
 assert.ok(run('vaultCoverageMode="current";liveVaultPanel()').includes('data-vault-coverage="current" aria-pressed="true"'));
-assert.ok(run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
-assert.ok(run('liveVaultPanel()').includes('<h2>Cash coverage history ·'));
+assert.ok(run('liveVaultPanel()').includes('<h2>Cash / LP claims aggregate coverage</h2>'));
+assert.ok(run('liveVaultPanel()').includes('<h2>Cash / LP claims coverage history ·'));
 assert.ok(run('liveVaultPanel()').includes('Linear axis'));
 assert.ok(run('vaultCoverageMode="epoch";liveVaultPanel()').includes('data-vault-coverage="epoch" aria-pressed="true"'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch aggregate coverage</h2>'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch coverage history ·'));
 assert.ok(run('liveVaultPanel()').includes('<h2>Epoch collateral surplus / shortfall</h2>'));
-assert.ok(!run('liveVaultPanel()').includes('<h2>Cash aggregate coverage</h2>'));
+assert.ok(!run('liveVaultPanel()').includes('<h2>Cash / LP claims aggregate coverage</h2>'));
 assert.ok(run('collateralScale="linear";liveVaultPanel()').includes('Linear axis'));
 run('collateralScale="log";vaultCoverageMode="current"');
 assert.match(run('overviewVaultCoverage()'),/Evolving coverage/);
-assert.doesNotMatch(run('overviewVaultCoverage()'),/data-overview-coverage|Cash aggregate coverage|Epoch aggregate coverage/);
+assert.doesNotMatch(run('overviewVaultCoverage()'),/data-overview-coverage|Cash \/ LP claims aggregate coverage|Epoch aggregate coverage/);
 assert.match(run('overview()'),/Open positions/);
 assert.equal(count(run('liveVaultPanel()'),/id="vaultHistoryChoice"/g),1);assert.equal(count(run('vaultCharts()'),/class="panel chart-card"/g),1);
 assert.ok(!run('newsView="news";news()').includes('<h2>Governance operation history</h2>'));
@@ -216,18 +216,18 @@ assert.equal(run(`(()=>{const old=a().vault_yields,prev=yieldPeriod;try{
  return vaultYieldMark(v)===null&&vaultYieldCell(v).includes('2.15d retained')&&!vaultYieldCell(v).includes('>5%<');
  }finally{a().vault_yields=old;yieldPeriod=prev;}})()`),true);
 
-// First vault table follows the toggle; detailed reconciliation keeps all three ratios.
-for(const mode of ['current','epoch','evolving']){
+// First vault table follows the toggle; detailed reconciliation keeps all four ratios.
+for(const mode of ['current','capital','epoch','evolving']){
  const first=run(`vaultCoverageMode='${mode}';liveVaultPanel('overview')`);
- const labels={current:'Cash coverage',epoch:'Epoch coverage',evolving:'Evolving coverage'};
+ const labels={current:'Cash / LP claims coverage',capital:'Cash / capital coverage',epoch:'Epoch coverage',evolving:'Evolving coverage'};
  assert.match(first,new RegExp('<th[^>]*>'+labels[mode]+'<\/th>'));
  for(const other of Object.keys(labels).filter(x=>x!==mode))assert.doesNotMatch(first,new RegExp('<th[^>]*>'+labels[other]+'<\/th>'));
 }
 // Each mode has an independent, named information popup on both sets of controls.
 for(const [attr,mode] of [['vault-coverage','evolving']]){
  const html=run(`vaultCoverageTabs('${attr}','${mode}')`);
- assert.equal(count(html,/class="info" data-info=/g),3);
- for(const label of ['Evolving coverage','Cash coverage','Epoch coverage'])assert.ok(html.includes('aria-label="Explanation: '+label+'"'));
+ assert.equal(count(html,/class="info" data-info=/g),4);
+ for(const label of ['Evolving coverage','Cash / LP claims coverage','Cash / capital coverage','Epoch coverage'])assert.ok(html.includes('aria-label="Explanation: '+label+'"'));
  assert.match(html,/accPnlPerTokenUsed/);assert.match(html,/convertToAssets/);assert.match(html,/accPnlPerToken \/ maxAccPnlPerToken/);
  assert.equal(count(html,/aria-pressed="true"/g),1);
 }
