@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const address='0x392ef17CB622baC53defc62B654f5BCc2770aB2c';
+const section=html.match(/<details class="research-support">([\s\S]*?)<\/details>/);
+assert.ok(section,'Support section must be collapsed initially');
+assert.ok(section[1].includes(`<code>${address}</code>`));
+assert.ok(section[1].includes(`data-address="${address}"`));
+assert.match(section[1],/Verify the recipient, network and token/);
+assert.doesNotMatch(section[1],/href=|onclick=|<form/);
+assert.match(fs.readFileSync(path.join(__dirname,'../src/06-ui-runtime.js'),'utf8'),/navigator\.clipboard\.writeText\(b\.dataset\.address\)/);
