@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/liquidity'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`const gns='0x'+'1'.repeat(40),owner='0x'+'2'.repeat(40),manager='0x'+'3'.repeat(40),usdc='0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
+const position={chain:'base',manager,owner,id:'1',block:42,tokens:[{token:gns,principal:'0',collectible:'2',collectible_usd:1},{token:usdc,principal:'0',collectible:'3',collectible_usd:3}],price_range:{liquidity:'0',range_status:'unknown'}};
+const fixture={chains:[{chain:'base',token:gns,configured_treasury:owner,block:42}],summary:{nfts:1},dex_positions:[position],aggregates:{gns_distribution:{dex_principal_inventory:{}}}};data=fixture;`);
+assert.equal(run('polHealthEvidence().empty'),1);assert.equal(run('polHealthEvidence().unknown'),0);assert.equal(run('polHealthEvidence().principal'),0);assert.equal(run('polHealthEvidence().collectible'),4);assert.match(run('polHealthPanel()'),/All identified GNS LP NFTs have verified zero contract liquidity/);assert.match(run('polHealthPanel()'),/1 empty · 0 unknown range/);
+run('position.price_range={range_status:"unknown"}');assert.equal(run('polHealthEvidence().g.principal'),null);assert.equal(run('polHealthEvidence().empty'),0);assert.doesNotMatch(run('polHealthPanel()'),/All identified GNS LP NFTs/);
+run('position.liquidity_raw="0";position.liquidity_status="empty";position.price_range=null');assert.equal(run('polHealthEvidence().empty'),1);
+run('position.tokens[0].principal="5"');assert.equal(run('polHealthEvidence().g.principal'),null);assert.equal(run('polHealthEvidence().empty'),0);
+run('position.liquidity_raw="42";position.liquidity_status="funded";position.tokens[0].principal_usd=2.5');assert.equal(run('polHealthEvidence().unknown'),1);assert.equal(run('polHealthEvidence().principal'),2.5);assert.doesNotMatch(run('polHealthPanel()'),/verified zero contract liquidity/);
+run('position.price_range={liquidity:"0",range_status:"empty"}');assert.equal(run('polHealthEvidence().g.principal'),null);
+run('position.price_range={liquidity:"42",range_status:"in_range"};position.tokens[1].principal=null');assert.equal(run('polHealthEvidence().principal'),null);assert.equal(run('polHealthEvidence().g.principal'),5);assert.equal(run('polHealthEvidence().n.principal'),null);
+if(process.env.POL_SNAPSHOT){ctx.snapshot=JSON.parse(fs.readFileSync(process.env.POL_SNAPSHOT,'utf8'));run('data=validate(snapshot)');const e=run('polHealthEvidence()');assert.equal(e.active,8);assert.equal(e.empty,0);assert.equal(e.unknown,0);assert.ok(Math.abs(e.principal-50848.42177776719)<1e-6);assert.ok(Math.abs(e.g.principal-158221.65812287095)<1e-6);assert.equal(e.n.principal,9353853953n);console.log('Dec 13 snapshot: 8 active positions, principal',e.principal,'GNS',e.g.principal,'USDC',String(e.n.principal));}
+console.log('POL health: verified empty, unknown, conflict, funded and partial states passed.');

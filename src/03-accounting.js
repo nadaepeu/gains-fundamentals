@@ -681,6 +681,25 @@ function ownGnsComposition(){
     const evidence=operatingGnsEvidence(), op=row('Operating wallet',operating,r=>r.amount,r=>r.usd,allChains(operating)&&evidence.expected>0&&evidence.reads===evidence.expected), total={is_total:true,label:'Excluding operating wallet',units:sum(...rows.map(r=>r.units)),usd:sum(...rows.map(r=>r.usd))};
     return {rows,op,total,combined:{is_total:true,label:'Total including operating wallet',units:sum(total.units,op.units),usd:sum(total.usd,op.usd)}};
 }
+// Distinguish an empty NFT from a missing range. Liquidity is uint128, not a JS float.
+function polRawLiquidity(p){
+    const parse=v=>typeof v==='string'&&/^\d{1,39}$/.test(v)&&BigInt(v)<(1n<<128n)?BigInt(v):null;
+    const modern=Object.hasOwn(p,'liquidity_raw'),legacy=p.price_range?.liquidity,raw=parse(modern?p.liquidity_raw:legacy);
+    if(modern&&(raw===null||p.liquidity_status!==(raw===0n?'empty':'funded')||legacy!=null&&parse(legacy)!==raw))return null;
+    return raw;
+}
+function polPositionRange(p){
+    const raw=polRawLiquidity(p),range=p.price_range?.range_status;
+    if(raw===0n)return 'empty';
+    return ['in_range','below_range','above_range','out_of_range'].includes(range)?range:'unknown';
+}
+// Do not accept two reported zeros as proof of empty liquidity without a raw read.
+function polPrincipalConsistent(p){
+    const amounts=arr(p.tokens).map(t=>num(t.principal)),raw=polRawLiquidity(p);
+    if(raw===0n)return amounts.length===2&&amounts.every(v=>v===0);
+    if(Object.hasOwn(p,'liquidity_raw')&&p.liquidity_raw!==null&&raw===null)return false;
+    return !(amounts.length===2&&amounts.every(v=>v===0)&&raw===null);
+}
 // Configured treasury scope only: do not add pool custody or user vault balances.
 function treasuryGnsLiquidity(d=data){
     const addr=v=>String(v||'').match(/(?:^|\/)0x[0-9a-f]{40}$/i)?.[0].replace(/^\//,'').toLowerCase(), amount=v=>typeof v==='string'&&!v.trim()?null:num(v)!==null&&num(v)>=0?num(v):null;
@@ -699,11 +718,11 @@ function treasuryGnsLiquidity(d=data){
         const tokens=arr(p.tokens), matches=tokens.filter(t=>addr(t.token)===token);
         if(tokens.length!==2||tokens.some(t=>!addr(t.token))||new Set(tokens.map(t=>addr(t.token))).size!==2||matches.length>1)continue;
         const t=matches[0], units=t?amount(t.principal):0, claim=t?amount(t.collectible):0;
-        if(units===null)continue;
+        if(units===null||!polPrincipalConsistent(p))continue;
         principal+=units;positionReads++;
         if(claim!==null){collectible+=claim;collectibleReads++;}
-        const range=p.price_range?.range_status;
-        if(range==='in_range')inRange+=units;else if(['below_range','above_range','out_of_range'].includes(range))outRange+=units;else unknownRange+=units;
+        const range=polPositionRange(p);
+        if(range==='in_range')inRange+=units;else if(['below_range','above_range','out_of_range'].includes(range))outRange+=units;else if(range!=='empty')unknownRange+=units;
         rows.push({position:p,units,claim,range});
     }
     const expected=amount(d.summary?.nfts), walletComplete=chains.length>0&&new Set(chains.map(c=>c.chain)).size===chains.length&&walletReads===chains.length, lpComplete=Array.isArray(d.dex_positions)&&expected!==null&&expected===positions.length&&positionReads===positions.length;
@@ -2089,11 +2108,20 @@ function polDepthPanel(scope=selectedChain,period=assetsPeriod){
     };
     return panel(title,help,kpis(tokenKpi('POL sell capacity · −2%',s.own,s.matched+'/'+s.modeled+' matched / modeled CL pools'),tokenKpi('Matched pool sell capacity · −2%',s.total,'Native GNS, same pool-relative band'),kpi('POL share · matched pools',pct(s.share),'Not total DEX market share'),kpi('Identified share · modeled CL subset',pct(s.minimum),'Minimum identified contribution; unknown ownership remains unknown'))+'<p class="sub">'+esc(scope==='all'?'Four core networks':chain(scope))+' · '+esc(dt(current.observed_at))+' · concentrated-liquidity pools only. Uniswap V3 and Camelot V3 NFT ownership supported; other AMM ownership excluded. Native GNS is comparable across the measured pools; quote amounts are not summed across currencies.</p>'+rows('sell')+researchDetails('treasury/pol-depth-buy','Buy-side depth contribution',()=>rows('buy'))+researchDetails('treasury/pol-depth-pools','Pool attribution and active liquidity shares · −2%',()=>table(['Pool','Identified positions','Active L share','Identified sell GNS','Total sell GNS','Quote proceeds · POL','Quote token','Ownership coverage','Status'],s.rows,r=>[esc(chain(r.p.chain)+' · '+r.p.venue)+' · '+assetContractCell(r.p.chain,r.p.address,r.p.address.slice(0,10)+'…'),fmt(r.p.position_count,0),r.own!==null?pct(r.p.identified_active_share_pct):'—',vaultAmount(r.own),vaultAmount(r.total),vaultAmount(r.ownQ),assetContractCell(r.p.chain,r.p.quote_token,r.p.quote_token.slice(0,10)+'…'),r.own===null?'—':r.p.ownership_complete===true?'Complete configured managers':'Partial configured managers',esc(r.p.status.replaceAll('_',' '))]))+researchDetails('treasury/pol-depth-history','Historical fixed-cohort POL sell capacity and share',historical));
 }
-function polHealthPanel(){
-    const d=overviewDexOwnership(),g=treasuryGnsLiquidity(data),u=polUsdcInventory(data),n=u.native;
-    const pos=g.rows.filter(r=>arr(r.position.tokens).some(t=>addressKey(t.token)===addressKey(arr(data.chains).find(c=>c.chain===r.position.chain)?.token))),known=pos.filter(r=>['in_range','below_range','above_range','out_of_range'].includes(r.range)),active=known.filter(r=>r.range==='in_range');
-    return panel('POL health','Identified DAO GNS liquidity positions; ownership of modeled principal is not ownership of active market depth.',kpis(kpi('Identified POL / DEX',pct(d.share),`${d.matched} matched · ${d.priced}/${d.candidates??'—'} pools priced`),dollarKpi('Identified POL principal',d.identified,'Of '+compact(d.total)+' modeled DEX'),kpi('GNS principal',g.principal===null?'—':compactAmountLabel(g.principal)+' GNS',`${g.positionReads}/${g.positionExpected??'—'} positions read`),kpi('Native USDC principal',n.principal===null?'—':compactAmountLabel(polUsdcText(n.principal))+' USDC',`${n.reads}/${n.positions} matched position assets`),kpi('Positions in range',known.length?`${active.length}/${known.length}`:'—',`${pos.length-known.length} unknown range`),kpi('GNS outside active range',g.positionReads?compactAmountLabel(g.outRange)+' GNS':'—','Principal only; not executable depth'))+'<p class="sub">Range status is a count of positions, not a liquidity-weighted active depth share. <a href="#distribution/dex">Market depth</a> · <a href="#distribution/delisting">Delisting Watch</a></p>');
+function polHealthEvidence(d=data){
+    const g=treasuryGnsLiquidity(d),u=polUsdcInventory(d),n=u.native;
+    const pos=g.rows.filter(r=>arr(r.position.tokens).some(t=>addressKey(t.token)===addressKey(arr(d.chains).find(c=>c.chain===r.position.chain)?.token)));
+    const empty=pos.filter(r=>r.range==='empty'),known=pos.filter(r=>['in_range','below_range','above_range','out_of_range'].includes(r.range)),active=known.filter(r=>r.range==='in_range'),unknown=pos.length-empty.length-known.length;
+    const total=(field,units)=>{const marks=pos.flatMap(r=>arr(r.position.tokens).map(t=>{const amount=num(t[units]),mark=num(t[field]);return amount===0?0:amount>0&&mark>=0&&mark!==null?mark:null;}));return marks.length&&marks.every(v=>v!==null)?marks.reduce((a,b)=>a+b,0):null;};
+    return {g,n,pos,empty:empty.length,known:known.length,active:active.length,unknown,principal:total('principal_usd','principal'),collectible:total('collectible_usd','collectible')};
 }
+function polHealthPanel(){
+    const d=overviewDexOwnership(),e=polHealthEvidence(),{g,n}=e,complete=g.lpComplete,allEmpty=complete&&e.pos.length>0&&e.empty===e.pos.length;
+    const coverage=g.positionReads+'/'+(g.positionExpected??'—')+' positions read'+(complete?'':' · partial'),rangeCoverage=e.empty+' empty · '+e.unknown+' unknown range'+(complete?'':' · incomplete position reads'),zeroGuard=v=>v===0&&!complete?null:v;
+    const usdc=n.principal===0n&&(!complete||n.reads!==n.positions)?null:n.principal,outside=e.unknown===0&&complete?g.outRange:g.outRange>0?g.outRange:null;
+    return panel('POL health','Identified DAO GNS liquidity positions; ownership of modeled principal is not ownership of active market depth.',kpis(kpi('Identified POL / DEX',pct(zeroGuard(d.share)),`${d.matched} matched · ${d.priced}/${d.candidates??'—'} pools priced`),dollarKpi('Treasury LP principal',zeroGuard(e.principal),coverage+' · all identified GNS pools'),kpi('GNS principal',zeroGuard(g.principal)===null?'—':compactAmountLabel(g.principal)+' GNS',coverage),kpi('Native USDC principal',usdc===null?'—':compactAmountLabel(polUsdcText(usdc))+' USDC',`${n.reads}/${n.positions} matched position assets${complete&&n.reads===n.positions?'':' · partial'}`),kpi('Positions in range',e.known?`${e.active}/${e.known}`:allEmpty?'0 funded':'—',rangeCoverage),kpi('GNS outside active range',outside===null?'—':compactAmountLabel(outside)+' GNS','Principal only; not executable depth'),dollarKpi('LP collectibles',zeroGuard(e.collectible),'Separate from principal; may include removed liquidity'))+(allEmpty?'<p class="sub"><strong>All identified GNS LP NFTs have verified zero contract liquidity.</strong> NFT ownership remains; this does not establish where withdrawn assets went.</p>':e.unknown||!complete?'<p class="sub">Some position or range observations are unavailable. Partial subtotals are not complete balances; missing reads are not zero.</p>':'')+'<p class="sub">Range status is a count of funded positions, not a liquidity-weighted active depth share. The share uses only matched modeled principal ('+compact(d.identified)+'). <a href="#distribution/dex">Market depth</a> · <a href="#distribution/delisting">Delisting Watch</a></p>');
+}
+
 function overviewOwnershipPanel(){
     const d=overviewDexOwnership(),v=overviewVaultOwnership(),dCoverage=d.matched+' matched · '+d.priced+'/'+(d.candidates??'—')+' pools priced',vCoverage=v.matched+'/'+v.priced+' priced vaults read';
     return panel('Protocol liquidity ownership','Identified treasury positions only; OC excluded from vault claims.',kpis(
