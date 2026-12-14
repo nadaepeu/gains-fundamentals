@@ -63,9 +63,11 @@ jobs:
           python --version
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
-      - name: Reconstruct public fixtures for browser tests
-        run: node scripts/prepare-pages.cjs --materialize
+      - name: Build the compact-only website for browser tests
+        run: node scripts/prepare-pages.cjs _site
       - name: Browser smoke tests
+        env:
+          GF_SITE_DIR: _site
         run: python scripts/browser-smoke.py
       - name: Browser compact worker tests
         if: ${{ !cancelled() }}

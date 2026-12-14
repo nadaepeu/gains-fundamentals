@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='7.92';
+const DASHBOARD_VERSION='7.93';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -9248,7 +9248,8 @@ async function freshText(file,useManifest=false,expectedPart=null){
     if(useManifest&&isPublicDataset(file)&&validDiskIdentity(expected,meta?.bytes)){
         const disk=await readDiskPublic(expected,meta.bytes);if(disk!==null){rememberPublicText(file,disk,expected);return disk;}
     }
-    const useTransport=(useManifest||expectedPart&&expectedPart.sha256===expected&&expectedPart.bytes===meta?.bytes)&&transportSpec(meta,publicationTransport[file],file);
+    // Cache policy must not disable transport: large datasets have no raw URL in Pages.
+    const useTransport=(!expectedPart||expectedPart.sha256===expected&&expectedPart.bytes===meta?.bytes)&&transportSpec(meta,publicationTransport[file],file);
     if(useTransport&&globalThis.crypto?.subtle&&typeof DecompressionStream==='function'&&typeof TextDecoder==='function'){try{return await transportText(file,meta,publicationTransport[file]);}catch{transportStats.rawFallbacks++;}}
     const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(file==='publication.json'?4000:20000)});if(!r.ok)throw Error('HTTP '+r.status);
     const raw=await r.text();
