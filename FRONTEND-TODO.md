@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v7.96: distinguish identified POL sell depth from all-owner matched and modeled CL depth; expose depth coverage and qualify zero attribution. Live ownership migration and independent RPC verification remain open.
+
 - [x] v7.65: Remove repeated cumulative P&L totals while retaining daily and cumulative charts; production validation pending.
 
 - [x] v7.64: Cover Overview and Trading realized P&L in browser smoke tests; production validation pending.

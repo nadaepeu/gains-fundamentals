@@ -20,6 +20,9 @@ before.pools[0].owner=addr(5);before.pools[0].ownership_complete=false;check(pol
 const pin={chain:'base',token:addr(8),configured_treasury:addr(5),block:10,block_hash:hash,utc:at};
 data={observed_at:at,chains:[pin],aggregates:{pol_depth:h}};
 check(polDepthPanel('all','30d').includes('POL share · matched pools'),'render');
+check(polDepthPanel('all','30d').includes('Total sell depth · modeled CL pools'),'full modeled denominator rendered');
+check(polDepthPanel('all','30d').includes('Depth covered by attribution'),'depth coverage rendered');
+h.current=day([p(1,0),p(2,null)]);check(polDepthPanel('all','30d').includes('not proof of zero protocol liquidity'),'zero attribution caveat');h.current=current;
 pin.block=11;check(polDepthTotals(polDepthPoolMap(current,2,'sell','all',new Map([['base',pin]]))).own===null,'current pin mismatch');
 data.observed_at=new Date((ts+3600)*1000).toISOString();check(polDepthPanel().includes('No current same-pin'),'stale snapshot');
 })()`,ctx);
