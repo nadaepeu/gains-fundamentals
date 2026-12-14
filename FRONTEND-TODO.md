@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.08: show provisional direct plus GNS/USDC deployed GNS exposure and same-pin ±2% pool depth; distinguish unknown from zero and keep confirmed totals separate.
+
 - 8.07: show validated matched daily provider and independent fee/revenue amounts; distinguish both comparison directions without implying loss or verified discrepancy.
 
 - 8.06: show development recipient coverage by count and DAI value; enforce validated-capital-only OC in treasury and clearly label priced subtotals when full accounting is unavailable.

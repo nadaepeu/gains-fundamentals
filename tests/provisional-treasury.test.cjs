@@ -35,3 +35,21 @@ ctx.fixture.aggregates.provisional_treasury.block_hash='0x'+'a'.repeat(64);asser
 ctx.fixture.aggregates.provisional_treasury.block_hash=block_hash;
 ctx.fixture.dex_positions=[{chain:'base',owner:wallet}];assert.equal(run('provisionalTreasuryEvidence().lp'),null);assert.match(run('provisionalTreasurySummary(1000)'),/Already listed in another account/);ctx.fixture.dex_positions=[];
 console.log('Provisional LP principal: same-pin completeness, native and USD values, zero versus missing, overlap, and unchanged confirmed totals passed.');
+const pool='0x'+'3'.repeat(40), side={total_gns:1000,total_quote:200,identified_gns:250,identified_quote:50};
+const depth={schema:1,status:'complete',combined_gns:'520',funded_pools:1,matched_pools:1,pools:[{address:pool,buy:side,sell:side}]};
+ctx.fixture.aggregates.provisional_treasury={...candidate,lp_principal:{...lp},depth};
+assert.equal(run('provisionalTreasuryEvidence().combinedGns'),'520');
+assert.equal(run('provisionalTreasuryEvidence().depth.matched'),1);
+assert.match(run('provisionalTreasurySummary(1000)'),/52%/);assert.match(run('provisionalTreasurySummary(1000)'),/25%/);
+assert.match(run('provisionalTreasurySummary(1000)'),/before fees/);
+for(const bad of [{combined_gns:'521'},{combined_gns:null}]){
+  ctx.fixture.aggregates.provisional_treasury.depth={...depth,...bad};assert.equal(run('provisionalTreasuryEvidence().combinedGns'),null);
+}
+for(const bad of [{matched_pools:0},{pools:[{address:pool,buy:side,sell:{...side,identified_gns:1001}}]},{funded_pools:2},{pools:[{address:'invalid',buy:side,sell:side}]}]){
+  ctx.fixture.aggregates.provisional_treasury.depth={...depth,...bad};assert.equal(run('provisionalTreasuryEvidence().depth'),null);
+}
+ctx.fixture.aggregates.provisional_treasury.depth={...depth,status:'partial',matched_pools:0,pools:[{address:pool,buy:side,sell:null}]};
+assert.equal(run('provisionalTreasuryEvidence().depth.rows[0].sell'),null);
+assert.match(run('provisionalTreasurySummary(1000)'),/0 \/ 1 funded pools/);
+ctx.fixture.aggregates.provisional_treasury.block_hash='0x'+'c'.repeat(64);assert.equal(run('provisionalTreasuryEvidence().combinedGns'),null);assert.equal(run('provisionalTreasuryEvidence().depth'),null);
+console.log('Provisional depth: combined exposure, per-side bounds, pool coverage, missing values, and stale pin passed.');

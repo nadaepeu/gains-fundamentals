@@ -1039,7 +1039,24 @@ function provisionalTreasuryEvidence(d=data){
     const lpValid=lpGns!==null&&lpUsdc!==null&&(lp.funded>0||(Number(lpGns)===0&&Number(lpUsdc)===0));
     const lpMark=lpValid?quantity(lp.usd):null;
     const lpUsd=lpMark!==null&&((Number(lpGns)===0&&Number(lpUsdc)===0)?Number(lpMark)===0:Number(lpMark)>0)?lpMark:null;
-    return {visible:pins.length>0,overlap,valid,block:valid?row.block:null,tokens,gns:tokens[0].amount,subtotal,native:valid?quantity(row.native_balance):null,count,lp:lpValid?{gns:lpGns,usdc:lpUsdc,usd:lpUsd,matched:lp.matched,funded:lp.funded}:null};
+    const depth=lpValid?row.depth:null, direct=tokens[0].amount;
+    const combined=quantity(depth?.combined_gns), expected=direct!==null&&lpValid?Number(direct)+Number(lpGns):null;
+    const combinedGns=depth?.schema===1&&combined!==null&&expected!==null&&Number.isFinite(expected)&&Math.abs(Number(combined)-expected)<=1e-10*Math.max(1,expected)?combined:null;
+    const side=v=>v&&['total_gns','total_quote','identified_gns','identified_quote'].every(k=>typeof v[k]==='number'&&Number.isFinite(v[k])&&v[k]>=0)&&v.total_gns>0&&v.total_quote>0&&v.identified_gns<=v.total_gns*(1+1e-12)&&v.identified_quote<=v.total_quote*(1+1e-12)?v:null;
+    let depthRows=[], depthValid=false;
+    if(depth?.schema===1&&Array.isArray(depth.pools)&&Number.isSafeInteger(depth.funded_pools)&&depth.funded_pools>=0&&depth.funded_pools<=lp.funded&&depth.pools.length===depth.funded_pools&&new Set(depth.pools.map(p=>p?.address)).size===depth.pools.length&&depth.pools.every(p=>/^0x[0-9a-f]{40}$/.test(p?.address||''))){
+        depthRows=depth.pools.map(p=>({address:p.address,buy:side(p.buy),sell:side(p.sell)}));
+        depthValid=Number.isSafeInteger(depth.matched_pools)&&depth.matched_pools===depthRows.filter(p=>p.buy&&p.sell).length&&((depth.status==='complete'&&depth.funded_pools>0&&depth.matched_pools===depth.funded_pools)||(depth.status==='partial'&&depth.matched_pools<depth.funded_pools)||(depth.status==='no_funded_positions'&&depth.funded_pools===0&&lp.funded===0));
+    }
+    return {visible:pins.length>0,overlap,valid,block:valid?row.block:null,tokens,gns:direct,subtotal,native:valid?quantity(row.native_balance):null,count,lp:lpValid?{gns:lpGns,usdc:lpUsdc,usd:lpUsd,matched:lp.matched,funded:lp.funded}:null,combinedGns,depth:depthValid?{rows:depthRows,matched:depth.matched_pools,funded:depth.funded_pools}:null};
+}
+function provisionalTreasuryDepth(r,effectiveSupply){
+    if(!r.lp)return '';
+    const combined='<p class="sub">Direct + deployed GNS (GNS/USDC principal only): <strong>'+vaultAmount(r.combinedGns,'GNS')+'</strong> · '+esc(pct(protocolGnsSupplyShare(r.combinedGns,effectiveSupply)))+' of effective supply. Pending confirmation.</p>';
+    if(!r.depth)return combined+'<p class="sub">±2% pool depth: unavailable.</p>';
+    if(!r.depth.funded)return combined+'<p class="sub">No funded GNS/USDC LP positions in the verified inventory.</p>';
+    const cell=(v,k)=>v?esc(compactAmountLabel(v[k])):'—';
+    return combined+'<p><strong>Provisional contribution to ±2% pool depth</strong></p>'+table(['Base pool','Buy GNS (+2%)','Sell GNS (−2%)','Sell USDC (−2%)','Share of pool sell depth'],r.depth.rows,p=>[assetContractCell('base',p.address,p.address),cell(p.buy,'identified_gns'),cell(p.sell,'identified_gns'),cell(p.sell,'identified_quote'),esc(pct(p.sell?safeRatio(p.sell.identified_gns,p.sell.total_gns,100):null))])+'<p class="sub">'+esc(r.depth.matched)+' / '+esc(r.depth.funded)+' funded pools matched on both sides. Pool-relative modeled depth, before fees; not an executable quote or confirmed POL. Missing sides are unavailable.</p>';
 }
 function provisionalTreasurySummary(effectiveSupply){
     const r=provisionalTreasuryEvidence();if(!r.visible)return '';
@@ -1050,7 +1067,7 @@ function provisionalTreasurySummary(effectiveSupply){
         table(['Observed asset','Direct balance','USD'],r.tokens,t=>[assetContractCell('base',t.token,t.symbol),vaultAmount(t.amount,t.symbol),usd(t.usd)])+
         '<div class="protocol-assets-liquidity"><span>Direct GNS + USDC subtotal <strong>'+esc(compact(r.subtotal))+'</strong></span><span>Direct GNS / effective supply <strong>'+esc(pct(share))+'</strong></span><span>Native ETH (unpriced) <strong>'+esc(r.native===null?'—':compactAmountLabel(r.native))+'</strong></span><span>Uniswap LP NFTs <strong>'+esc(r.count===null?'—':r.count)+'</strong></span></div>'+
         '<p class="sub">'+(r.valid?'Base block '+esc(fmt(r.block,0))+' · ':'Awaiting same-block observation · ')+'Separate from the protocol asset estimate and POL totals. LP principal not included in direct balance subtotal.</p>'+
-        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>'))+'</div>';
+        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply))+'</div>';
 }
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();
