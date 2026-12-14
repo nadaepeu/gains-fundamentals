@@ -43,3 +43,19 @@ assert.equal(run('polManagerDiagnostics(fixture)[0].status'),'Not published');
 assert.match(run('polManagerDiagnosticsPanel(fixture)'),/Missing diagnostics are not zero/);
 if(process.env.POL_SNAPSHOT){ctx.snapshot=JSON.parse(fs.readFileSync(process.env.POL_SNAPSHOT,'utf8'));run('data=validate(snapshot)');const e=run('polHealthEvidence()');assert.equal(e.active,8);assert.equal(e.empty,0);assert.equal(e.unknown,0);assert.ok(Math.abs(e.principal-50848.42177776719)<1e-6);assert.ok(Math.abs(e.g.principal-158221.65812287095)<1e-6);assert.equal(e.n.principal,9353853953n);console.log('Dec 13 snapshot: 8 active positions, principal',e.principal,'GNS',e.g.principal,'USDC',String(e.n.principal));}
 console.log('POL health: verified empty, unknown, conflict, funded and partial states passed.');
+
+assert.match(run('polRecoveryPanel(fixture)'),/not published yet/);
+run(`fixture.aggregates.pol_depth={recovery:{schema:1,rows:[{chain:'base',mode:'transfer',status:'partial',start:10,end:20,anchor_block:42,selected_windows:2,successful_windows:1,failed_windows:0,unscanned_windows:1,event_count:0,omitted_ids:0,unsupported_ids:0,invalid_positions:0}]}}`);
+assert.match(run('polRecoveryPanel(fixture)'),/1\/8 active plans reporting/);
+run('fixture.aggregates.pol_depth.recovery.rows[0].successful_windows=2');
+assert.match(run('polRecoveryPanel(fixture)'),/0\/8 active plans reporting/);
+assert.match(run('polHealthPanel()'),/Historical POL recovery/);
+assert.match(run('polVerificationPanel(fixture)'),/not published yet/);
+run(`fixture.chains[0].block_hash='0x'+'a'.repeat(64);fixture.aggregates.pol_depth.verification={schema:1,rows:[{chain:'base',status:'historical',block:41,block_hash:'0x'+'b'.repeat(64),snapshot:'20261214T120000Z.json',checked:2,empty:1,funded:1,unavailable:0,omitted:0,liquidity_mismatches:1,owner_mismatches:0,inventory_status:'pending'}]}`);
+assert.match(run('polVerificationPanel(fixture)'),/1\/4 networks reporting · 1 historical/);
+run('fixture.aggregates.pol_depth.verification.rows[0].status="current"');
+assert.match(run('polVerificationPanel(fixture)'),/0\/4 networks reporting/);
+run('Object.assign(fixture.aggregates.pol_depth.verification.rows[0],{block:42,block_hash:fixture.chains[0].block_hash})');
+assert.match(run('polVerificationPanel(fixture)'),/1\/4 networks reporting · 0 historical/);
+run('fixture.aggregates.pol_depth.verification.rows[0].empty=2');
+assert.match(run('polVerificationPanel(fixture)'),/0\/4 networks reporting/);

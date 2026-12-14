@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- [x] v7.99: display active historical POL recovery progress, with unavailable and partial coverage distinct from zero events.
+
 - [x] v7.98: show validated per-owner LP NFT read diagnostics in POL health; distinguish missing, invalid, empty and funded evidence. Live audit remains pending.
 
 - [x] v7.97: make lazy metrics regression checks content-addressed and bounded-cache aware; cover identical deferred aliases with a deterministic fixture.
@@ -504,3 +506,5 @@
 - [x] v7.88: Historical exchange recipient evidence and conservative inventory bounds on delisting views; no custody or sale double counting. Live appearance pending.
 
 - [x] v7.89: Show validated follow-up exchange recipient observations separately, preserving matched prior inflow and unknown coverage. Live appearance pending.
+
+- v8.00: show independent POL verification coverage and historical pin status; live publication validation pending.
