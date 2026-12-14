@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.03: suppress epoch monetary estimates and aggregate ratios when the reward-inclusive capital basis is unverified; retain direct contract percentages.
+
 - 8.02: Show same-block one-share redemption quote comparisons for hourly and direct RPC observations; unavailable previews and different quotes are not withdrawal haircuts.
 
 - [x] v8.01: distinguish cash gaps from accounting coverage and share conversion; consolidate identical cash flags. Historical RPC and executable redemption verification remain pending.

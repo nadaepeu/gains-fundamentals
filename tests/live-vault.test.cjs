@@ -63,6 +63,11 @@ assert.ok(Math.abs(vm.runInContext(`vaultRatioFor(capitalRows[0],'capital')`,ctx
 assert.ok(Math.abs(vm.runInContext(`vaultNetFor(capitalRows[0],'capital')`,ctx)+26989.45)<.001);
 assert.ok(Math.abs(vm.runInContext(`vaultSummaryMetrics(capitalRows,'capital').ratio`,ctx)-56.8127)<.001);
 assert.equal(vm.runInContext(`vaultSummaryMetrics(capitalRows,'capital').under`,ctx),1);
+assert.equal(vm.runInContext(`vaultCapitalFor({...capitalRows[0],capital:null},'epoch')`,ctx),null);
+assert.equal(vm.runInContext(`vaultSummaryMetrics([{...capitalRows[0],capital:null,epochNet:null}],'epoch').ratio`,ctx),null);
+assert.equal(vm.runInContext(`vaultSummaryMetrics([{...capitalRows[0],capital:null,epochNet:null}],'epoch').shortfall`,ctx),null);
+assert.equal(vm.runInContext(`vaultRatioFor({...capitalRows[0],capital:null},'epoch')`,ctx),55.54);
+assert.equal(vm.runInContext(`liveVaultRows(data.vaults,'epoch')[0].epochNet`,ctx),null);
 assert.equal(vm.runInContext(`vaultSummaryMetrics([{...capitalRows[0],price:null}],'capital').ratio`,ctx),null);
 assert.equal(vm.runInContext(`vaultSummaryMetrics([{...capitalRows[0],price:null}],'capital').observed`,ctx),1);
 assert.equal(vm.runInContext(`vaultCashCapitalRatio({...capitalRows[0],capital:null})`,ctx),null);
@@ -78,7 +83,7 @@ assert.equal(vm.runInContext(`vaultCashSignals({...capitalRows[0],cashRatio:100,
 vm.runInContext('delete data.vaults[0].accounting',ctx);
 let current=vm.runInContext('overviewCoverageRows("current",liveVaultRows())[0]',ctx), epoch=vm.runInContext('overviewCoverageRows("epoch",liveVaultRows())[0]',ctx);
 assert.equal(current.collateralization_pct,120);assert.equal(current.coverageNet,200);
-assert.equal(epoch.collateralization_pct,110);assert.ok(Math.abs(epoch.coverageNet-100)<1e-9);
+assert.equal(epoch.collateralization_pct,110);assert.equal(epoch.coverageNet,null);
 assert.ok(src.includes("const mode='evolving';"));
 assert.ok(!src.includes('data-overview-coverage'));
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 6400000, 6400000)',ctx),'1h 0m');
@@ -86,7 +91,7 @@ assert.equal(vm.runInContext('epochRolloverStatus(10000, 9000000, 10000000)',ctx
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 10000000, 10000000)',ctx),'Estimate passed at observation');
 assert.equal(vm.runInContext('epochRolloverStatus(10000, 1000000, 10000000)',ctx),'Stale observation');
 assert.equal(vm.runInContext('epochRolloverStatus(null, 1000000, 1000000)',ctx),'Unknown');
-let t=vm.runInContext('liveVaultTotals(liveVaultRows())',ctx);assert.equal(t.cashRatio,120);assert.ok(Math.abs(t.contract-110)<1e-9);assert.ok(Math.abs(t.oc-200)<1e-9);
+let t=vm.runInContext('liveVaultTotals(liveVaultRows())',ctx);assert.equal(t.cashRatio,120);assert.equal(t.contract,null);assert.ok(Math.abs(t.oc-200)<1e-9);
 vm.runInContext('liveVaultResults.arbitrum.rows[0].claims=null',ctx);assert.equal(vm.runInContext('liveVaultRows()[0].cashRatio',ctx),null);assert.equal(vm.runInContext('liveVaultTotals(liveVaultRows()).contract',ctx),null);
 vm.runInContext('data={...data}',ctx);assert.equal(vm.runInContext('liveVaultRows()[0].cash',ctx),9999);
 assert.equal(vm.runInContext('liveVaultRows()[0].group.source',ctx),'Hourly snapshot');
