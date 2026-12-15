@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.43';
+const DASHBOARD_VERSION='8.44';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10407,17 +10407,17 @@ let splitMetricsCache=null,overviewMetricsCache=null;
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history','pair_volume_provider']);
+const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history','pair_volume_provider','daily_pair_volume']);
 // Page-wide (all tabs, filters and details) dependencies. Unknown fields and
 // root fields remain eager. Sources is deliberately a full audit view.
-const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history']);
+const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history','trader_pnl_periods']);
 const ROUTE_REQUIRED_FIELDS={
     overview:[...ROUTE_SPLIT_FIELDS].filter(k=>!OVERVIEW_DEFERRED_FIELDS.has(k)),
     treasury:['timelocks','gns_distribution','delisting_watch','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history'],
     supply:['legacy_nfts','gns_distribution','timelocks','supply_boundary_history'],
     distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
     vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage'],
-    trading:['gns_distribution','position_risk','market_history','free_volume_history','news','pair_volume_provider'],
+    trading:['gns_distribution','position_risk','market_history','free_volume_history','news','pair_volume_provider','trader_pnl_periods','daily_pair_volume'],
     markets:['news','market_history','free_volume_history'],
     history:['timelocks','gns_distribution'],
     news:['news','timelocks','gns_distribution','delisting_watch'],
@@ -10428,8 +10428,8 @@ const ROUTE_REQUIRED_FIELDS={
 const TAB_REQUIRED_FIELDS={
     'treasury/liquidity':['gns_distribution','treasury_lp_history','pol_depth','expanded_pol_history'], 'treasury/fees':[], 'treasury/balances':['gns_distribution','expanded_custody_history'],
     'treasury/swaps':['gns_distribution','delisting_watch'], 'treasury/activity':['gns_distribution','delisting_watch'], 'treasury/previous-team':['gns_distribution','delisting_watch'],
-    'trading/settlements':['gns_distribution','position_risk'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
-    'trading/history':['gns_distribution','position_risk','market_history','free_volume_history'],
+    'trading/settlements':['gns_distribution','position_risk','trader_pnl_periods'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
+    'trading/history':['gns_distribution','position_risk','market_history','free_volume_history','trader_pnl_periods'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
     'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution']
 };
@@ -10437,13 +10437,14 @@ function metricsProfile(route=currentRoute()){
     const key=route+'/'+(viewState(route)?.[0]||'');
     return Object.hasOwn(TAB_REQUIRED_FIELDS,key)?key:route;
 }
-const OVERVIEW_PROJECTED_FIELDS=new Set(['root:financials','aggregates:gns_distribution','aggregates:market_history','aggregates:free_volume_history','aggregates:address_aliases','aggregates:daily_history','aggregates:independent_revenue']);
+const OVERVIEW_PROJECTED_FIELDS=new Set(['root:financials','aggregates:gns_distribution','aggregates:market_history','aggregates:free_volume_history','aggregates:address_aliases','aggregates:daily_history','aggregates:independent_revenue','aggregates:trader_pnl_periods']);
 const OVERVIEW_UNUSED_FIELDS=new Set(['root:benchmarks','root:history','root:legacy_tokens','aggregates:news','aggregates:delisting_watch','aggregates:quality_report','aggregates:data_quality','aggregates:granular_volume','aggregates:directional_execution','aggregates:execution_fees','aggregates:vault_mint_burn','aggregates:vault_mint_burn_totals','aggregates:collection_runtime','aggregates:treasury_inventory_history','aggregates:operating_wallet_history']);
 function overviewProjection(f){
     if(!OVERVIEW_PROJECTED_FIELDS.has(f.scope+':'+f.key)||!Object.hasOwn(f,'overview_v1'))return false;
     const v=f.overview_v1;
     // Old projections lack principal totals; load full distribution for the new ownership metric.
     if(f.key==='gns_distribution'&&!Object.hasOwn(v||{},'dex_principal_inventory'))return false;
+    if(f.key==='trader_pnl_periods')return v?.schema===1&&v.daily_history?.schema===1&&Array.isArray(v.daily_history.rows)&&!!v.calendar_periods&&typeof v.calendar_periods==='object'&&!Array.isArray(v.calendar_periods);
     if(f.key==='address_aliases')return Array.isArray(v?.rows);
     return f.scope==='root'?Array.isArray(v)&&v.every(r=>r?.protocol==='gains-network'):!!v&&typeof v==='object'&&!Array.isArray(v);
 }
