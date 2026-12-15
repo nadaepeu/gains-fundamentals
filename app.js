@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.12';
+const DASHBOARD_VERSION='8.13';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1064,10 +1064,49 @@ function providerPairVolumePanel(p=pairVolumePeriod, scope=selectedChain){
     const concentration=n=>{const v=nonnegative(g?.[n]);return valid&&total>0&&v!==null&&v<=100.00001?pct(v):'—';};
     const content=valid?kpis(kpi('Leading observed market',total>0?rows[0].pair:'—',total>0?compact(rows[0].volume_usd):'No positive observed volume'),dollarKpi('Observed ticker subtotal',total,caption),kpi('Top 5 share',concentration('top5_share_pct'),'Of eligible observed volume'),kpi('Top 10 share',concentration('top10_share_pct'),'Of eligible observed volume'))+ranking(rows.slice(0,10))+(rows.length>10?'<details><summary>Ranks 11–20</summary>'+ranking(rows.slice(10))+'</details>':''):'<p class="empty">No eligible ranking for this selection. Missing or conflicting observations are not zero.</p>';
     const leaders=arr(h.history?.daily_leaders).filter(r=>r?.scope===scope&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&typeof r.pair==='string'&&nonnegative(r.volume_usd)!==null).slice(0,p==='7d'?7:30);
+    const coverageDays=!current&&h.history?.schema===2?arr(h.history.sample_coverage).filter(r=>r&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&Array.isArray(r.networks)).slice(0,p==='7d'?7:30):[];
+    const sampleNetworks=networks.filter(c=>scope==='all'||scope===c);
+    const sampleCoverage=coverageDays.length&&sampleNetworks.length?researchDetails('trading/provider-sample-coverage','Daily sample coverage',()=>table(['Sample day',...sampleNetworks.map(chain)],coverageDays,r=>[esc(r.day),...sampleNetworks.map(c=>{const matches=r.networks.filter(n=>n?.chain===c);const n=matches[0],t=Date.parse(n?.observed_at),day=Date.parse(r.day+'T00:00:00Z');return matches.length===1&&Number.isSafeInteger(n.eligible_tickers)&&n.eligible_tickers>0&&Number.isFinite(t)&&t>=day+86400000&&t<day+86400000+900000?esc(fmt(n.eligible_tickers,0)+' tickers · '+dt(n.observed_at)):'—';})])+'<p class="sub">Missing samples are not zero volume. Each network contributes at most one retained sample per day.</p>'):'';
     const leaderHistory=leaders.length?researchDetails('trading/provider-pair-history','Daily sampled leaders',()=>table(['Sample day','Leading market','Observed volume','Share of observed','Networks sampled'],leaders,r=>[esc(r.day),esc(r.pair),compact(r.volume_usd),pct(r.share_pct),fmt(r.networks_observed,0)] )+'<p class="sub">One near-midnight rolling window per sampled network. Dates identify the preceding day; not exact calendar totals.</p>'):'';
     return panel(title,desc,control+`<p class="overview-basis">${esc(networkText)} · ${esc(current?'Rolling 24h · CoinGecko':p+' retained daily samples · CoinGecko')} · ${esc(caption)}</p>`+content+
         `<p class="sub">${esc(current?'Only reported tickers with recent trade evidence are ranked; open interest is for those observed tickers only. Last trade time does not establish provider refresh time.':'Historical totals sum one retained rolling 24h observation near each midnight boundary; timing drift and missing markets mean these are not exact calendar volumes. Missing samples are not zero.') } Shares use the observed ticker subtotal, not official volume. Provider labels and asset IDs determine grouping; no inferred aliases. MegaETH and ApeChain are not covered by this feed.</p>`+
-        leaderHistory+researchDetails('trading/provider-pair-coverage','CoinGecko coverage & comparison with official Gains volume',()=>details+'<p class="sub">Comparison is available only for nearby retrieval times and fresh native statistics. This ratio does not prove equal reporting scope. Pair-level fees and revenue are not established.</p><p>'+networks.map(c=>link('https://www.coingecko.com/en/exchanges/gtrade-'+c,chain(c))).join(' · ')+'</p>'));
+        leaderHistory+sampleCoverage+researchDetails('trading/provider-pair-coverage','CoinGecko coverage & comparison with official Gains volume',()=>details+'<p class="sub">Comparison is available only for nearby retrieval times and fresh native statistics. This ratio does not prove equal reporting scope. Pair-level fees and revenue are not established.</p><p>'+networks.map(c=>link('https://www.coingecko.com/en/exchanges/gtrade-'+c,chain(c))).join(' · ')+'</p>'));
+}
+// Candidate model diagnostics: never contribute to official rankings or financial totals.
+function resizeDiagnosticPanel(scope=selectedChain){
+    const labels={opened:'Opened',closed:'Closed',liquidated:'Liquidated',size_increase:'Size increase',size_decrease:'Size decrease'},models={size_price_leverage:'Size × price × leverage',resize_collateral_delta:'Resize collateral-delta hypothesis'};
+    const nonnegative=x=>{const n=num(x);return n!==null&&n>=0?n:null;},count=x=>Number.isSafeInteger(x)&&x>=0;
+    const entries=[];
+    for(const r of arr(a().granular_volume?.chains)){
+        if(scope!=='all'&&r.chain!==scope)continue;
+        const d=r.resize_diagnostics;if(d?.schema!==1||d.status!=='candidate_diagnostics')continue;
+        const total=nonnegative(r.stats?.volume_usd_exact??r.stats?.volume_usd),official=nonnegative(d.provider_volume_usd_exact),groups=arr(d.groups),seen=new Set();
+        if(total===null||official===null||Math.abs(total-official)>Math.max(.01,total*1e-9)||!count(r.stats?.trades)||!count(d.unknown_action_records)||!count(d.excluded_update_records)||groups.length>5)continue;
+        let invalid=false,execution=0;
+        for(const g of groups){
+            if(!g||!Object.hasOwn(labels,g.action)||seen.has(g.action)||!count(g.records)||!g.records||!count(g.baseline_valid)||!count(g.delta_model_valid)||g.baseline_valid>g.records||g.delta_model_valid>g.records){invalid=true;break;}
+            seen.add(g.action);execution+=g.records;
+            const resize=g.action.startsWith('size_'),fields=['valid_resize_delta','missing_resize_delta','invalid_resize_delta','leverage_delta_present'];
+            if(!fields.every(k=>count(g[k])&&g[k]<=g.records)||g.valid_resize_delta+g.missing_resize_delta+g.invalid_resize_delta!==(resize?g.records:0)||(!resize&&g.leverage_delta_present!==0)|| (resize&&g.delta_model_valid>g.valid_resize_delta)){invalid=true;break;}
+            for(const [coverage,amount] of [['baseline_valid','baseline_usd_exact'],['delta_model_valid','delta_model_usd_exact']]){
+                if(g[coverage]===g.records?nonnegative(g[amount])===null:g[amount]!=null){invalid=true;break;}
+            }
+        }
+        if(invalid||execution+d.unknown_action_records+d.excluded_update_records!==r.stats.trades)continue;
+        const candidate=[];
+        for(const [model,coverage,amount] of [['size_price_leverage','baseline_valid','baseline_usd_exact'],['resize_collateral_delta','delta_model_valid','delta_model_usd_exact']]){
+            const valid=groups.reduce((n,g)=>n+g[coverage],0),eligible=execution>0&&valid===execution&&d.unknown_action_records===0;
+            const value=eligible?groups.reduce((n,g)=>n+nonnegative(g[amount]),0):null;
+            const m=arr(d.models).filter(x=>x?.model===model);
+            if(m.length!==1||m[0].valid_records!==valid||m[0].execution_records!==execution){invalid=true;break;}
+            if(eligible){const retained=nonnegative(m[0].candidate_usd_exact),diff=num(m[0].difference_usd_exact);if(retained===null||diff===null||!Number.isFinite(value)||Math.abs(value-retained)>Math.max(.01,value*1e-9)||Math.abs(diff-(value-total))>Math.max(.01,value*1e-9,total*1e-9)){invalid=true;break;}}
+            else if(m[0].candidate_usd_exact!=null||m[0].difference_usd_exact!=null){invalid=true;break;}
+            candidate.push({model,valid,execution,value,delta:value===null?null:value-total});
+        }
+        if(!invalid)entries.push({chain:r.chain,groups,candidate,unknown:d.unknown_action_records,excluded:d.excluded_update_records});
+    }
+    if(!entries.length)return '<p class="sub">No eligible execution-action diagnostic yet. Missing or conflicting observations are not zero.</p>';
+    return '<p class="sub">Experimental comparison only: both models use reported size × collateral price × leverage except that the alternative substitutes the magnitude of signed collateral delta on increases and decreases. Non-execution updates are excluded. Neither formula establishes event-level volume; aggregate agreement is not proof.</p>'+table(['Network','Hypothesis','Valid / execution records','Candidate USD','Difference vs official'],entries.flatMap(r=>r.candidate.map(c=>({...c,chain:r.chain}))),r=>[esc(chain(r.chain)),esc(models[r.model]),fmt(r.valid,0)+' / '+fmt(r.execution,0),activityMoney(r.value),r.delta===null?'—':usd(r.delta)])+table(['Network','Action','Records','Size hypothesis','Delta hypothesis','Valid / missing / invalid resize delta','Leverage delta present'],entries.flatMap(r=>r.groups.map(g=>({...g,chain:r.chain}))),g=>[esc(chain(g.chain)),esc(labels[g.action]),fmt(g.records,0),activityMoney(g.baseline_usd_exact),activityMoney(g.delta_model_usd_exact),g.action.startsWith('size_')?[g.valid_resize_delta,g.missing_resize_delta,g.invalid_resize_delta].map(n=>fmt(n,0)).join(' / '):'—',g.action.startsWith('size_')?fmt(g.leverage_delta_present,0):'—'])+table(['Network','Excluded non-execution updates','Unknown action records'],entries,r=>[esc(chain(r.chain)),fmt(r.excluded,0),fmt(r.unknown,0)])+'<p class="sub">A missing, zero or wrong-sign resize delta withholds the alternative for that action. No fees or revenue are assigned to markets using either hypothesis.</p>';
 }
 // A compact same-window native evidence check; never compare 72h totals with 24h tickers.
 function nativePairReconciliationPanel(scope=selectedChain){
@@ -1088,7 +1127,7 @@ function nativePairReconciliationPanel(scope=selectedChain){
     });
     const rank=rows.flatMap(r=>r.ranked).sort((a,b)=>b.amount-a.amount||a.chain.localeCompare(b.chain)||a.pair.localeCompare(b.pair)).slice(0,10);
     const lead=rank.length?table(['Network','Market','72h USD','Records'],rank,r=>[esc(chain(r.chain)),esc(r.pair),activityMoney(r.amount),fmt(r.trades,0)]):'<p class="empty">No eligible native USD pair ranking for this selection.</p>';
-    return '<p class="sub">Official 72h observations only. Ranked network-market rows are not combined across networks; no size-derived candidate is promoted. Candidate differences diagnose a model, not missing funds or revenue.</p>'+lead+table(['Network','72h official','Native pair status','Closest size hypothesis','Candidate difference'],rows,r=>[esc(chain(r.chain)),activityMoney(r.total),esc(r.status.replaceAll('_',' ')),esc(r.model?.name||'—'),r.model?usd(r.model.delta):'—'])+'<p class="sub">Same-provider reconciliation is not independent event-level verification. Pair-specific fee and revenue fields are unavailable unless separately verified.</p>';
+    return '<p class="sub">Official 72h observations only. Ranked network-market rows are not combined across networks; no size-derived candidate is promoted. Candidate differences diagnose a model, not missing funds or revenue.</p>'+lead+table(['Network','72h official','Native pair status','Closest size hypothesis','Candidate difference'],rows,r=>[esc(chain(r.chain)),activityMoney(r.total),esc(r.status.replaceAll('_',' ')),esc(r.model?.name||'—'),r.model?usd(r.model.delta):'—'])+researchDetails('trading/native-resize-diagnostics','Execution-action and resize diagnostics',()=>resizeDiagnosticPanel(scope))+'<p class="sub">Same-provider reconciliation is not independent event-level verification. Pair-specific fee and revenue fields are unavailable unless separately verified.</p>';
 }
 function nativeGranularVolume(){
     const data=a().granular_volume||{}, rows=arr(data.chains), native=arr(a().native_volume), ids={arbitrum:42161,base:8453,polygon:137,megaeth:4326,apechain:33139}, windows=['24h','48h','72h'];

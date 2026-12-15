@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+const group=(action,baseline,alternative,extra={})=>({action,records:1,baseline_valid:1,delta_model_valid:1,valid_resize_delta:0,missing_resize_delta:0,invalid_resize_delta:0,leverage_delta_present:0,baseline_usd_exact:String(baseline),delta_model_usd_exact:String(alternative),...extra});
+const evidence={schema:1,status:'candidate_diagnostics',provider_volume_usd_exact:'90',unknown_action_records:0,excluded_update_records:1,groups:[group('opened',60,60),group('size_increase',60,30,{valid_resize_delta:1,leverage_delta_present:1})],models:[{model:'size_price_leverage',valid_records:2,execution_records:2,candidate_usd_exact:'120',difference_usd_exact:'30'},{model:'resize_collateral_delta',valid_records:2,execution_records:2,candidate_usd_exact:'90',difference_usd_exact:'0'}]};
+const row={chain:'arbitrum',status:'unsupported_schema',stats:{volume_usd_exact:'90',trades:3},resize_diagnostics:evidence,rows:[]};
+run(`data={aggregates:{granular_volume:{chains:[${JSON.stringify(row)}]}},chains:[]};`);
+let html=run('resizeDiagnosticPanel()');assert.match(html,/Resize collateral-delta hypothesis/);assert.match(html,/Size increase/);assert.match(html,/Neither formula establishes event-level volume/);assert.match(html,/\$120/);assert.match(html,/\$90/);
+assert.match(run("resizeDiagnosticPanel('base')"),/No eligible/);
+run('data.aggregates.granular_volume.chains[0].resize_diagnostics.groups[1].delta_model_usd_exact="31"');assert.match(run('resizeDiagnosticPanel()'),/No eligible/);
+run(`data.aggregates.granular_volume.chains[0].resize_diagnostics=${JSON.stringify(evidence)}`);
+run(`{const d=data.aggregates.granular_volume.chains[0].resize_diagnostics;Object.assign(d.groups[1],{valid_resize_delta:0,missing_resize_delta:1,delta_model_valid:0,delta_model_usd_exact:null});Object.assign(d.models[1],{valid_records:1,candidate_usd_exact:null,difference_usd_exact:null});}`);
+html=run('resizeDiagnosticPanel()');assert.match(html,/1 \/ 2/);assert.doesNotMatch(html,/\$90/);assert.match(html,/\$120/);
+const history={schema:2,periods:{'7d':{samples_observed:1,samples_expected:21,groups:[],combined:{}}},sample_coverage:[{day:'2026-12-14',networks:[{chain:'arbitrum',observed_at:'2026-12-15T00:02:00Z',eligible_tickers:20},{chain:'base',observed_at:'2026-12-15T00:30:00Z',eligible_tickers:50}]},{day:'2026-12-13',networks:[]}]};
+run(`data.aggregates.pair_volume_provider={schema:1,history:${JSON.stringify(history)},groups:[]};`);
+html=run("providerPairVolumePanel('7d','all')");assert.match(html,/Daily sample coverage/);assert.match(html,/20 tickers/);assert.doesNotMatch(html,/50 tickers/);assert.doesNotMatch(run("providerPairVolumePanel('24h','all')"),/Daily sample coverage/);
+console.log('Resize diagnostics, missing inputs, model conflicts, network filters and daily sample coverage passed.');
