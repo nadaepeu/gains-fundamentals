@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx), json=s=>JSON.parse(run('JSON.stringify('+s+')'));
+const gns='0x'+'1'.repeat(40),usdc='0x'+'2'.repeat(40),a={chain:'base',address:'0x'+'3'.repeat(40),role:'Current governance wallet',tokens:[{token:gns,native_gns:true},{token:usdc,native_gns:false}]};
+const today='2026-12-17T12:00:00Z',h='a'.repeat(64),j='b'.repeat(64),row={chain:a.chain,address:a.address,role:a.role,gns_token:gns,amounts:{[gns]:'4',[usdc]:'6'},usd:'10',priced:2,expected:2};
+const p={scope:'all',band:2,side:'sell',modeled_basis:h,matched_basis:j,modeled:2,matched:1,measured:200,total:100,own:50};
+const day=(date,rows)=>({day:date,observed_at:date+'T12:00:00Z',rows});
+ctx.accountFixture=a;ctx.fixture={observed_at:today,aggregates:{expanded_custody_history:{schema:1,policy:'expanded_wallet_stocks_v1',days:[day('2026-12-14',[row]),day('2026-12-15',[row]),day('2026-12-16',[{...row,usd:null,priced:1}]),day('2026-12-17',[row])]},expanded_pol_history:{schema:1,policy:'expanded_pol_daily_cohorts_v1',days:[day('2026-12-15',[p]),day('2026-12-16',[{...p,matched_basis:h}]),day('2026-12-17',[p])]}}};
+let rows=json("expandedCustodyHistoryRows(fixture,accountFixture,'30d')");assert.equal(rows.length,3);assert.equal(rows[1].usd,null);assert.equal(rows[1].gns,4);assert.equal(rows[2].usd,10);
+row.amounts[usdc]=null;rows=json("expandedCustodyHistoryRows(fixture,accountFixture,'30d')");assert.equal(rows[2].usd,null);assert.equal(rows[2].gns,4);row.amounts[usdc]='6';
+let pol=json("expandedPolHistoryRows(fixture,2,'sell','all','30d')");assert.equal(pol[0].minimum,25);assert.equal(pol[0].share,50);assert.equal(pol[1].own,null);assert.equal(pol[2].own,50);
+p.total=300;assert.equal(json("expandedPolHistoryRows(fixture,2,'sell','all','30d')")[2].own,null);p.total=100;
+assert.equal(json("expandedPolHistoryRows(fixture,2,'sell','all','1d')").length,1);
+ctx.fixture.aggregates.expanded_pol_history.days.push(day('2026-12-17',[p]));assert.ok(json("expandedPolHistoryRows(fixture,2,'sell','all','30d')").every(r=>r.own===null));
+console.log('Expanded history tests passed');

@@ -1277,6 +1277,51 @@ function expandedCustodyPanel(d=data){
     const supply=arr(d?.aggregates?.supply).find(r=>r.asset==='GNS')?.sum_effective_chain_supply;
     return panel('Expanded protocol custody','Configured ERC-20 wallets plus identified LP principal; included in expanded gross assets. Do not add to the gross-assets headline.',kpis(dollarKpi(e.complete?'Configured custody value':'Priced custody subtotal',e.combined,`${e.accounts.filter(a=>a.complete).length}/17 wallet-network observations fully priced`),dollarKpi('Direct ERC-20 custody',e.direct),dollarKpi('LP principal',e.principal),tokenKpi('GNS custody & LP principal',e.gns),kpi('GNS / four-chain effective supply',pct(safeRatio(e.gns,supply,100))))+table(['Network','Wallet','Priced ERC-20 subtotal','Coverage'],e.accounts,r=>[esc(chain(r.chain)),addressLink(r.chain,r.address,r.role),usd(r.usd),r.tokens.filter(t=>t.usd!==null).length+'/'+r.tokens.length+' priced'])+researchDetails('treasury/expanded-custody-tokens','Exact configured token balances',()=>table(['Network','Wallet','Token','Balance','USD'],e.accounts.flatMap(a=>a.tokens.map(t=>({...t,chain:a.chain,role:a.role}))),r=>[esc(chain(r.chain)),esc(r.role),assetContractCell(r.chain,r.token,r.symbol),vaultAmount(r.amount,r.symbol),usd(r.usd)]))+'<p class="sub">Excludes native gas balances, GFARM2 (shown separately), collectible tokens, vault claims, pending fees, OC, other DeFi assets and unknown wallets. Four core chains; Base liquidity wallet only on Base. Internal transfers are not added. No historical ownership or unrestricted cash claim.</p>');
 }
+// Daily observations are separate from the legacy Safe-only scope.
+function expandedHistoryDays(d,field,policy,period=assetsPeriod){
+    const h=d?.aggregates?.[field], now=Date.parse(d?.observed_at),confirmation=Date.parse('2026-12-15T13:09:00+02:00');
+    if(h?.schema!==1||h.policy!==policy||!Number.isFinite(now)||now<confirmation)return [];
+    const start=Date.parse(new Date(now).toISOString().slice(0,10))-(Math.min(365,overviewPeriodDays(period)||365)-1)*86400000, rows=new Map(), conflicts=new Set();
+    for(const r of arr(h.days).slice(-365)){
+        const t=Date.parse(r?.observed_at);if(!Number.isFinite(t)||t>now||t<confirmation||Date.parse(r.day)<start||new Date(t).toISOString().slice(0,10)!==r.day||!Array.isArray(r.rows))continue;
+        if(rows.has(r.day)){conflicts.add(r.day);continue;}rows.set(r.day,r);
+    }
+    return [...rows.values()].filter(r=>!conflicts.has(r.day)).sort((a,b)=>a.day.localeCompare(b.day));
+}
+function expandedCustodyHistoryRows(d,account,period=assetsPeriod){
+    const days=expandedHistoryDays(d,'expanded_custody_history','expanded_wallet_stocks_v1',period), ids=account.tokens.map(t=>t.token).sort(),gns=account.tokens.find(t=>t.native_gns)?.token;
+    const value=v=>typeof v==='string'&&v.length<=220&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<1e78?Number(v):null;
+    return days.map(day=>{
+        const hits=day.rows.filter(r=>r?.chain===account.chain&&r.address===account.address),r=hits[0];
+        const same=hits.length===1&&r.role===account.role&&r.gns_token===gns&&r.amounts&&Object.keys(r.amounts).sort().join('/')===ids.join('/')&&r.expected===ids.length&&Number.isSafeInteger(r.priced)&&r.priced>=0&&r.priced<=r.expected;
+        const amounts=same?Object.fromEntries(ids.map(t=>[t,value(r.amounts[t])])):{};
+        const usd=same&&r.priced===r.expected&&Object.values(amounts).every(v=>v!==null)?value(r.usd):null;
+        return {day:day.day,amounts,gns:amounts[gns]??null,usd,same,priced:same?r.priced:null,expected:ids.length};
+    });
+}
+function expandedCustodyHistoryPanel(d=data,scope=selectedChain,period=assetsPeriod){
+    const e=expandedCustodyEvidence(d);if(!e)return '';
+    return researchDetails('treasury/expanded-wallet-history','Historical balances by protocol wallet',()=>'<p class="sub">Latest retained daily stock per wallet and network since role confirmation. Token universe changes and missing valuations create gaps; balances are not cash flows. '+esc(period)+' · selected network.</p>'+e.accounts.filter(a=>scope==='all'||a.chain===scope).map(a=>researchDetails('treasury/wallet-history/'+a.chain+'/'+a.address,chain(a.chain)+' · '+a.role,()=>{
+        const rows=expandedCustodyHistoryRows(d,a,period);
+        return chart('Fully priced direct ERC-20 custody',rows,'usd')+chart('Direct GNS balance',rows,'gns',x=>compactAmountLabel(x)+' GNS')+table(['Date',...a.tokens.map(t=>t.symbol),'USD custody','Coverage'],rows.slice(-10).reverse(),r=>[esc(r.day),...a.tokens.map(t=>vaultAmount(r.amounts[t.token]??null)),usd(r.usd),r.same?esc(r.priced+'/'+r.expected+' priced'):'Missing / changed scope']);
+    })).join(''));
+}
+function expandedPolHistoryRows(d,band,side,scope='all',period=assetsPeriod){
+    const days=expandedHistoryDays(d,'expanded_pol_history','expanded_pol_daily_cohorts_v1',period);
+    const parse=day=>{const hits=arr(day?.rows).filter(r=>r?.scope===scope&&r.band===band&&r.side===side),r=hits[0];if(hits.length!==1||! /^[0-9a-f]{64}$/.test(r.modeled_basis||'')||! /^[0-9a-f]{64}$/.test(r.matched_basis||'')||!Number.isSafeInteger(r.modeled)||r.modeled<1||!Number.isSafeInteger(r.matched)||r.matched<0||r.matched>r.modeled||!Number.isFinite(r.measured)||r.measured<=0)return null;
+        if(r.matched===0)return r.own===null&&r.total===null?r:null;
+        return Number.isFinite(r.own)&&r.own>=0&&Number.isFinite(r.total)&&r.total>0&&r.own<=r.total*(1+1e-10)&&r.total<=r.measured*(1+1e-10)?r:null;};
+    const currentDay=days.find(r=>Date.parse(r.observed_at)===Date.parse(d.observed_at)), current=parse(currentDay);
+    return days.map(day=>{const r=parse(day),same=!!(r&&current&&r.modeled_basis===current.modeled_basis&&r.matched_basis===current.matched_basis&&r.modeled===current.modeled&&r.matched===current.matched);
+        return {day:day.day,matched:r?.matched??null,modeled:r?.modeled??null,same,own:same?r.own:null,share:same?safeRatio(r.own,r.total,100):null,minimum:same?safeRatio(r.own,r.measured,100):null};});
+}
+function expandedPolHistoryPanel(d=data,scope=selectedChain,period=assetsPeriod){
+    if(expandedPolDepthMap(d,2,'sell',scope)===null)return '';
+    return researchDetails('treasury/expanded-pol-history','Historical expanded POL depth',()=>'<p class="sub">Daily stocks for the current modeled and complete-attribution pool cohorts. A different pool or ownership scope creates a gap. Shares are for modeled CL pools, not the entire DEX market. '+esc(period)+'.</p>'+[2,1,5,10,25].map(b=>researchDetails('treasury/expanded-pol-history/'+b,'±'+b+'% buy / sell depth',()=>['sell','buy'].map(side=>{
+        const rows=expandedPolHistoryRows(d,b,side,scope,period),label=(side==='sell'?'−':'+')+b+'%';
+        return chart('Identified POL GNS · '+label,rows,'own',x=>compactAmountLabel(x)+' GNS')+chart('Minimum identified share · '+label,rows,'minimum',pct)+table(['Date','Identified GNS','Share · matched','Minimum share','Matched / modeled'],rows.slice(-10).reverse(),r=>[esc(r.day),vaultAmount(r.own),pct(r.share),pct(r.minimum),r.same?esc(r.matched+'/'+r.modeled):'Missing / changed cohort']);
+    }).join(''))).join(''));
+}
 function governanceGfarm2Rows(d=data){
     const e=d?.aggregates?.governance_gfarm2, tokens={ethereum:'0x831091da075665168e01898c6dac004a867f1e1b',polygon:'0x7075cab6bcca06613e2d071bd918d1a0241379e2'};
     if(e?.schema!==1||!Array.isArray(e.rows))return [];
