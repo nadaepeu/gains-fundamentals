@@ -1,5 +1,9 @@
 # Fundamentals frontend backlog
 
+- 8.17: Separate completed-day exchange candles from rolling ticker histories; select Binance/Gate/MEXC/Bitvavo and show native GNS and quote-unit coverage, including historical-only markets.
+
+- 8.16: Individual DEX turnover/liquidity ratio from matched provider observations; display completed-day indexed swap turnover only for contiguous scan coverage, with ambiguous legs and missing dates kept separate.
+
 - 8.15: Include retained daily archive in spot turnover charts; select individual historical CEX GNS/quote and DEX chain/pool histories, with native units, historical-only markets, explicit missing latest observations and date coverage. No overlapping-window sums.
 
 - 8.14: Show observed governance fee charges by backend-associated market with validated dated/matched/valued coverage; separate other components, receipt recovery counters and unmatched reasons. No pair revenue or aggregate fee inference.

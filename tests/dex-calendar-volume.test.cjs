@@ -1,0 +1,22 @@
+const fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution/comparison'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+vm.runInContext(`(()=>{
+ const check=(v,m)=>{if(!v)throw Error(m)},day='2026-12-13',t=Date.parse(day)/1000,anchor='2026-12-14T01:00:00Z';
+ const span={from_block:1,to_block:20,from_timestamp:t-1,to_timestamp:t+86400};
+ const action={events:2,gns:'3.5',quote:'7',observations:1,priced_observations:1,quote_turnover_usd_estimate:'7.1'};
+ const pool={snapshot_block:21,windows:[{...span}],retainedDaily:{windows:1,first_timestamp:t-1,last_timestamp:t+86400,days:[{day,actions:{buy:action}}]},calendar_coverage:{schema:1,status:'available',days:[{day,status:'complete',span}]}};
+ const get=()=>dexCalendarRows(pool,anchor,7)[0];
+ check(get().gns==='3.5'&&get().marked==='7.1','Complete directed turnover');
+ action.priced_observations=0;action.quote_turnover_usd_estimate=null;check(get().marked===null&&get().gns==='3.5','Unpriced native turnover');
+ pool.retainedDaily.days[0].actions.ambiguous={events:1};check(get().gns===null&&get().ambiguous===1&&get().logs===3,'Ambiguous legs suppress turnover');
+ pool.retainedDaily.days=[];check(get().gns==='0'&&get().marked==='0','Fully scanned empty day');
+ pool.calendar_coverage.days[0].status='partial';check(get().gns===null,'Partial day not zero');
+ pool.calendar_coverage.days[0].status='complete';pool.windows=[{...span,to_block:9,to_timestamp:t+1},{...span,from_block:11,from_timestamp:t+2}];check(!get(),'Visible gap rejection');
+ pool.windows=[{...span}];span.from_timestamp=t;check(!get(),'Strict midnight boundary');
+ const p=(volume,liquidity)=>({chain:'base',address:'0x'+'1'.repeat(40),venue:'Uniswap',pair:'GNS/USDC',reported_volume_24h_usd:volume,reported_liquidity_usd:liquidity});
+ const w={observed_at:anchor,dex_volume_pools:[p(50,100)],liquidity_daily:[{observed_at:'2026-12-13T01:00:00Z',dex_volume_pools:[p(40,0)]},{observed_at:'2026-12-12T01:00:00Z',dex_volume_pools:[p(10,20),p(10,30)]},{observed_at:'2026-12-11T01:00:00Z',dex_volume_pools:[p(0,10)]}]};
+ const history=individualSpotVolumeHistory(w,anchor,7)[0].history;
+ check(history[0].turnover_ratio===0&&history[1].value===10&&history[1].turnover_ratio===null&&history[2].turnover_ratio===null&&history[3].turnover_ratio===0.5,'Ratio same mark, zero TVL, conflicting TVL and zero turnover');
+})()`,ctx);
+console.log('DEX complete-day coverage, ambiguity, pricing and matched provider turnover/liquidity passed.');

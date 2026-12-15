@@ -1566,17 +1566,59 @@ function individualSpotVolumeHistory(w,anchor,days=30){
         {type:'DEX',rows:m=>arr(m.dex_volume_pools),key:r=>['arbitrum','base','polygon','megaeth'].includes(r?.chain)&&addressKey(r.address)?JSON.stringify(['DEX',r.chain,addressKey(r.address)]):null,fields:['reported_volume_24h_usd'],currency:()=> 'USD',label:r=>chain(r.chain)+' · '+(r.venue||'DEX')+' · '+(r.pair||'GNS pool')+' · '+addressKey(r.address).slice(0,8)+'…'+addressKey(r.address).slice(-4),get:r=>num(r.reported_volume_24h_usd)}];
     for(const mark of marks)for(const def of types){
         const raw=def.rows(mark).filter(r=>def.key(r));
-        for(const row of raw){const key=def.key(row),prev=series.get(key);series.set(key,{key,type:def.type,currency:def.currency(row),label:def.label(row),chain:row.chain,address:row.address,observations:prev?.observations||new Map()});}
+        for(const row of raw){const key=def.key(row),prev=series.get(key);series.set(key,{key,type:def.type,currency:def.currency(row),label:def.label(row),chain:row.chain,address:row.address,observations:prev?.observations||new Map(),liquidity:prev?.liquidity||new Map()});}
         for(const row of uniqueSpotObservations(raw,def.key,def.fields)){const v=def.get(row);if(v!==null&&Number.isFinite(v)&&v>=0)series.get(def.key(row)).observations.set(mark.day,v);}
+        if(def.type==='DEX')for(const row of uniqueSpotObservations(raw,def.key,['reported_volume_24h_usd','reported_liquidity_usd'])){const v=num(row.reported_liquidity_usd);if(v!==null&&v>=0&&Number.isFinite(v))series.get(def.key(row)).liquidity.set(mark.day,v);}
     }
-    return [...series.values()].map(({observations,...r})=>({...r,history:marks.map(m=>({day:m.day,observed_at:m.observed_at,value:observations.get(m.day)??null}))})).sort((a,b)=>a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)||((b.history.at(-1)?.value??-1)-(a.history.at(-1)?.value??-1))||a.label.localeCompare(b.label));
+    return [...series.values()].map(({observations,liquidity,...r})=>({...r,history:marks.map(m=>{const value=observations.get(m.day)??null,tvl=liquidity.get(m.day)??null,ratio=value!==null&&tvl>0?value/tvl:null;return {day:m.day,observed_at:m.observed_at,value,tvl,turnover_ratio:Number.isFinite(ratio)?ratio:null};})})).sort((a,b)=>a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)||((b.history.at(-1)?.value??-1)-(a.history.at(-1)?.value??-1))||a.label.localeCompare(b.label));
+}
+// Only completed calendar days backed by a producer-validated uninterrupted
+// scan span. The all-retained summary is validated separately against detail.
+function dexCalendarRows(p,anchor,days=30){
+    const c=p?.calendar_coverage,s=p?.retainedDaily,end=Math.floor(Date.parse(anchor)/86400000)*86400;
+    if(c?.schema!==1||c.status!=='available'||!s||!Array.isArray(c.days)||!Number.isFinite(end)||!Number.isSafeInteger(days)||days<1||days>365)return [];
+    const dates=new Map(s.days.map(d=>[d.day,d.actions])),seen=new Set(),out=[];
+    for(const d of c.days){
+        const t=Date.parse(d.day)/1000;
+        if(!Number.isFinite(t)||new Date(t*1000).toISOString().slice(0,10)!==d.day||t>=end||seen.has(d.day)||!['complete','partial','unscanned'].includes(d.status))return [];
+        seen.add(d.day);
+        if(t<end-days*86400)continue;
+        const row={day:d.day,status:d.status,gns:null,quote:null,marked:null,logs:null,ambiguous:null};
+        if(d.status==='complete'){
+            const b=d.span;
+            if(!b||!s.windows||![b.from_block,b.to_block,b.from_timestamp,b.to_timestamp].every(Number.isSafeInteger)||b.from_block<0||b.to_block<b.from_block||b.to_block>p.snapshot_block||b.from_timestamp<s.first_timestamp||b.to_timestamp>s.last_timestamp||b.from_timestamp>=t||b.to_timestamp<t+86400)return [];
+            // Reject gaps or inconsistent boundaries in the visible detail.
+            const visible=p.windows.filter(w=>w.from_block<=b.to_block&&w.to_block>=b.from_block);
+            if(!visible.length){if(s.windows===p.windows.length||!p.windows.length||b.to_block>=p.windows[0].from_block||b.to_timestamp>p.windows[0].from_timestamp)return [];}
+            else if(visible.at(-1).to_block!==b.to_block||visible.at(-1).to_timestamp!==b.to_timestamp||visible.some((w,i)=>w.from_block<b.from_block||w.to_block>b.to_block||(i>0&&w.from_block!==visible[i-1].to_block+1)))return [];
+            if(visible.length&&visible[0].from_block===b.from_block&&visible[0].from_timestamp!==b.from_timestamp)return [];
+            if(visible.length&&visible[0].from_block!==b.from_block&&(visible[0]!==p.windows[0]||s.windows===p.windows.length))return [];
+            const actions=dates.get(d.day)||{},directed=['buy','sell'].flatMap(k=>actions[k]?[actions[k]]:[]);
+            row.ambiguous=actions.ambiguous?.events??0;
+            row.logs=directed.reduce((n,a)=>n+a.events,0)+row.ambiguous;
+            if(!Number.isSafeInteger(row.logs))return [];
+            if(!row.ambiguous){
+                row.gns=dexEventAmount(directed,'gns');row.quote=dexEventAmount(directed,'quote');
+                row.marked=directed.every(a=>a.priced_observations===a.observations)?dexEventAmount(directed,'quote_turnover_usd_estimate'):null;
+            }
+        }
+        out.push(row);
+    }
+    return out.sort((a,b)=>a.day.localeCompare(b.day));
+}
+function selectedDexCalendarPanel(selected,anchor,days){
+    const pool=dexEventPools('dex_swap_history').find(p=>p.chain===selected.chain&&addressKey(p.address)===addressKey(selected.address));
+    const rows=dexCalendarRows(pool,anchor,days);
+    if(!rows.length)return '<p class="empty">No validated completed-day swap calendar published for this pool yet.</p>';
+    const complete=rows.filter(r=>r.status==='complete');
+    return '<h3>Indexed daily swap turnover</h3><p class="sub">'+complete.length+' / '+days+' completed calendar days have a continuous retained block scan (midnight boundaries use UTC). Ambiguous swap legs suppress total turnover. USD amounts use historical quote reference marks, not execution prices. A fully scanned empty day is zero; unscanned or partial days remain unavailable.</p>'+chart('GNS turnover · complete scan days',rows,'gns',compactAmountLabel)+chart('Marked USD turnover · complete scan days',rows,'marked',compact)+researchDetails('comparison/individual-swap-calendar','Daily swap coverage and native amounts',()=>table(['Date','Scan coverage','GNS turnover','Quote turnover','Marked USD','Swap logs','Ambiguous logs'],[...rows].reverse(),r=>[esc(r.day),esc(r.status),vaultAmount(r.gns),vaultAmount(r.quote),vaultDollar(r.marked),fmt(r.logs,0),fmt(r.ambiguous,0)]));
 }
 function individualSpotVolumePanel(w,anchor,days){
     const series=individualSpotVolumeHistory(w,anchor,days),amount=(n,c)=>n===null||n===undefined?'—':compactAmountLabel(n)+' '+c;
     if(!series.length)return '<p class="empty">No retained individual spot market observations for this period.</p>';
     const selected=series.find(r=>r.key===spotVolumeMarket)||series[0];
     const groupTable=table(['Market / pool','Quote unit','Latest daily mark','Observed dates','Last available reading'],series,r=>{const latest=r.history.at(-1),last=r.history.filter(x=>x.value!==null).at(-1);return [esc(r.label)+(r.type==='DEX'?' '+addressLink(r.chain,r.address,'Pool'):''),esc(r.currency),esc(amount(latest?.value,r.currency)),r.history.filter(x=>x.value!==null).length+' / '+days,esc(last?amount(last.value,r.currency)+' · '+last.day.slice(0,10):'—')];});
-    return '<p class="sub">Historical-only venues remain selectable, including delisted markets. Latest rows are ordered within each venue type and quote currency; no cross-currency ranking. A missing latest reading stays unavailable even if an older observation exists.</p>'+selector('spotVolumeMarket',series.map(r=>[r.key,r.type+' · '+r.label]),selected.key)+chart(selected.label+' · rolling 24h turnover',selected.history,'value',v=>amount(v,selected.currency))+researchDetails('comparison/individual-volume-table','All historical CEX pairs and DEX pools',()=>groupTable)+researchDetails('comparison/individual-volume-dates','Selected market daily readings',()=>table(['Date','Collection time','Rolling 24h turnover'],[...selected.history].reverse(),r=>[esc(r.day.slice(0,10)),esc(dt(r.observed_at)),esc(amount(r.value,selected.currency))]));
+    return '<p class="sub">Historical-only venues remain selectable, including delisted markets. Latest rows are ordered within each venue type and quote currency; no cross-currency ranking. A missing latest reading stays unavailable even if an older observation exists.</p>'+selector('spotVolumeMarket',series.map(r=>[r.key,r.type+' · '+r.label]),selected.key)+chart(selected.label+' · rolling 24h turnover',selected.history,'value',v=>amount(v,selected.currency))+(selected.type==='DEX'?'<h3>Reported liquidity and turnover efficiency</h3><p class="sub">Same provider observation only. Rolling volume divided by reported current USD liquidity, not average daily TVL or LP yield.</p>'+chart('Reported pool liquidity',selected.history,'tvl',compact)+chart('Rolling turnover / reported liquidity',selected.history,'turnover_ratio',v=>fmt(v,2)+'×')+selectedDexCalendarPanel(selected,anchor,days):'')+researchDetails('comparison/individual-volume-table','All historical CEX pairs and DEX pools',()=>groupTable)+researchDetails('comparison/individual-volume-dates','Selected market daily readings',()=>table(['Date','Collection time','Rolling 24h turnover',...(selected.type==='DEX'?['Reported liquidity','Turnover / liquidity']:[])],[...selected.history].reverse(),r=>[esc(r.day.slice(0,10)),esc(dt(r.observed_at)),esc(amount(r.value,selected.currency)),...(selected.type==='DEX'?[vaultDollar(r.tvl),r.turnover_ratio===null?'—':fmt(r.turnover_ratio,2)+'×']:[])]));
 }
 function spotVolumeHistory(w,anchor,days=30){
     const end=Date.parse(anchor);if(!Number.isFinite(end)||!Number.isSafeInteger(days)||days<1||days>365)return [];
@@ -1600,12 +1642,40 @@ function spotVolumeHistory(w,anchor,days=30){
         return {type:def.type,currency:def.currency,expected,history};
     }).filter(r=>r.expected>0);
 }
+// Closed daily exchange candles are a separate series from rolling ticker marks.
+function cexCandleRows(w,anchor,days){
+    const h=w?.cex_candle_history,end=Math.floor(Date.parse(anchor)/86400000)*86400000;
+    if(h?.schema!==1||!Number.isFinite(end)||!Number.isSafeInteger(days)||days<1||days>365)return [];
+    const markets={Binance:'USDT',Gate:'USDT',MEXC:'USDT',Bitvavo:'EUR'},seen=new Set(),duplicates=new Set(),out=[];
+    for(const m of arr(h.markets)){
+        if(!Object.hasOwn(markets,m.venue)||m.quote_currency!==markets[m.venue]||m.pair!=='GNS/'+m.quote_currency)continue;
+        if(seen.has(m.venue)){duplicates.add(m.venue);continue;}seen.add(m.venue);
+        const marks=new Map(),bad=new Set();
+        for(const d of arr(m.days)){
+            const t=Date.parse(d.day);if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d.day||t<end-days*86400000||t>=end)continue;
+            const g=num(d.gns),q=num(d.quote);
+            if((d.gns!=null&&(!Number.isFinite(g)||g<0))||(d.quote!=null&&(!Number.isFinite(q)||q<0))||(m.venue==='Bitvavo'&&d.quote!=null)||(g===null&&q===null)){bad.add(d.day);continue;}
+            if(marks.has(d.day)&&(marks.get(d.day).gns!==g||marks.get(d.day).quote!==q))bad.add(d.day);
+            marks.set(d.day,{day:d.day,gns:g,quote:q});
+        }
+        const history=Array.from({length:days},(_,i)=>{const day=new Date(end-(days-i)*86400000).toISOString().slice(0,10);return !bad.has(day)&&marks.get(day)||{day,gns:null,quote:null};});
+        out.push({...m,history});
+    }
+    return out.filter(m=>!duplicates.has(m.venue));
+}
+function cexCandleHistoryPanel(w,anchor,days){
+    const rows=cexCandleRows(w,anchor,days);
+    if(!rows.length)return '<p class="empty">No daily exchange candle history published yet.</p>';
+    const m=rows.find(r=>r.venue===cexCandleMarket)||rows[0];
+    const amount=(x,unit)=>x===null?'—':compactAmountLabel(x)+' '+unit;
+    return '<h3>Completed-day CEX candles</h3><p class="sub">Exchange-reported daily volumes, not rolling ticker samples. Calendar boundaries use UTC; missing candles are unavailable, including after delisting. Quote turnover is never estimated using closing prices. Bitvavo reports base volume only.</p>'+table(['Market','GNS volume dates','Quote volume dates','Latest completed day · GNS','Latest completed day · quote','Last attempt'],rows,r=>[esc(r.venue+' · '+r.pair),r.history.filter(d=>d.gns!==null).length+'/'+days,r.history.filter(d=>d.quote!==null).length+'/'+days,esc(amount(r.history.at(-1).gns,'GNS')),esc(amount(r.history.at(-1).quote,r.quote_currency)),esc(r.status||'not attempted')])+selector('cexCandleMarket',rows.map(r=>[r.venue,r.venue+' · '+r.pair]),m.venue)+chart(m.venue+' · daily GNS turnover',m.history,'gns',v=>amount(v,'GNS'))+(m.venue==='Bitvavo'?'':chart(m.venue+' · daily quote turnover',m.history,'quote',v=>amount(v,m.quote_currency)))+researchDetails('comparison/cex-candle-dates','Selected exchange daily candles',()=>table(['Date','GNS volume','Quote turnover'],[...m.history].reverse(),d=>[esc(d.day),esc(amount(d.gns,'GNS')),esc(amount(d.quote,m.quote_currency))]));
+}
 function spotVolumeHistoryPanel(w){
     const controls=selector('spotVolumePeriod',[['7','7 days'],['30','30 days'],['90','90 days'],['365','365 days']],spotVolumePeriod),series=spotVolumeHistory(w,data.observed_at,Number(spotVolumePeriod)),amount=(n,c)=>num(n)===null?'—':compactAmountLabel(n)+' '+c;
-    if(!series.length)return panel('Historical CEX vs DEX turnover','Rolling 24h reports; not summed across days.',controls+'<p class="empty">No eligible current volume reporting cohort.</p>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod)));
+    if(!series.length)return panel('Historical CEX vs DEX turnover','Rolling 24h reports; not summed across days.',controls+'<p class="empty">No eligible current volume reporting cohort.</p>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+cexCandleHistoryPanel(w,data.observed_at,Number(spotVolumePeriod)));
     return panel('Historical CEX vs DEX turnover','Latest retained rolling 24h observation per date, last '+spotVolumePeriod+' calendar dates. Fixed latest-report cohort by currency or DEX pool; not the entire market.',
         controls+'<p class="sub">CEX quote currencies are not assumed to be USD. DEX reports may include routed trades more than once. No combined USD market share is calculated. Only fully observed cohort totals are plotted; missing readings are not zero.</p>'+table(['Series','Latest observation','Reporting coverage','Complete cohort dates','Complete amount','Observed subtotal'],series,r=>{const x=r.history.at(-1);return [esc(r.type+' · '+r.currency),esc(x?dt(x.observed_at):'—'),x?x.read+'/'+r.expected:'—',r.history.filter(d=>d.value!==null).length+'/'+r.history.length,esc(amount(x?.value,r.currency)),esc(amount(x?.subtotal,r.currency))];})+
-        chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+'<h3>Individual CEX pairs and DEX pools</h3>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+
+        chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+'<h3>Individual CEX pairs and DEX pools</h3>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+cexCandleHistoryPanel(w,data.observed_at,Number(spotVolumePeriod))+
         researchDetails('comparison/volume-coverage','Historical volume reporting coverage',()=>table(['Date','Series','Markets / pools observed','Complete amount','Observed subtotal'],series.flatMap(r=>r.history.map(x=>({...x,type:r.type,currency:r.currency}))).sort((a,b)=>b.day.localeCompare(a.day)||a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)),r=>[esc(r.day.slice(0,10)),esc(r.type+' · '+r.currency),r.read+'/'+r.expected,esc(amount(r.value,r.currency)),esc(amount(r.subtotal,r.currency))])));
 }
 function gnsSpotComparisonPage(){

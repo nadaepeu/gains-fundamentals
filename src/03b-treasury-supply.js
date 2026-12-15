@@ -1222,7 +1222,7 @@ function dexSwapFeeRows(pools){
 }
 function dexSwapHistoryPanel(){
     const pools=dexEventPools('dex_swap_history'),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
-    if(!n)return panel('Historical pool turnover','Native Swap event amounts; USD marks and fee evidence where available.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Run the independent DEX event backfill with --swaps. Missing scans are not zero volume.</p>'+dexEventCoverageNote('dex_swap_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_swap_history'));
+    if(!n)return panel('Historical pool turnover','Native Swap event amounts; USD marks and fee evidence where available.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Existing DEX indexes receive bounded hourly swap recovery. If no index exists, initialize it with the independent DEX event backfill. Missing scans are not zero volume.</p>'+dexEventCoverageNote('dex_swap_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_swap_history'));
     const labels={buy:'GNS buys',sell:'GNS sells',ambiguous:'Ambiguous legs'},kinds=Object.keys(labels),rows=[];
     for(const p of scanned)for(const k of kinds){const values=dexEventValues(p,k);rows.push({p,k,values});}
     const poolLabel=p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address,p.address.slice(0,8)+'…'+p.address.slice(-4));
