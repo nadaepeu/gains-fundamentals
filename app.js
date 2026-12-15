@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.21';
+const DASHBOARD_VERSION='8.22';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -3464,6 +3464,36 @@ function teamClaimRecipientEvidence(network){
     for(const [key,[n,v]] of detail){const r=byKey.get(key);if(!r||r.claims<n||BigInt(r.dai_raw)<v||(r.claims===n&&BigInt(r.dai_raw)!==v))return null;}
     return [...byKey.values()];
 }
+const claimRoleLabels={operations:'Operating wallet',current_governance:'Current governance wallet',historical_governance:'Historical governance wallet',liquidity:'Protocol-owned liquidity wallet',other_identified:'Other identified recipient',unattributed:'Unattributed legacy receipt'};
+function claimRecipientRole(address){
+    if(address===null||address===undefined)return 'unattributed';
+    const r=walletRoleEvidence().find(r=>r.address===address&&r.attribution==='team_confirmed_role');
+    return Object.keys(claimRoleLabels).find(k=>claimRoleLabels[k]===r?.role)||'other_identified';
+}
+function claimRolePairEvidence(network){
+    const e=developmentFeeEvidence(network),p=e.h?.recipient_role_pairs,totals=teamClaimRecipientEvidence(network);
+    if(!walletRoleEvidence().length||e.error||!totals||p?.schema!==1||Date.parse(p.role_reference_at)!==Date.parse('2026-12-15T13:09:00+02:00')||!Array.isArray(p.rows)||p.rows.length>36)return null;
+    const expected=new Map(),actual=new Map(),pairs=new Map(),detail=new Map();
+    const add=(m,key,count,raw)=>{const a=m.get(key)||[0,0n];a[0]+=count;a[1]+=BigInt(raw);m.set(key,a);};
+    const equal=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
+    for(const r of totals)add(expected,r.role+'/'+claimRecipientRole(r.address),r.claims,r.dai_raw);
+    let count=0;
+    for(const r of p.rows){
+        if(!r||!Object.hasOwn(claimRoleLabels,r.development_role)||!Object.hasOwn(claimRoleLabels,r.governance_role)||!Number.isSafeInteger(r.claims)||r.claims<1||r.claims>e.h.retained_candidates-count||!['development','governance'].every(k=>typeof r[k+'_dai_raw']==='string'&&/^\d{1,95}$/.test(r[k+'_dai_raw'])&&BigInt(r[k+'_dai_raw'])<=BigInt(r.claims)*(2n**256n-1n))||BigInt(r.development_dai_raw)<BigInt(r.claims))return null;
+        if((r.development_role==='unattributed')!==(r.governance_role==='unattributed'))return null;
+        const key=r.development_role+'/'+r.governance_role;if(pairs.has(key))return null;pairs.set(key,r);count+=r.claims;
+        for(const leg of ['development','governance'])add(actual,leg+'/'+r[leg+'_role'],r.claims,r[leg+'_dai_raw']);
+    }
+    if(count!==e.h.retained_candidates||expected.size!==actual.size||[...expected].some(([k,v])=>!equal(v,actual.get(k))))return null;
+    for(const r of e.rows){const key=claimRecipientRole(r.development_recipient?.toLowerCase()??null)+'/'+claimRecipientRole(r.governance_recipient?.toLowerCase()??null);const v=detail.get(key)||[0,0n,0n];v[0]++;v[1]+=BigInt(r.development_dai_raw);v[2]+=BigInt(r.governance_dai_raw);detail.set(key,v);}
+    for(const [key,[n,d,g]] of detail){const r=pairs.get(key);if(!r||r.claims<n||BigInt(r.development_dai_raw)<d||BigInt(r.governance_dai_raw)<g||(r.claims===n&&(BigInt(r.development_dai_raw)!==d||BigInt(r.governance_dai_raw)!==g)))return null;}
+    return p.rows;
+}
+function claimRolePairsPanel(){
+    if(!walletRoleEvidence().length)return '';
+    const networks=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n),results=networks.map(n=>({network:n,rows:claimRolePairEvidence(n)}));
+    return panel('Development / governance claim connections','Two payment legs of the same retained legacy claim. Address roles refer to the 15 December 2026 confirmation, not necessarily the historical date.',results.map(({network,rows})=>'<p class="sub">'+esc(chain(network))+' · '+esc(rows===null?'Unavailable / unreconciled':rows.length?'All retained claims partitioned':'No retained claims in observed archive')+'</p>').join('')+table(['Network','Development recipient role','Governance recipient role','Claims','Development DAI','Governance DAI'],results.flatMap(({network,rows})=>(rows||[]).map(r=>({...r,network}))),r=>[esc(chain(r.network)),esc(claimRoleLabels[r.development_role]),esc(claimRoleLabels[r.governance_role]),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.development_dai_raw,18),'DAI'),vaultAmount(signedWalletRawUnits(r.governance_dai_raw,18),'DAI')])+'<p class="sub">Same-claim co-receipts, not direct wallet transfers. Other identified recipients are grouped without personal attribution. Never add these amounts to the original claim totals; no compensation or complete historical coverage established. Direct transfers require the separate wallet archive.</p>');
+}
 function teamClaimRecipientsPanel(){
     const networks=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n), results=networks.map(n=>({network:n,rows:teamClaimRecipientEvidence(n)})), rows=results.flatMap(r=>r.rows||[]);
     const label=r=>r.address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':r.address===null?'Unattributed legacy receipt':'Other recipient · ownership unverified';
@@ -3802,6 +3832,30 @@ function walletTransactionLedger(report,rows){
     `<p class="sub">${fmt(p.filtered.length,0)} of ${fmt(p.supported.length,0)} supported logs · Page ${p.current} / ${p.pages} · ${fmt(new Set(p.filtered.map(r=>r.chain+'/'+r.transaction)).size,0)} transactions</p>`+
     table(['time','Network','Asset','Classification','Amount · exact','USD · day mark','From','To','Transaction','Log index'],p.rows,r=>[esc(auditClaimTime(r)),esc(chain(r.chain)),flowAssetCell(r),esc(r.scope),esc(signedWalletRawUnits(r.raw,r.decimals)??r.raw+' raw'),usd(s.value(r)),addr(r,r.from,r.source),addr(r,r.to,r.recipient),txLink(r.chain,r.transaction),esc(r.log_index)],true));
 }
+// Use the existing deduplicated ledger; never expand private-address tracking or change flow totals.
+function confirmedRoleTransferGroups(rows){
+    const roles=walletRoleEvidence();if(!roles.length)return [];
+    const roleOf=(c,a)=>{
+        const pin=arr(data.chains).find(r=>r.chain===c);
+        if(a&&a===addressKey(pin?.configured_treasury))return 'DAO treasury';
+        return roles.find(r=>r.address===a&&r.attribution==='team_confirmed_role')?.role||null;
+    };
+    const groups=new Map();
+    for(const r of rows){
+        const from=roleOf(r.chain,r.from),to=roleOf(r.chain,r.to);
+        if(!from||!to||from===to||!walletKnownToken(r)||!Number.isInteger(r.decimals)||r.decimals<0||r.decimals>36)continue;
+        const key=JSON.stringify([r.chain,r.token,from,to]),g=groups.get(key)||{chain:r.chain,token:r.token,from,to,rows:[],raw:0n,decimals:new Set(),txs:new Set()};
+        g.rows.push(r);g.raw+=BigInt(r.raw);g.decimals.add(r.decimals);g.txs.add(r.transaction);groups.set(key,g);
+    }
+    return [...groups.values()].sort((a,b)=>a.chain.localeCompare(b.chain)||a.from.localeCompare(b.from)||a.to.localeCompare(b.to)||a.token.localeCompare(b.token));
+}
+function confirmedRoleTransferPanel(rows){
+    if(!walletRoleEvidence().length)return '';
+    const groups=confirmedRoleTransferGroups(rows),detail=groups.flatMap(g=>g.rows.map(r=>({...r,fromRole:g.from,toRole:g.to}))).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
+    return panel('Transfers between confirmed wallet roles','Existing retained ERC-20 logs in the selected archive and date/network range. Current role labels do not establish historic ownership. This view does not change wallet-flow or expense totals.',
+        (groups.length?table(['Network','From role','To role','Asset','Native turnover','Logs','Transactions'],groups,g=>[esc(chain(g.chain)),esc(g.from),esc(g.to),flowAssetCell(g),g.decimals.size===1?vaultAmount(signedWalletRawUnits(g.raw.toString(),[...g.decimals][0])):'—',fmt(g.rows.length,0),fmt(g.txs.size,0)]):'<p class="sub">No matching supported logs retained for this selection. Not evidence of zero historical transfers.</p>')+
+        (detail.length?'<details class="holdings-detail"><summary>Recent transaction evidence ('+Math.min(detail.length,50)+' / '+detail.length+' logs)</summary>'+table(['Time','Network','From role','To role','Asset','Amount','Transaction'],detail.slice(0,50),r=>[esc(dt(new Date(r.timestamp*1000).toISOString())),esc(chain(r.chain)),esc(r.fromRole),esc(r.toRole),flowAssetCell(r),vaultAmount(signedWalletRawUnits(r.raw,r.decimals)),txLink(r.chain,r.transaction)])+'</details>':'')+'<p class="sub">Only confirmed role endpoints in the existing archive; the two unconfirmed wallets are not added as tracked owners. No independent new wallet scans, inferred common control, or payment-purpose classification.</p>');
+}
 function dailyMovementPanel(role,view='legacy'){
     const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':view==='compensation'?'Previous team':view==='external'?'Operational costs':view==='ledger'?'Wallet transactions':'Wallet activity';
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
@@ -3826,7 +3880,7 @@ function dailyMovementPanel(role,view='legacy'){
         const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
         const selected=outgoing.filter(choose);
         if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+previousTeamWalletPanel(protocolFlowSummary(report,selected))+ocTeamFundingPanel(report,selected,r=>inRange(r)&&choose(r)&&(!report.archive_month||r.day.startsWith(report.archive_month)))+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
-        return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?operationalCoveragePanel(report)+protocolFlowPanel(report,selected,day,true):walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
+        return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?operationalCoveragePanel(report)+protocolFlowPanel(report,selected,day,true):confirmedRoleTransferPanel(selected)+walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
     }
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup);
     const events=report.events.filter(r=>scope(r)&&inRange(r)&&choose(r)).slice(0,200);
@@ -4354,7 +4408,7 @@ function governanceFeesByCollateralPanel(){
 }
 function treasury(){const heading=(treasuryView==='liquidity'?head('Protocol-owned liquidity (POL)','Identified LP positions, deployed collateral, collectible balances and historical ownership.'):treasuryView==='previous-team'?head('Previous team costs','Historical development fund and compensation research; not current operating expenditure.'):head('Treasury','Identified assets, accrued governance fees, wallet movements and historical balances.'))+'<div class="treasury-tabs">'+sectionTabs('treasury-view',treasuryView,[['balances','Balances'],['history','Asset history'],['liquidity','POL'],['fees','Governance fees'],['activity','Operational costs'],['previous-team','Previous team expenses'],['swaps','Swaps'],['transactions','Wallet tx']])+'</div>';
 if(treasuryView==='swaps')return heading+chooseChain()+treasurySwapsPage();
-if(treasuryView==='previous-team')return heading+chooseChain()+teamCompensationTermsPanel()+teamWalletBalancesPanel()+teamClaimRecipientsPanel()+researchDetails('treasury/team-monthly-receipts','Monthly fund receipts by wallet',()=>teamMonthlyReceiptPanel()+monthlyClaimValuationPanel())+developmentFeeCombinedPanel()+researchDetails('treasury/team-claim-history','Development fee claim history & recovery evidence',()=>developmentFeeClaimsPanel()+developmentFeeClaimsPanel('arbitrum')+arbitrumDevelopmentResearchPanel())+dailyMovementPanel('treasury','compensation');
+if(treasuryView==='previous-team')return heading+chooseChain()+teamCompensationTermsPanel()+teamWalletBalancesPanel()+teamClaimRecipientsPanel()+researchDetails('treasury/claim-role-pairs','Development / governance claim connections',claimRolePairsPanel)+researchDetails('treasury/team-monthly-receipts','Monthly fund receipts by wallet',()=>teamMonthlyReceiptPanel()+monthlyClaimValuationPanel())+developmentFeeCombinedPanel()+researchDetails('treasury/team-claim-history','Development fee claim history & recovery evidence',()=>developmentFeeClaimsPanel()+developmentFeeClaimsPanel('arbitrum')+arbitrumDevelopmentResearchPanel())+dailyMovementPanel('treasury','compensation');
 if(treasuryView==='activity')return heading+chooseChain()+dailyMovementPanel('treasury','external');
 if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',()=>delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',()=>protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel());
 if(treasuryView==='history')return heading+treasuryCorrectionPanel()+assetHistory()+financialHistoryPanel(assetsPeriod)+panel('Wallet &amp; LP history network','Applies to the following wallet, LP and valuation attribution panels.',chooseChain())+treasuryCompositionPanel(assetsPeriod)+treasuryLpHistoryPanel(assetsPeriod)+treasuryEffectsPanel(treasuryCompositionRows(data,assetsPeriod),treasuryLpRows(data,assetsPeriod))+researchDetails('treasury/history-movements','Historical treasury movements',()=>treasuryMovementsPanel())+researchDetails('treasury/history-inventory','Historical inventory evidence',()=>treasuryInventoryPanel())+researchDetails('treasury/history-operating','Operating wallet history',()=>operatingHistoryPanel());

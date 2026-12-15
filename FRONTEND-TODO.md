@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.22: Reconciled same-claim development/governance role cohorts, with current reference date, independent marginal and receipt-detail validation, and no inferred personal ownership or new expense totals. Show direct transfers among team-confirmed roles and configured Safe using the existing deduplicated wallet archive without changing accounting scope.
+
 - 8.21: Show dated team wallet roles, separate confirmed Base liquidity wallet and independently priced legacy governance GFARM2 balances. Preserve old aggregate scope and do not infer personal ownership.
 
 - 8.20: Show bounded provisional NFT event windows, native event amounts and recent transaction links; historical ownership and fee income remain unverified.
