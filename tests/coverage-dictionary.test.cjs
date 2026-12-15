@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const code=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution'}});
+vm.runInContext(code.slice(0,code.indexOf("$('update').onclick=")),ctx);
+const decode=vm.runInContext('expandMetricsCoverageDictionary',ctx);
+const prefix='abcdef012345',key=prefix+'a'.repeat(52),field={scope:'aggregates',key:'gns_distribution',coverage_dictionary_v1:true};
+const original=`{"hourly_history":[{"coverage_key":"${key}","amount":"0.000000000000000001","raw":123456789012345678901234,"other":"~${prefix}"}]}`;
+const header=JSON.stringify({[prefix]:key})+'\n';
+const encoded=header+original.replace(`"coverage_key":"${key}"`,`"coverage_key":"~${prefix}"`);
+assert.equal(decode(encoded,field),original);
+assert.equal(decode(original,{}),original);
+assert.throws(()=>decode(encoded,{...field,key:'delisting_watch'}),/Invalid coverage dictionary field/);
+assert.throws(()=>decode(JSON.stringify({[prefix]:'b'.repeat(64)})+'\n'+encoded.slice(header.length),field),/Invalid coverage dictionary/);
+assert.throws(()=>decode(encoded.replace(`~${prefix}`,'~000000000000'),field),/Unknown coverage dictionary reference/);
+assert.match(code,/expandMetricsCoverageDictionary\(f\.parts\.map/);
+console.log('Coverage dictionary: exact JSON text, legacy compatibility and invalid references passed.');

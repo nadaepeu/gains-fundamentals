@@ -592,3 +592,5 @@
 - [x] 8.31: report historical reference quote provider requests, chart-seeded keys and source-attributed valued events/claims; preserve legacy receipt valuation compatibility. Live provider recovery pending.
 
 - [x] 8.34: show exact receipt-block DAI oracle recovery and price provenance, plus latest completed-day identity queue diagnostics. Preserve the 8.33 expanded Treasury layout hotfix. Live recovery pending.
+
+- [x] 8.43: decode versioned GNS coverage dictionary at split assembly, preserving exact coverage keys and JSON numeric text; legacy shards unchanged. Live verification pending.

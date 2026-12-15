@@ -1,6 +1,7 @@
 'use strict';
-const DASHBOARD_VERSION='8.42';
+const DASHBOARD_VERSION='8.43';
 const METRICS_PARTS_SCHEMA = 1;
+const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
 // are not IPs. Do not turn a redacted literal host into a clickable link.

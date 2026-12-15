@@ -626,6 +626,19 @@ function rememberMetricsPart(key,piece,bytes){
     while(verifiedMetricsParts.size>128||verifiedMetricsPartBytes>24000000){const first=verifiedMetricsParts.keys().next().value;verifiedMetricsPartBytes-=verifiedMetricsParts.get(first).bytes;verifiedMetricsParts.delete(first);}
 }
 
+// Restore only the explicitly versioned split GNS coverage-key shorthand.
+function expandMetricsCoverageDictionary(text,field){
+    if(!Object.hasOwn(field,'coverage_dictionary_v1'))return text;
+    if(field.scope!=='aggregates'||field.key!=='gns_distribution'||field.coverage_dictionary_v1!==true)throw Error('Invalid coverage dictionary field');
+    const end=text.indexOf('\n');
+    if(end<1||end>400000)throw Error('Invalid coverage dictionary header');
+    const dictionary=JSON.parse(text.slice(0,end));
+    if(!dictionary||typeof dictionary!=='object'||Array.isArray(dictionary))throw Error('Invalid coverage dictionary');
+    text=text.slice(end+1);
+    const keys=Object.keys(dictionary);
+    if(!keys.length||keys.length>4096||keys.some(k=>!(/^[0-9a-f]{12}$/).test(k)||typeof dictionary[k]!=='string'||!(/^[0-9a-f]{64}$/).test(dictionary[k])||!dictionary[k].startsWith(k)))throw Error('Invalid coverage dictionary');
+    return text.replace(/("coverage_key":")~([0-9a-f]{12})(")/g,(_match,left,key,right)=>{if(!Object.hasOwn(dictionary,key))throw Error('Unknown coverage dictionary reference');return left+dictionary[key]+right;});
+}
 async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCore=null){
     const raw=pinnedCore??await freshText('metrics.json',useManifest);
     const cache=overviewOnly?overviewMetricsCache:splitMetricsCache;
@@ -647,7 +660,7 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}let text=useManifest?await readDiskPublic(part.sha256,part.bytes):null;const diskHit=text!==null;if(!diskHit){text=await freshText(part.file,false,part);const bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');if(await sha256Text(bytes)!==part.sha256)throw Error('Metrics part checksum mismatch');}const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');if(!diskHit)void storeDiskPublic(part.sha256,part.bytes,text);rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
     await Promise.all(Array.from({length:Math.min(4,selectedJobs.length)},()=>worker()));
     const rootFields=rawObjectFields(raw),aggFields=rawObjectFields(rootFields.get('aggregates'));
-    for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(overviewOnly==='overview'&&overviewProjection(f))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=f.parts.map(p=>pieces.get(p.file)).join('');JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
+    for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(overviewOnly==='overview'&&overviewProjection(f))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=expandMetricsCoverageDictionary(f.parts.map(p=>pieces.get(p.file)).join(''),f);JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
     if(deferred.length)aggFields.set('_publication_parts',JSON.stringify({schema:spec.schema,fields:deferred}));else aggFields.delete('_publication_parts');
     rootFields.set('aggregates',rawObjectText(aggFields));
     const full=rawObjectText(rootFields);if(overviewOnly)overviewMetricsCache={core:raw,full,profile:overviewOnly};else splitMetricsCache={core:raw,full};return full;
