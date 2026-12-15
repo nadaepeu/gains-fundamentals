@@ -134,3 +134,11 @@ run(`data.aggregates.recovered_financial_windows={fields:{fees:{'7d':{retained_d
 assert.match(run('retainedFinancialGaps()'),/6 \/ 7/);
 assert.match(run('retainedFinancialGaps()'),/1 missing/);
 assert.match(run('retainedFinancialGaps()'),/Provider refresh/);
+
+run(`var readDetails={multicall_enabled:1,configured_archive_preferred:1,multicall_requests:4,multicall_failures:1,multicall_resolved:3,multicall_valid_words:9,multicall_direct_candidates:3,direct_read_failed:2,direct_reverse_unresolved:1,direct_reverse_conflict:0,index_read_failed:1,decimals_read_failed:0,incomplete_candidate_set:1,archive_deferred:0};var readFixture={name:'arbitrum',identity_recovery:{rpc_attempts:6},identity_read_details:readDetails};`);
+assert.match(run('feeIdentityReadDetails([readFixture])'),/Collateral identity read diagnostics/);
+assert.match(run('feeIdentityReadDetails([readFixture])'),/Resolved without further reads/);
+assert.match(run('feeIdentityReadDetails([readFixture])'),/Yes/);
+assert.equal(run('feeIdentityReadDetails([{...readFixture,identity_read_details:{...readDetails,multicall_resolved:4}}])'),'');
+assert.equal(run('feeIdentityReadDetails([{name:"arbitrum"}])'),'');
+assert.doesNotMatch(run('feeIdentityReadDetails([{...readFixture,identity_read_details:{...readDetails,secret:"private-endpoint"}}])'),/private-endpoint/);

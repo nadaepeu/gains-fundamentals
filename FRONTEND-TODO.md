@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.32: Show historical collateral identity aggregate-call efficiency, direct-read failures, reverse conflicts and configured archive preference in fee recovery diagnostics. No change to financial totals or completeness requirements.
+
 - 8.30: Daily market USD estimates include eligible observed days even when other days are count-only; show fixed-model mismatch estimates separately from provider-reconciled USD, per-network day coverage and source-window discrepancy. Never combine unlike estimate models or add estimates to official volume.
 
 - 8.28: Show retained Bitvavo-to-Binance deposit and separate onward GNS transfer legs, current deposit balance, archive coverage and source transactions. No inferred sale or combined route total.
