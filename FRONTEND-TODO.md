@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.21: Show dated team wallet roles, separate confirmed Base liquidity wallet and independently priced legacy governance GFARM2 balances. Preserve old aggregate scope and do not infer personal ownership.
+
 - 8.20: Show bounded provisional NFT event windows, native event amounts and recent transaction links; historical ownership and fee income remain unverified.
 
 - 8.19: Show provisional Base NFT collectible stocks and exact native fee bounds; retain and compare observed NFT identity/liquidity stocks, never infer transfers or historical income.

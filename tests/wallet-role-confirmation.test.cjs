@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={observed_at:'2026-12-15T12:00:00Z',aggregates:{},legacy_tokens:[]};
+run(`data=fixture; data.aggregates.wallet_role_confirmation={schema:1,confirmed_at:'2026-12-15T13:09:00+02:00',rows:Object.entries(confirmedWalletRoles).map(([address,[role,category]])=>({address,role,category,attribution:category==='unknown'?'unknown':'team_confirmed_role'}))}`);
+assert.equal(run('walletRoleEvidence().length'),6);assert.equal(run('liquidityWalletConfirmed()'),true);assert.match(run('walletRolePanel()'),/Current governance wallet/);assert.match(run('walletRolePanel()'),/not attributed to individuals/);
+ctx.fixture.observed_at='2026-12-15T10:00:00Z';assert.equal(run('liquidityWalletConfirmed()'),false);ctx.fixture.observed_at='2026-12-15T12:00:00Z';
+const rows=ctx.fixture.aggregates.wallet_role_confirmation.rows;rows[3].role='Atlas';assert.equal(run('walletRoleEvidence().length'),0);rows[3].role='Unknown wallet';
+const token='0x831091da075665168e01898c6dac004a867f1e1b',address=rows[1].address,block_hash='0x'+'a'.repeat(64),timestamp=1797336000;
+ctx.fixture.legacy_tokens=[{chain:'ethereum',token:'https://etherscan.io/address/'+token,block:10,block_hash,timestamp}];
+const gf={chain:'ethereum',address,token,block:10,block_hash,amount:'2',price_usd:'7.5',price_timestamp:timestamp,price_source:`https://coins.llama.fi/prices/historical/${timestamp}/ethereum:${token}?searchWidth=1h`,usd:'9999',theoretical_gns:'9999'};
+ctx.fixture.aggregates.governance_gfarm2={schema:1,rows:[gf]};
+assert.equal(run('governanceGfarm2Rows()[0].usd'),15);assert.equal(run('governanceGfarm2Rows()[0].equivalent'),2000);assert.match(run('governanceGfarm2Panel()'),/not GNS or migration-implied pricing/);
+gf.price_timestamp-=3601;assert.equal(run('governanceGfarm2Rows()[0].usd'),null);gf.amount='0';assert.equal(run('governanceGfarm2Rows()[0].usd'),0);gf.block_hash='0x'+'b'.repeat(64);assert.equal(run('governanceGfarm2Rows().length'),0);
+console.log('Wallet role evidence and separate GFARM2 mark: date, identity, missing quote, exact zero and pin checks passed.');
