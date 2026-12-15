@@ -30,3 +30,12 @@ assert.match(run('teamClaimRecipientsPanel()'),/DAI identified/);
 assert.match(run('teamClaimRecipientsPanel()'),/Pending claims/);
 assert.match(run('teamClaimRecipientsPanel()'),/100\.00%|100%/);
 assert.match(run('teamClaimRecipientsPanel()'),/not necessarily funds/);
+
+ctx.e.h.asset='asset';ctx.e.h.historical_reference_valuation={source:'https://coins.llama.fi',coin:'polygon:asset',claims:1,valued_claims:1,missing_price_claims:0,observed_development_usd:'0.9',monthly:[{month:'2026-01',claims:1,valued_claims:1,development_dai_raw:'1000000000000000000',valued_development_dai_raw:'1000000000000000000',unpriced_development_dai_raw:'0',observed_development_usd:'0.90'}]};
+assert.equal(run('monthlyClaimValuationEvidence("polygon").length'),1);
+assert.match(run('monthlyClaimValuationPanel()'),/Unpriced DAI/);
+ctx.e.h.historical_reference_valuation.monthly[0].observed_development_usd='0.8';
+assert.equal(run('monthlyClaimValuationEvidence("polygon")'),null);
+ctx.e.h.historical_reference_valuation.monthly[0].observed_development_usd='0.90';
+ctx.e.h.historical_reference_valuation.monthly[0].unpriced_development_dai_raw='1';
+assert.equal(run('monthlyClaimValuationEvidence("polygon")'),null);

@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const src = fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
 const part = (start,end) => src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
 const ctx = vm.createContext({console, location:{hash:'#vaults'}, render(){}, data:null, selectedChain:'all'});
-vm.runInContext(part('function redactIpText(','const link=')+part('const sum=','let collateralScale=')+part('const filtered=','const a=')+part('function addressKey','function aliasRows')+`const vaultCollateralUnit=v=>v.asset_symbol;`+part('const liveVaultRPC=','// Subtract exact decimal')+part('async function readLiveEpoch','async function refreshLiveVaults')+part('function publishedVaultObservation','function liveVaultPanel'),ctx);
+vm.runInContext(part('function redactIpText(','const link=')+part('const sum=','let collateralScale=')+part('const filtered=','const a=')+part('function addressKey','function aliasRows')+`const vaultCollateralUnit=v=>v.asset_symbol;`+part('const liveVaultRPC=','// Subtract exact decimal')+part('function exactVaultDelta','function positionExposureDetails')+part('async function readLiveEpoch','async function refreshLiveVaults')+part('function publishedVaultObservation','function liveVaultPanel'),ctx);
 (async()=>{
 const address='0x'+'1'.repeat(40), asset='0x'+'2'.repeat(40), feed='0x'+'3'.repeat(40), now=Math.floor(Date.now()/1000), v={chain:'arbitrum',vault:'gDAI',contract:address,asset,asset_symbol:'DAI',price_usd:1,cash:'9999',lp_claims:'1',collateralization_pct:999};
 ctx.data={vaults:[v],observed_at:new Date((now-3600)*1000).toISOString(),completed_at:new Date((now-3500)*1000).toISOString(),chains:[{chain:'arbitrum',block:255,utc:new Date((now-3560)*1000).toISOString(),block_hash:'0xold'}]};
@@ -117,3 +117,7 @@ assert.deepEqual(Array.from(await vm.runInContext('liveVaultMapLimited(jobs,3,wo
 assert.ok(!src.includes("setInterval(requestAutomaticLiveVaults"));assert.ok(src.includes("researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)))"));assert.ok(src.includes("+openPositionCoverage()+revenueReconciliationPanel(stats)"));assert.ok(src.includes("if(view==='history')return historyPanel()+observedEpochHistoryPanel()"));
 console.log('Live vault mock RPC, pinned block, ratios, controls, missing inputs and snapshot invalidation passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+assert.equal(vm.runInContext(`vaultCashAccountingBridge({live:{cash:'2428784.609864',claims:'2478135.387357'},accounting:{status:'formula_matched',asset_decimals:6,raw:{totalAssets:'2428784609864'},evolving_implied_assets_units:'2481893.652727'}}).cashMinusClaims`,ctx),'-49350.777493');
+assert.equal(vm.runInContext(`vaultCashAccountingBridge({live:{cash:'2428784.609864',claims:'2478135.387357'},accounting:{status:'formula_matched',asset_decimals:6,raw:{totalAssets:'2428784609864'},evolving_implied_assets_units:'2481893.652727'}}).totalMinusCash`,ctx),'0');
+assert.equal(vm.runInContext(`vaultCashAccountingBridge({live:{cash:'1',claims:'2'},accounting:{status:'formula_mismatch',evolving_implied_assets_units:'10'}}).impliedMinusCash`,ctx),null);

@@ -1,5 +1,9 @@
 # Fundamentals frontend backlog
 
+- 8.10: expose reconciled monthly development-receipt price partitions and coherent vault cash/claims/getter/accounting differences; clarify strict epoch capital requirement.
+
+- 8.09: show bounded hourly provider refresh coverage for all completed windows and identify partial independent-revenue checkpoints explicitly; no valuation relaxation.
+
 - 8.08: show provisional direct plus GNS/USDC deployed GNS exposure and same-pin ±2% pool depth; distinguish unknown from zero and keep confirmed totals separate.
 
 - 8.07: show validated matched daily provider and independent fee/revenue amounts; distinguish both comparison directions without implying loss or verified discrepancy.

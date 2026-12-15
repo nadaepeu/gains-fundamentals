@@ -124,3 +124,13 @@ assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,provider_matched_usd:"
 assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,matched_daily:[dailyMatch.fees.matched_daily[0],dailyMatch.fees.matched_daily[0]]},dailyMatch.from_utc,dailyMatch.to_exclusive_utc,3)'),null);
 assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,matched_daily:[{...dailyMatch.fees.matched_daily[0],day:"2026-12-09"},dailyMatch.fees.matched_daily[1]]},dailyMatch.from_utc,dailyMatch.to_exclusive_utc,3)'),null);
 assert.equal(run('matchedFeeDailyRows({...dailyMatch.fees,matched_daily:undefined},dailyMatch.from_utc,dailyMatch.to_exclusive_utc,3)'),null);
+
+run(`data.aggregates.independent_revenue={status:'observed_only',day_utc:'2026-12-08',report_basis:'single_cycle_checkpoint',hourly_checkpoint:{snapshot_at:'2026-12-09T15:00:00Z',generated_at:'2026-12-09T15:01:00Z',requested_chains:['base','polygon','megaeth','arbitrum'],completed_chains:['base','polygon']}}`);
+assert.match(run('independentRevenuePanel()'),/Single-cycle checkpoint used/);
+assert.match(run('independentRevenuePanel()'),/2 \/ 4 chain passes/);
+assert.match(run('independentRevenuePanel()'),/do not establish complete event coverage/);
+assert.equal(run(`hourlyRevenueCheckpointNote({hourly_checkpoint:{requested_chains:['base','base'],completed_chains:['base']}})`),'');
+run(`data.aggregates.recovered_financial_windows={fields:{fees:{'7d':{retained_days:6,missing_retained_dates:['2026-12-08']}}}}; data.aggregates.financial_refresh={status:'checked',observed_at:'2026-12-09T15:00:00Z',fields:{fees:{status:'available',latest_returned_day:'2026-12-08',recovered_dates:['2026-12-08']}}}`);
+assert.match(run('retainedFinancialGaps()'),/6 \/ 7/);
+assert.match(run('retainedFinancialGaps()'),/1 missing/);
+assert.match(run('retainedFinancialGaps()'),/Provider refresh/);
