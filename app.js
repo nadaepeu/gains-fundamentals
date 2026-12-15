@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.18';
+const DASHBOARD_VERSION='8.19';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1555,6 +1555,54 @@ function provisionalTreasuryEvidence(d=data){
     }
     return {visible:pins.length>0,overlap,valid,block:valid?row.block:null,tokens,gns:direct,subtotal,native:valid?quantity(row.native_balance):null,count,lp:lpValid?{gns:lpGns,usdc:lpUsdc,usd:lpUsd,matched:lp.matched,funded:lp.funded}:null,combinedGns,depth:depthValid?{rows:depthRows,matched:depth.matched_pools,funded:depth.funded_pools}:null};
 }
+// Keep NFT identity and fee arithmetic exact in raw token units. A failed
+// collect simulation does not invalidate independently observed principal.
+function provisionalPositionRows(rows,matched,funded){
+    const uint=(v,bits)=>typeof v==='string'&&/^\d{1,78}$/.test(v)&&BigInt(v)<(1n<<BigInt(bits))?BigInt(v):null;
+    if(!Number.isSafeInteger(matched)||!Number.isSafeInteger(funded)||funded<0||funded>matched||matched>20||!Array.isArray(rows)||rows.length!==matched)return null;
+    const ids=new Set(),out=[];let active=0;
+    for(const p of rows){
+        const id=uint(p?.id,256),liquidity=uint(p?.liquidity_raw,128),pool=p?.pool;
+        if(id===null||ids.has(String(id))||liquidity===null||!/^0x[0-9a-f]{40}$/.test(pool||'')||/^0x0{40}$/.test(pool)||!Array.isArray(p.legs)||p.legs.length!==2||p.legs[0]?.token!==provisionalBaseUsdc||p.legs[1]?.token!==provisionalBaseGns)return null;
+        ids.add(String(id));if(liquidity>0n)active++;
+        const legs=p.legs.map(t=>{
+            const stored=uint(t.stored_raw,128),collectible=uint(t.collectible_raw,128);
+            let lower=null,upper=null;
+            if(stored!==null&&collectible!==null&&(liquidity>0n||collectible<=stored)){
+                lower=collectible>stored?collectible-stored:0n;upper=collectible;
+                if(uint(t.fee_lower_raw,128)!==lower||uint(t.fee_upper_raw,128)!==upper)lower=upper=null;
+            }
+            return {token:t.token,collectible:lower!==null?collectible:null,lower,upper};
+        });
+        out.push({id:String(id),pool,liquidity:String(liquidity),legs});
+    }
+    return active===funded?out:null;
+}
+function provisionalPositionPanel(r,d=data){
+    if(!r.valid||!r.lp)return '';
+    const rows=provisionalPositionRows(d?.aggregates?.provisional_treasury?.lp_positions,r.lp.matched,r.lp.funded);
+    if(rows===null)return '<p class="sub">NFT collectible and fee evidence unavailable.</p>';
+    const native=(v,token)=>{
+        if(v===null)return '—';const dec=token===provisionalBaseGns?18:6,t=v.toString().padStart(dec+1,'0');
+        return vaultAmount(t.slice(0,-dec)+'.'+t.slice(-dec),token===provisionalBaseGns?'GNS':'USDC');
+    };
+    const range=t=>t.lower===null?'—':native(t.lower,t.token)+' – '+native(t.upper,t.token);
+    const totals=[provisionalBaseUsdc,provisionalBaseGns].map(token=>{
+        const legs=rows.flatMap(p=>p.legs.filter(t=>t.token===token));
+        const total=k=>legs.every(t=>t[k]!==null)?legs.reduce((a,t)=>a+t[k],0n):null;
+        return {token,collectible:total('collectible'),lower:total('lower'),upper:total('upper'),covered:legs.filter(t=>t.lower!==null).length};
+    });
+    return researchDetails('assets/provisional-fees','Provisional NFT collectible balances & fee bounds',()=>'<p class="sub">Independent collect simulation at the same block as principal; collectible tokens may contain previously removed principal. Bounds on currently collectible fees, not historical fee income, realized earnings or confirmed POL. Missing simulations are not zero.</p>'+table(['Asset','Collectible','Fee bounds','NFT coverage'],totals,t=>[t.token===provisionalBaseGns?'GNS':'USDC',native(t.collectible,t.token),range(t),esc(t.covered+' / '+rows.length)])+table(['NFT ID','Pool','Liquidity','Asset','Collectible','Fee bounds'],rows.flatMap(p=>p.legs.map(t=>({...t,id:p.id,pool:p.pool,liquidity:p.liquidity}))),t=>[esc(t.id),assetContractCell('base',t.pool,t.pool),t.liquidity==='0'?'Empty':'Funded',t.token===provisionalBaseGns?'GNS':'USDC',native(t.collectible,t.token),range(t)]));
+}
+function provisionalPositionChanges(rows){
+    return rows.map((r,i)=>{
+        const prev=rows[i-1];if(!prev?.positions||!r.positions||r.block<=prev.block)return {...r,appeared:null,absent:null,changed:null};
+        const old=new Map(prev.positions.map(p=>[p.id,p])),now=new Map(r.positions.map(p=>[p.id,p]));
+        const comparable=r.positions.every(p=>!old.has(p.id)||old.get(p.id).pool===p.pool);
+        if(!comparable)return {...r,appeared:null,absent:null,changed:null};
+        return {...r,appeared:r.positions.filter(p=>!old.has(p.id)).length,absent:prev.positions.filter(p=>!now.has(p.id)).length,changed:r.positions.filter(p=>old.has(p.id)&&old.get(p.id).liquidity!==p.liquidity).length};
+    });
+}
 function provisionalTreasuryDepth(r,effectiveSupply){
     if(!r.lp)return '';
     const combined='<p class="sub">Direct + deployed GNS (GNS/USDC principal only): <strong>'+vaultAmount(r.combinedGns,'GNS')+'</strong> · '+esc(pct(protocolGnsSupplyShare(r.combinedGns,effectiveSupply)))+' of effective supply. Pending confirmation.</p>';
@@ -1577,10 +1625,11 @@ function provisionalTreasuryHistory(d=data){
         if(lpGns===null||lpUsdc===null||(funded===0&&(lpGns!==0||lpUsdc!==0))){funded=lpGns=lpUsdc=lpUsd=null;}
         if(lpUsd!==null&&(lpUsd===0)!==(lpGns===0&&lpUsdc===0))lpUsd=null;
         const combined=direct!==null&&lpGns!==null&&Number.isFinite(direct+lpGns)?direct+lpGns:null;
-        return {day:r.day,observed_at:r.observed_at,direct,directUsdc,lpGns,lpUsdc,lpUsd,count,funded,combined};
+        const positions=funded!==null&&Number.isSafeInteger(r.matched_count)&&r.matched_count<=count?provisionalPositionRows(r.positions,r.matched_count,funded):null;
+        return {day:r.day,observed_at:r.observed_at,block:pin?r.block:null,direct,directUsdc,lpGns,lpUsdc,lpUsd,count,funded,combined,positions};
     }).sort((a,b)=>a.day.localeCompare(b.day));
     if(!rows.length)return '';
-    return researchDetails('assets/provisional-history','Provisional treasury history',()=>'<p class="sub">Latest retained observation per accounting date · '+esc(rows.length)+' days retained. Pending confirmation. Changes in token stocks are not deposits, withdrawals or realized earnings. Missing days and incomplete observations are not zero.</p>'+table(['Date','Direct GNS','Direct USDC','LP GNS','LP USDC','LP value','Funded / total NFTs','Combined GNS'],rows.slice(-10).reverse(),r=>[esc(r.day),vaultAmount(r.direct,'GNS'),vaultAmount(r.directUsdc,'USDC'),vaultAmount(r.lpGns,'GNS'),vaultAmount(r.lpUsdc,'USDC'),usd(r.lpUsd),r.funded===null||r.count===null?'—':esc(r.funded+' / '+r.count),vaultAmount(r.combined,'GNS')])+chartGroup(chart('Deployed GNS',rows,'lpGns',compactAmountLabel),chart('Deployed USDC',rows,'lpUsdc',compactAmountLabel),chart('Combined GNS',rows,'combined',compactAmountLabel),chart('LP principal USD mark',rows,'lpUsd')));
+    return researchDetails('assets/provisional-history','Provisional treasury history',()=>'<p class="sub">Latest retained observation per accounting date · '+esc(rows.length)+' days retained. Pending confirmation. Changes in token stocks are not deposits, withdrawals or realized earnings. Missing days and incomplete observations are not zero.</p>'+table(['Date','Direct GNS','Direct USDC','LP GNS','LP USDC','LP value','Funded / total NFTs','Combined GNS'],rows.slice(-10).reverse(),r=>[esc(r.day),vaultAmount(r.direct,'GNS'),vaultAmount(r.directUsdc,'USDC'),vaultAmount(r.lpGns,'GNS'),vaultAmount(r.lpUsdc,'USDC'),usd(r.lpUsd),r.funded===null||r.count===null?'—':esc(r.funded+' / '+r.count),vaultAmount(r.combined,'GNS')])+chartGroup(chart('Deployed GNS',rows,'lpGns',compactAmountLabel),chart('Deployed USDC',rows,'lpUsdc',compactAmountLabel),chart('Combined GNS',rows,'combined',compactAmountLabel),chart('LP principal USD mark',rows,'lpUsd'))+researchDetails('assets/provisional-nft-stocks','NFT inventory changes',()=>'<p class="sub">Between successive retained observations only: appeared and absent NFT IDs and changed raw liquidity. Not transfer, mint, burn or fee-event history; intervening changes may be missed.</p>'+table(['Date','Observed GNS/USDC NFTs','Appeared','Absent','Liquidity changed'],provisionalPositionChanges(rows).slice(-10).reverse(),r=>[esc(r.day),r.positions===null?'—':esc(r.positions.map(p=>p.id).join(', ')||'None'),r.appeared===null?'—':esc(r.appeared),r.absent===null?'—':esc(r.absent),r.changed===null?'—':esc(r.changed)])));
 }
 function provisionalTreasurySummary(effectiveSupply){
     const r=provisionalTreasuryEvidence();if(!r.visible)return '';
@@ -1591,7 +1640,7 @@ function provisionalTreasurySummary(effectiveSupply){
         table(['Observed asset','Direct balance','USD'],r.tokens,t=>[assetContractCell('base',t.token,t.symbol),vaultAmount(t.amount,t.symbol),usd(t.usd)])+
         '<div class="protocol-assets-liquidity"><span>Direct GNS + USDC subtotal <strong>'+esc(compact(r.subtotal))+'</strong></span><span>Direct GNS / effective supply <strong>'+esc(pct(share))+'</strong></span><span>Native ETH (unpriced) <strong>'+esc(r.native===null?'—':compactAmountLabel(r.native))+'</strong></span><span>Uniswap LP NFTs <strong>'+esc(r.count===null?'—':r.count)+'</strong></span></div>'+
         '<p class="sub">'+(r.valid?'Base block '+esc(fmt(r.block,0))+' · ':'Awaiting same-block observation · ')+'Separate from the protocol asset estimate and POL totals. LP principal not included in direct balance subtotal.</p>'+
-        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply)+provisionalTreasuryHistory())+'</div>';
+        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply)+provisionalPositionPanel(r)+provisionalTreasuryHistory())+'</div>';
 }
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();

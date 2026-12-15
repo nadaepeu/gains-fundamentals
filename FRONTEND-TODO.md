@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.19: Show provisional Base NFT collectible stocks and exact native fee bounds; retain and compare observed NFT identity/liquidity stocks, never infer transfers or historical income.
+
 - 8.18: Show historical quote rejection and retry diagnostics and expandable provisional Base treasury balance/LP history, explicitly separate from transfers, ownership and confirmed POL.
 
 - 8.17: Separate completed-day exchange candles from rolling ticker histories; select Binance/Gate/MEXC/Bitvavo and show native GNS and quote-unit coverage, including historical-only markets.
