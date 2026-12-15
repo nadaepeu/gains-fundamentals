@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.23';
+const DASHBOARD_VERSION='8.24';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -858,7 +858,7 @@ function vaultCashDisplay(){
     return {usd:strict??(known.length?sum(...known):null),covered:known.length,total:expected??rows.length,partial:strict===null};
 }
 
-function marketCapPanel(selectedPeriod=null){let g=gains(),m=audit().valuation||{},t=currentProtocolAssets().total;return panel('GNS market capitalization','Effective GNS supply × Arbitrum GNS price. ApeChain enters the primary basis only with fresh pinned blocks, matched canonical mappings and exact backing, net of escrow. Global circulation remains unverified. Historical market-cap changes require the same valuation basis.',kpis(kpi('GNS market cap',usd(m.market_cap_usd),m.apechain_included?'Escrow-adjusted 5-chain estimate':'4-chain effective supply estimate'),kpi('GNS price',num(priceMark())===null?'—':'$'+fmt(priceMark(),6),'Arbitrum price mark'),kpi('Market cap / assets',mul(safeRatio(m.market_cap_usd,t)),'Gross identified assets'))+`<details class="holdings-detail" data-pref="overview/market-cap-detail"><summary>Valuation basis &amp; changes</summary>`+kpis(kpi('Effective GNS used',fmt(m.effective_supply_gns,2)),kpi('Assets / market cap',pct(safeRatio(t,m.market_cap_usd,100)),'Not net asset value'))+table(['Period','Market cap change','GNS price change','Assets change (legacy scope)'],(selectedPeriod?[[overviewPeriodLabel(selectedPeriod),overviewPeriodDays(selectedPeriod)]]:[['Day',1],['Week',7],['Month',30],['Year',365]]),r=>[esc(r[0]),...['market_cap','gns_price_usd','conditional_assets_usd'].map(k=>{let v=r[1]?stockChange(k,r[1]):null;return colored(v===null?'—':signed(v)+'%',v)})])+'</details>');}
+function marketCapPanel(selectedPeriod=null){let g=gains(),m=audit().valuation||{},t=expandedAssetEvidence()?expandedAssetEvidence().gross:currentProtocolAssets().total;return panel('GNS market capitalization','Effective GNS supply × Arbitrum GNS price. ApeChain enters the primary basis only with fresh pinned blocks, matched canonical mappings and exact backing, net of escrow. Global circulation remains unverified. Historical market-cap changes require the same valuation basis.',kpis(kpi('GNS market cap',usd(m.market_cap_usd),m.apechain_included?'Escrow-adjusted 5-chain estimate':'4-chain effective supply estimate'),kpi('GNS price',num(priceMark())===null?'—':'$'+fmt(priceMark(),6),'Arbitrum price mark'),kpi('Market cap / assets',mul(safeRatio(m.market_cap_usd,t)),'Gross identified assets'))+`<details class="holdings-detail" data-pref="overview/market-cap-detail"><summary>Valuation basis &amp; changes</summary>`+kpis(kpi('Effective GNS used',fmt(m.effective_supply_gns,2)),kpi('Assets / market cap',pct(safeRatio(t,m.market_cap_usd,100)),'Not net asset value'))+table(['Period','Market cap change','GNS price change','Assets change (legacy scope)'],(selectedPeriod?[[overviewPeriodLabel(selectedPeriod),overviewPeriodDays(selectedPeriod)]]:[['Day',1],['Week',7],['Month',30],['Year',365]]),r=>[esc(r[0]),...['market_cap','gns_price_usd','conditional_assets_usd'].map(k=>{let v=r[1]?stockChange(k,r[1]):null;return colored(v===null?'—':signed(v)+'%',v)})])+'</details>');}
 function apeMappingDetails(b){
     const rows=[['Active gateway','arbitrum',b.gateway,b.active_gateway,'active_gateway'],['Mapped child token','apechain',b.child_token,b.mapped_child,'mapped_child'],['Child-reported root','arbitrum',b.root_token,b.mapped_root,'mapped_root']];
     const status=r=>addressKey(r[3])&&addressKey(r[2])?(addressKey(r[3])===addressKey(r[2])?'Matched':'Mismatch'):'Unavailable';
@@ -1584,6 +1584,41 @@ function expandedCustodyEvidence(d=data){
     const gnsParts=[...accounts.flatMap(a=>a.tokens.filter(t=>t.native_gns).map(t=>t.amount)),...lp.map(r=>r.gns)],gns=accounts.length===17&&lp.length===5&&gnsParts.every(v=>v!==null)?subtotal(gnsParts):null;
     return {accounts,lp,direct,principal,combined,gns,complete,lpComplete:lp.length===5&&lp.every(r=>r.usd!==null)&&Array.isArray(e.issues)&&!e.issues.length};
 }
+// Expanded asset stocks replace the current headline, never the historical Safe series.
+const expandedAssetLabels={direct_erc20:'Direct ERC-20 custody',lp_principal:'Identified LP principal',lp_collectibles:'LP collectibles',pending_governance:'Pending governance fees',standard_vault_oc:'Standard vault OC (assumed ownership)',gusdm_claim:'Confirmed gUSDm conversion claim'};
+function expandedAssetParts(row){
+    const keys=Object.keys(expandedAssetLabels),parts={};
+    if(!row?.components||Object.keys(row.components).length!==keys.length)return null;
+    for(const k of keys){const v=row.components[k];if(v===null){parts[k]=null;continue;}if(typeof v!=='string'||!/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)||!Number.isFinite(Number(v))||Number(v)<0||Number(v)>=1e78)return null;parts[k]=Number(v);}
+    return parts;
+}
+function expandedAssetEvidence(d=data){
+    const r=d?.aggregates?.expanded_protocol_assets,c=expandedCustodyEvidence(d),parts=expandedAssetParts(r);
+    if(!c||!parts||r.schema!==1||r.policy!=='expanded_configured_gross_v1'||r.observed_at!==d.observed_at||! /^[0-9a-f]{64}$/.test(r.basis||''))return null;
+    const same=(a,b)=>a===null&&b===null||a!==null&&b!==null&&Math.abs(a-b)<=1e-9*Math.max(1,Math.abs(a),Math.abs(b));
+    // Publisher may deliberately omit direct custody on a detected share overlap.
+    if(parts.direct_erc20!==null&&!same(parts.direct_erc20,c.direct)||!same(parts.lp_principal,c.principal))return null;
+    const known=Object.values(parts).filter(v=>v!==null),subtotal=known.length?known.reduce((a,b)=>a+b,0):null;
+    const complete=c.complete&&r.complete===true&&r.custody_complete===true&&known.length===6;
+    return {parts,subtotal,complete,basis:r.basis,gross:complete?subtotal:null,custody:c};
+}
+function expandedAssetHistoryRows(d=data){
+    const e=expandedAssetEvidence(d),h=d?.aggregates?.expanded_asset_history,rows=new Map(),at=Date.parse(d?.observed_at),confirmation=Date.parse('2026-12-15T13:09:00+02:00');
+    if(!e||h?.schema!==1||h.policy!=='expanded_configured_gross_v1')return [];
+    for(const r of arr(h.days).slice(-365)){
+        const t=Date.parse(r?.observed_at),p=expandedAssetParts(r);if(!p||!Number.isFinite(t)||t<confirmation||t>at||new Date(t).toISOString().slice(0,10)!==r.day||! /^[0-9a-f]{64}$/.test(r.basis||''))continue;
+        if(rows.has(r.day)&&Date.parse(rows.get(r.day).observed_at)>=t)continue;
+        const same=r.basis===e.basis,known=Object.values(p).filter(v=>v!==null),gross=same&&r.complete===true&&r.custody_complete===true&&known.length===6?known.reduce((a,b)=>a+b,0):null;
+        rows.set(r.day,{day:r.day,observed_at:r.observed_at,gross,same,complete:gross!==null,parts:p});
+    }
+    const day=new Date(at).toISOString().slice(0,10);rows.set(day,{day,observed_at:d.observed_at,gross:e.gross,same:true,complete:e.complete,parts:e.parts});
+    return [...rows.values()].sort((a,b)=>a.day.localeCompare(b.day));
+}
+function expandedGrossAssetsPanel(d=data){
+    const e=expandedAssetEvidence(d);if(!e)return '';
+    const rows=expandedAssetHistoryRows(d),supply=arr(d.aggregates?.supply).find(r=>r.asset==='GNS')?.sum_effective_chain_supply;
+    return panel('Protocol assets & GNS exposure','Expanded configured scope · current snapshot. Gross identified assets, not net equity or unrestricted cash.',kpis(dollarKpi(e.complete?'Estimated gross assets':'Priced asset subtotal',e.subtotal,e.complete?'Six configured components':'Incomplete valuation'),tokenKpi('Direct & LP GNS',e.custody.gns),kpi('Direct & LP GNS / effective supply',pct(safeRatio(e.custody.gns,supply,100))))+table(['Asset component','USD'],Object.entries(expandedAssetLabels),([k,label])=>[esc(label),usd(e.parts[k])])+ '<p class="sub">Includes each direct balance and LP principal once. Collectibles may include removed principal; pending fees are not cash. OC ownership is assumed and shortfalls are not netted. Unknown-ownership OC, native gas, GFARM2 and other unverified positions excluded. GNS exposure here excludes collectibles and OC.</p>'+researchDetails('treasury/expanded-asset-history','Expanded gross assets history',()=>chart('Comparable complete expanded gross assets',rows,r=>r.gross)+table(['Date','Gross assets','Coverage'],rows.slice(-10).reverse(),r=>[esc(r.day),usd(r.gross),r.same?(r.complete?'Complete':'Incomplete'):'Different scope'])+'<p class="sub">Latest observation per day after role confirmation. Missing or changed-scope observations are gaps, not zeros. Balance and price changes are not income.</p>'));
+}
 function expandedPolPrincipalPanel(d=data){
     const e=expandedCustodyEvidence(d);if(!e)return '';
     return panel('Expanded identified POL principal','Configured DAO Safe NFTs and team-confirmed Base GNS/USDC liquidity wallet. Principal only; excludes collectibles, unverified positions and market-wide ownership ratios.',kpis(dollarKpi(e.lpComplete?'Combined identified principal':'Priced LP principal subtotal',e.principal,`${e.lp.filter(r=>r.usd!==null).length}/5 network / wallet groups`))+table(['Network','Wallet role','GNS principal','USD principal'],e.lp,r=>[esc(chain(r.chain)),esc(r.role),vaultAmount(r.gns,'GNS'),usd(r.usd)])+'<p class="sub">This expanded scope starts at the dated team confirmation. The previous Safe-only POL and market-depth history is unchanged. Not complete protocol-wide liquidity.</p>');
@@ -1591,7 +1626,7 @@ function expandedPolPrincipalPanel(d=data){
 function expandedCustodyPanel(d=data){
     const e=expandedCustodyEvidence(d);if(!e)return walletRoleEvidence(d).length?panel('Expanded protocol custody','Dated configured-token inventory.','<p class="sub">Awaiting validated expanded custody observations.</p>'):'';
     const supply=arr(d?.aggregates?.supply).find(r=>r.asset==='GNS')?.sum_effective_chain_supply;
-    return panel('Expanded protocol custody','Separate from gross protocol assets: configured ERC-20 wallets plus identified LP principal. Do not add to the gross-assets headline.',kpis(dollarKpi(e.complete?'Configured custody value':'Priced custody subtotal',e.combined,`${e.accounts.filter(a=>a.complete).length}/17 wallet-network observations fully priced`),dollarKpi('Direct ERC-20 custody',e.direct),dollarKpi('LP principal',e.principal),tokenKpi('GNS custody & LP principal',e.gns),kpi('GNS / four-chain effective supply',pct(safeRatio(e.gns,supply,100))))+table(['Network','Wallet','Priced ERC-20 subtotal','Coverage'],e.accounts,r=>[esc(chain(r.chain)),addressLink(r.chain,r.address,r.role),usd(r.usd),r.tokens.filter(t=>t.usd!==null).length+'/'+r.tokens.length+' priced'])+researchDetails('treasury/expanded-custody-tokens','Exact configured token balances',()=>table(['Network','Wallet','Token','Balance','USD'],e.accounts.flatMap(a=>a.tokens.map(t=>({...t,chain:a.chain,role:a.role}))),r=>[esc(chain(r.chain)),esc(r.role),assetContractCell(r.chain,r.token,r.symbol),vaultAmount(r.amount,r.symbol),usd(r.usd)]))+'<p class="sub">Excludes native gas balances, GFARM2 (shown separately), collectible tokens, vault claims, pending fees, OC, other DeFi assets and unknown wallets. Four core chains; Base liquidity wallet only on Base. Internal transfers are not added. No historical ownership or unrestricted cash claim.</p>');
+    return panel('Expanded protocol custody','Configured ERC-20 wallets plus identified LP principal; included in expanded gross assets. Do not add to the gross-assets headline.',kpis(dollarKpi(e.complete?'Configured custody value':'Priced custody subtotal',e.combined,`${e.accounts.filter(a=>a.complete).length}/17 wallet-network observations fully priced`),dollarKpi('Direct ERC-20 custody',e.direct),dollarKpi('LP principal',e.principal),tokenKpi('GNS custody & LP principal',e.gns),kpi('GNS / four-chain effective supply',pct(safeRatio(e.gns,supply,100))))+table(['Network','Wallet','Priced ERC-20 subtotal','Coverage'],e.accounts,r=>[esc(chain(r.chain)),addressLink(r.chain,r.address,r.role),usd(r.usd),r.tokens.filter(t=>t.usd!==null).length+'/'+r.tokens.length+' priced'])+researchDetails('treasury/expanded-custody-tokens','Exact configured token balances',()=>table(['Network','Wallet','Token','Balance','USD'],e.accounts.flatMap(a=>a.tokens.map(t=>({...t,chain:a.chain,role:a.role}))),r=>[esc(chain(r.chain)),esc(r.role),assetContractCell(r.chain,r.token,r.symbol),vaultAmount(r.amount,r.symbol),usd(r.usd)]))+'<p class="sub">Excludes native gas balances, GFARM2 (shown separately), collectible tokens, vault claims, pending fees, OC, other DeFi assets and unknown wallets. Four core chains; Base liquidity wallet only on Base. Internal transfers are not added. No historical ownership or unrestricted cash claim.</p>');
 }
 function governanceGfarm2Rows(d=data){
     const e=d?.aggregates?.governance_gfarm2, tokens={ethereum:'0x831091da075665168e01898c6dac004a867f1e1b',polygon:'0x7075cab6bcca06613e2d071bd918d1a0241379e2'};
@@ -1764,6 +1799,10 @@ function provisionalTreasurySummary(effectiveSupply){
         (r.lp?'<p><strong>GNS/USDC LP principal · '+esc(liquidityWalletLabel())+'</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply)+provisionalPositionPanel(r)+provisionalEventPanel(r)+provisionalTreasuryHistory())+'</div>';
 }
 function protocolAssetsPanel(){
+    const expanded=expandedGrossAssetsPanel();
+    return expanded?expanded+researchDetails('treasury/legacy-asset-scope','Previous asset scope (reference only; do not add)',()=>legacyProtocolAssetsPanel()):legacyProtocolAssetsPanel();
+}
+function legacyProtocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();
     const {combined,missing,partial}=currentPricedAssets();
     const valuationNote=partial?'Priced subtotal · incomplete valuation'+(missing.length?' · unpriced: '+missing.map(t=>chain(t.chain)+' '+t.symbol+' ('+fmt(t.amount,4)+')').join(', '):''):'';
@@ -3106,9 +3145,9 @@ function protocolWalletDirectory(){
 }
 function overview(){
     const g=gains(),z=s(),ag=a(),sp=supply(),m=audit().valuation||{},oc=assetsOC(),n=currentNativeVolume(),vp=valuationPeriod,f=overviewFinancialPeriod(g,vp);
-    const priced=currentPricedAssets(), collateral=vaultCashDisplay();
+    const expanded=expandedAssetEvidence(),priced=expanded?{combined:expanded.subtotal,partial:!expanded.complete}:currentPricedAssets(), collateral=vaultCashDisplay();
     const summary=panel('Protocol balance sheet & market','Current snapshot · independent of reporting period',kpis(
-        kpi(priced.partial?'Priced asset subtotal':'Est. gross assets',compact(priced.combined),priced.partial?'Priced subtotal · incomplete valuation':'Gross identified assets','Includes confirmed gUSDm claims if verified, standard vault OC and operating wallet; excludes ownership-unknown OC.'),
+        kpi(priced.partial?'Priced asset subtotal':'Est. gross assets',compact(priced.combined),priced.partial?'Priced subtotal · incomplete valuation':'Gross identified assets',expanded?'Expanded configured wallet and LP custody plus separate collectible, governance and vault components; excludes unknown OC.':'Includes confirmed gUSDm claims if verified, standard vault OC and operating wallet; excludes ownership-unknown OC.'),
         dollarKpi('Protocol vault assets',currentProtocolAssets().vault,'Excludes OC','Confirmed treasury gUSDm redemption claim; withdrawal restrictions unverified.'),
         kpi('Total vault collateral',compact(collateral.usd),collateral.partial?'Priced subtotal · '+collateral.covered+'/'+collateral.total+' vaults':'Physical token balances · LP capital included','Not protocol-owned assets or LP claims. Unpriced balances excluded from subtotal.'),
         kpi('GNS market cap',compact(m.market_cap_usd),m.apechain_included?'Escrow-adjusted 5-chain estimate':'4-chain effective supply estimate'),
