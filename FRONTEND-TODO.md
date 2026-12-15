@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.28: Show retained Bitvavo-to-Binance deposit and separate onward GNS transfer legs, current deposit balance, archive coverage and source transactions. No inferred sale or combined route total.
+
 - 8.27: Separate confirmed-role wallet movements from unclassified external flows under the dated current role reference, and display reconciled mint-to-pin NFT collection-event fee bounds. Neither is verified expenditure or realized LP income.
 
 - 8.26: Daily expanded wallet balances and complete priced custody per wallet/network, matched-cohort POL depth history in both directions across all five bands; defer history fields from Overview.
