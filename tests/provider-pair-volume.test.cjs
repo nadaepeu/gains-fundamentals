@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={observed_at:'2026-12-15T00:02:00Z',aggregates:{},chains:[]};`);
+assert.match(run('providerPairVolumePanel()'),/not yet collected/);
+const rank={volume_usd:'500',top5_share_pct:'100',top10_share_pct:'100',rows:[{pair:'BTC/USD',asset_ids:['bitcoin',null,null],volume_usd:'450',share_pct:'90',open_interest_usd:'150',volume_oi_ratio:'3',chains:['arbitrum','base'],sample_days:2},{pair:'ETH/USD',asset_ids:['ethereum',null,null],volume_usd:'50',share_pct:'10',open_interest_usd:null,volume_oi_ratio:null,chains:['arbitrum'],sample_days:1}]};
+const h={schema:1,combined:{...rank,chains_observed:2},groups:[{chain:'arbitrum',...rank,eligible_tickers:3,returned_tickers:4,expected_tickers:5,native_volume_usd:'700',provider_native_ratio_pct:'71.42857',observed_at:'2026-12-15T00:02:00Z'}],history:{periods:{'7d':{samples_observed:2,samples_expected:21,combined:rank,groups:[]}},daily_leaders:[{day:'2026-12-14',scope:'all',pair:'BTC/USD',volume_usd:'450',share_pct:'90',networks_observed:2}]}};
+run(`data.aggregates.pair_volume_provider=${JSON.stringify(h)};`);
+let html=run('providerPairVolumePanel()');assert.match(html,/BTC\/USD/);assert.match(html,/90%/);assert.match(html,/2 \/ 3 provider networks/);assert.match(html,/MegaETH and ApeChain are not covered/);assert.match(html,/3×/);assert.match(html,/Official 24h USD/);assert.match(html,/Daily sampled leaders/);
+html=run("providerPairVolumePanel('7d','all')");assert.match(html,/2 \/ 21 network-day samples/);assert.match(html,/not exact calendar volumes/);assert.doesNotMatch(html,/Observed OI/);
+assert.match(run("providerPairVolumePanel('24h','megaeth')"),/No eligible ranking/);
+run(`data.aggregates.pair_volume_provider.combined.rows.push({...data.aggregates.pair_volume_provider.combined.rows[0]});`);
+assert.match(run('providerPairVolumePanel()'),/No eligible ranking/);
+assert.equal(run("mayDeferMetrics({scope:'aggregates',key:'pair_volume_provider'},'trading',{})"),false);
+assert.equal(run("mayDeferMetrics({scope:'aggregates',key:'pair_volume_provider'},'overview',{})"),true);
+console.log('Provider ranks, incomplete coverage, history, duplicates and deferred routes passed.');

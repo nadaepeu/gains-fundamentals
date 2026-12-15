@@ -41,7 +41,7 @@ const global=run('protocolActivitySections().core+protocolActivitySections().per
 run("restoreViewHash('#trading/open-pnl?chain=base')");
 assert.equal(run('tradingView'),'open-pnl');assert.equal(run('selectedChain'),'base');assert.equal(run('shareViewHash("trading")'),'#trading/open-pnl?chain=base');
 assert.equal(run('protocolActivitySections().core+protocolActivitySections().periodPanel+protocolActivitySections().efficiencyPanel'),global);
-assert.match(run('trading()'),/Global financial totals and historical activity remain global/);
+assert.match(run('trading()'),/Global financial totals and native historical activity remain global/);
 run("tradingView='history'");const globalHealth=run('JSON.stringify(pageHealthRows("trading",0))');run("selectedChain='all'");assert.equal(run('JSON.stringify(pageHealthRows("trading",0))'),globalHealth);run("selectedChain='base';tradingView='open-pnl'");
 assert.match(run('trading("overview")'),/href="#trading\/open-pnl\?chain=base"/);assert.match(run('trading("overview")'),/href="#trading\/coverage\?chain=base"/);
 run("restoreViewHash('#trading/invalid?chain=invalid')");assert.equal(run('tradingView'),'overview');assert.equal(run('selectedChain'),'all');
