@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.36: Group explicitly recognized DEX venue aliases in the participant directory without modifying pool identity or raw labels. Show a per-network observed exchange transfer matrix and separate same-venue sweeps from retained reconciled logs; missing routes are not zero or sales.
+
 - 8.35: Add selected-period independent recovery blockers and dated-event gap counts by network and fee type, keeping detailed diagnostics deferred from Overview. Separate provider and independent coverage disclosure keys so both render correctly when expanded. No valuation promotion.
 
 - 8.33: Fix duplicate Treasury asset headings when expanded gross asset evidence is present. Distinguish the previous-scope reference valuation; test expanded and legacy layouts explicitly, including deferred reference rendering. No accounting changes.

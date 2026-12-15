@@ -1285,6 +1285,37 @@ function detailsButton(entries){return `<button type="button" class="contract-de
 function showContractDetails(button){let dialog=$('contractDialog');const alias=button.dataset.walletChain?aliasFor(button.dataset.walletChain,button.dataset.walletAddress):null;$('contractDialogContent').innerHTML=alias?aliasDetails(alias):button.dataset.details||'<p>Wallet details unavailable in this snapshot.</p>';for(let a of $('contractDialogContent').querySelectorAll('a')){let m=new URL(a.href).pathname.match(/\/(?:address|token)\/(0x[0-9a-f]{40})(?:$|\/)/i);if(m)a.textContent=m[1]+' ↗';}cleanRendered($('contractDialogContent'));addAddressCopyButtons($('contractDialogContent'));enhanceMetricHelp($('contractDialogContent'));hideMetric();dialog.showModal();}
 const withdrawalText=r=>r.withdrawal_policy?.withdrawal||({staking:'Regular stake: no fixed lock per FAQ. Applicable cooldown may apply. Vested: claim as schedule permits.',legacy_staking:'Legacy contract rules, timing unverified',vault:'Epoch-based withdrawal request and redemption window'}[r.category]||'—');
 const stakingDoc='https://docs.gains.trade/developer/technical-reference/contracts/core/gnsstaking';
+// The matrix is a partial replay of positive, deduplicated retained logs, not a balance change.
+function exchangeTransferMatrixPanel(matrix,selected='all',anchor=Date.parse(data.completed_at||data.observed_at)){
+    if(matrix?.schema!==1||matrix.days!==30)return '';
+    const start=Date.parse(matrix.from_utc),end=Date.parse(matrix.to_utc),core=['arbitrum','base','polygon','megaeth'];
+    const label=x=>typeof x==='string'&&/^[A-Za-z][A-Za-z0-9 _-]{0,47}$/.test(x);
+    const valid=Number.isFinite(anchor)&&Number.isFinite(start)&&Number.isFinite(end)&&end<=anchor&&end-start===30*86400000&&matrix.status==='observed_partial';
+    const items=new Map(),conflicts=new Set();
+    for(const r of valid?arr(matrix.rows):[]){
+        if(!core.includes(r.chain)||!label(r.sender)||!label(r.recipient))continue;
+        const key=r.chain+'/'+r.sender.toLowerCase()+'/'+r.recipient.toLowerCase();
+        if(items.has(key))conflicts.add(key);
+        const raw=typeof r.raw_amount==='string'&&/^[0-9]{1,84}$/.test(r.raw_amount)?BigInt(r.raw_amount):null;
+        items.set(key,{...r,raw});
+        if(raw===null||raw<=0n||!Number.isSafeInteger(r.events)||r.events<=0)conflicts.add(key);
+    }
+    const rows=[...items.entries()].filter(([k,r])=>!conflicts.has(k)&&(selected==='all'||r.chain===selected)).map(([,r])=>r);
+    const cov=arr(matrix.coverage).filter(r=>core.includes(r.chain)&&(selected==='all'||r.chain===selected)&&Number.isSafeInteger(r.reconciled_windows)&&r.reconciled_windows>=0);
+    const coverage=table(['Network','Eligible retained windows'],cov,r=>[esc(chain(r.chain)),fmt(r.reconciled_windows,0)]);
+    const amount=r=>vaultAmount(signedWalletRawUnits(String(r.raw),18));
+    const cross=rows.filter(r=>r.sender.toLowerCase()!==r.recipient.toLowerCase()),internal=rows.filter(r=>r.sender.toLowerCase()===r.recipient.toLowerCase());
+    const networks=core.filter(c=>cross.some(r=>r.chain===c));
+    const matrixHtml=networks.map(c=>{
+        const rs=cross.filter(r=>r.chain===c),venues=[...new Set(rs.flatMap(r=>[r.sender,r.recipient]))].sort();
+        return '<h3>'+esc(chain(c))+' · GNS</h3>'+table(['From / to',...venues.map(esc)],venues,v=>[esc(v),...venues.map(to=>{const r=rs.find(x=>x.sender===v&&x.recipient===to);return r?amount(r)+' <span class="muted">('+fmt(r.events,0)+')</span>':'—';})]);
+    }).join('');
+    return researchDetails('cex/transfer-matrix/'+selected,'Observed exchange-to-exchange transfers · trailing 30 days',()=>
+        '<p class="sub">Current public wallet labels applied to retained reconciled general CEX windows wholly inside the requested period. '+(Number.isFinite(start)&&Number.isFinite(end)?esc(dt(start))+' – '+esc(dt(end))+'. ':'')+'Gaps may exist. Dashes mean no eligible observation, not confirmed zero. Numbers in parentheses are transfer-log counts. Neither deposits nor internal sweeps establish sales. The separate Bitvavo fallback scan is not included.</p>'+coverage+
+        (matrixHtml||'<p class="sub">'+esc(matrix.status==='archive_limit'?'Archive limit exceeded; totals withheld.':'No eligible cross-exchange transfers in this scope.')+'</p>')+
+        (internal.length?'<h3>Same-exchange wallet movements (separate)</h3>'+table(['Network','Exchange','GNS','Logs'],internal,r=>[esc(chain(r.chain)),esc(r.sender),amount(r),fmt(r.events,0)]):'')+
+        '<p class="sub">'+esc(fmt(matrix.rejected_events,0))+' conflicting or invalid candidate logs withheld. Do not combine these legs with the existing CEX boundary-flow totals.</p>');
+}
 function exchangeFlowsPanel(d, selected='all'){
     const history=arr(d.exchange_flow_history).filter(r=>selected==='all'||r.chain===selected).slice().reverse(), latest=arr(d.exchange_flows).filter(r=>selected==='all'||r.chain===selected).map(r=>history.find(h=>h.chain===r.chain&&h.from_block===r.from_block&&h.to_block===r.to_block&&h.status==='conflicting_observations')||r);
     const archive=d.exchange_flow_archive||{};
@@ -1298,7 +1329,7 @@ function exchangeFlowsPanel(d, selected='all'){
     const stopLabels={ambiguous_endpoint:'Overlapping endpoint windows',missing_predecessor:'Earlier observations missing',ambiguous_predecessor:'Multiple preceding windows',scope_changed:'Address coverage changed',unreconciled_window:'Unreconciled window',invalid_boundary:'Invalid block or time boundary',window_exceeds_period:'Window exceeds requested period',overlapping_window:'Overlapping windows',invalid_amounts:'Invalid amounts'};
     const periodTable=periods.length?table(['Chain','Target','As of','Observed hours','Inflow GNS','Outflow GNS','Net GNS','Coverage'],periods,r=>[esc(chain(r.chain)),({24:'24h',168:'7d',720:'30d'})[r.target_hours]||'Unknown',esc(dt(r.to_utc)),fmt(num(r.covered_seconds)===null?null:r.covered_seconds/3600,2),fmt(['complete','partial'].includes(r.status)?r.inflow_gns:null,4),fmt(['complete','partial'].includes(r.status)?r.outflow_gns:null,4),fmt(['complete','partial'].includes(r.status)?r.net_gns:null,4),esc((r.status==='complete'?'Complete':r.status==='partial'?'Partial interval':'Unavailable')+(r.status!=='complete'&&stopLabels[r.stop_reason]?' · '+stopLabels[r.stop_reason]:'')+(r.stale===true||Number.isFinite(Date.parse(r.to_utc))&&Date.now()-Date.parse(r.to_utc)>7200000?' · Stale endpoint':''))]):'';
 
-    return panel('Identified CEX transfer activity','Transfers across the tracked CEX address boundary on each chain. Internal transfers are excluded; totals require balance reconciliation. Not total exchange deposits or withdrawals.',(periodTable?'<h3>Recent contiguous flows</h3>'+periodTable+'<p class="muted">Partial intervals cover only the observed hours shown. Stale endpoints describe historical activity, not the current period. Chain periods are not combined.</p>':'')+(latest.length?'<h3>Latest observed window</h3>'+table(columns,latest,cells):'<p class="empty">No comparable CEX transfer window yet.</p>'))+(history.length||coverage.length?`<details class="holdings-detail" data-pref="distribution/cex-flow-history"><summary>Transfer window history (${history.length})</summary>${selected==='all'?archiveNote+archiveRange:''}${coverageTable}${history.length?table(columns,history,cells):''}</details>`:'');
+    return exchangeTransferMatrixPanel(d.exchange_transfer_matrix,selected)+panel('Identified CEX transfer activity','Transfers across the tracked CEX address boundary on each chain. Internal transfers are excluded; totals require balance reconciliation. Not total exchange deposits or withdrawals.',(periodTable?'<h3>Recent contiguous flows</h3>'+periodTable+'<p class="muted">Partial intervals cover only the observed hours shown. Stale endpoints describe historical activity, not the current period. Chain periods are not combined.</p>':'')+(latest.length?'<h3>Latest observed window</h3>'+table(columns,latest,cells):'<p class="empty">No comparable CEX transfer window yet.</p>'))+(history.length||coverage.length?`<details class="holdings-detail" data-pref="distribution/cex-flow-history"><summary>Transfer window history (${history.length})</summary>${selected==='all'?archiveNote+archiveRange:''}${coverageTable}${history.length?table(columns,history,cells):''}</details>`:'');
 }
 function vaultPriceDetails(rows){
     return `<details class="holdings-detail" data-pref="vaults/price-provenance"><summary>USD price sources &amp; timestamps</summary>${table(['Vault','USD mark','Price timestamp','Source'],rows,r=>[vaultLink(r),usd(r.price),esc(r.price_timestamp?dt(typeof r.price_timestamp==='number'?r.price_timestamp*1000:r.price_timestamp):'Unknown'),r.price_source?link(r.price_source,'Price source'):'Unavailable'])}</details>`;
@@ -1708,7 +1739,13 @@ function gnsSpotMarketsOverview(){
 }
 function delistingTabs(){return distributionDomainLinks()+sectionTabs('distribution-view',distributionView,[['delisting','Overview'],['delisting-cex','CEX liquidity'],['delisting-dex','DEX liquidity'],['capital-migration','Capital migration']]);}
 // Group only observed public registry entries, never infer an entire participant portfolio.
-function participantVenue(r){return typeof r?.venue==='string'&&r.venue.trim()?r.venue.trim():'Unidentified venue';}
+function participantVenue(r){
+    const label=typeof r?.venue==='string'&&r.venue.trim()?r.venue.trim():'Unidentified venue';
+    if(r?.category!=='dex')return label;
+    // Presentation aliases only: preserve the chain, address, pool type and raw source label.
+    const aliases={uniswap:'Uniswap','uniswap-v3-base':'Uniswap',uniswap_v3_polygon_pos:'Uniswap',quickswap:'QuickSwap',quickswap_v3:'QuickSwap',traderjoe:'Trader Joe','traderjoe-v2-arbitrum':'Trader Joe','traderjoe-v2-1-arbitrum':'Trader Joe',camelot:'Camelot',chronos:'Chronos',ramses:'Ramses','aerodrome-base':'Aerodrome',aerodrome:'Aerodrome','pancakeswap-v3-arbitrum':'PancakeSwap',pancakeswap:'PancakeSwap',sushiswap:'SushiSwap'};
+    return Object.hasOwn(aliases,label.toLowerCase())?aliases[label.toLowerCase()]:label;
+}
 function participantWalletGroups(d,report,kind,scope='all'){
     const rows=arr(d?.rows),pins=arr(report?.chains),groups=new Map(),counts=new Map(),seen=new Set();
     const core=['arbitrum','base','polygon','megaeth'];
@@ -1755,7 +1792,7 @@ function participantWalletDirectory(d,report,kind,scope,price,supply){
     const groups=participantWalletGroups(d,report,kind,scope),isCex=kind==='cex',amount=raw=>raw===null?null:delistingFlowNumber(raw),mark=v=>v!==null&&price>0?v*price:null,share=v=>v!==null&&supply>0&&['all','arbitrum','base','polygon','megaeth'].includes(scope)?100*v/supply:null;
     const rawUnits=v=>v===null?null:signedWalletRawUnits(String(v),18),changes=r=>participantWalletChanges(d,r,report.observed_at).map(v=>vaultAmount(rawUnits(v),'',true));
     const headers=['Network / '+(isCex?'wallet':'pool'),'GNS balance','USD mark','Supply %',...(isCex?['24h Δ GNS','7d Δ GNS','30d Δ GNS']:[]),'Read status','Address / source'];
-    const rowsTable=rs=>table(headers,rs,r=>[esc(chain(r.chain)+' · '+(r.name||r.address)+(r.pair?' / '+r.pair:'')),vaultAmount(rawUnits(r.raw)),vaultDollar(mark(amount(r.raw))),pct(share(amount(r.raw))),...(isCex?changes(r):[]),esc(r.reason),assetContractCell(r.chain,r.address,'Address')+' '+link(r.source,'Source')]);
+    const rowsTable=rs=>table(headers,rs,r=>[esc(chain(r.chain)+' · '+(r.name||r.address)+(r.pair?' / '+r.pair:'')+(!isCex&&r.venue!==participantVenue(r)?' · '+r.venue:'')),vaultAmount(rawUnits(r.raw)),vaultDollar(mark(amount(r.raw))),pct(share(amount(r.raw))),...(isCex?changes(r):[]),esc(r.reason),assetContractCell(r.chain,r.address,'Address')+' '+link(r.source,'Source')]);
     const detail=r=>researchDetails('participant/history/'+r.venueKey+'/'+r.key,(r.name||r.address)+' · '+chain(r.chain),()=>{const rows=participantWalletSeries(d,r,report.observed_at,30);return chart('GNS balance · last 30 days',rows,'gns',x=>compactAmountLabel(x)+' GNS')+table(['Date','GNS balance'],rows.slice(-10).reverse(),x=>[esc(x.day),vaultAmount(x.gns)]);});
     return '<p class="sub">Publicly attributed '+(isCex?'exchange wallets':'pool addresses')+' only. Known balances are not proof of total reserves or trading liquidity. Supply share uses four-chain effective GNS supply. '+(isCex?'24h changes require an hourly observation within 15 minutes of the target; 7d / 30d use the corresponding retained daily date. Missing or changed attribution is unavailable.':'GNS-only marks are not full LP values.')+'</p>'+(groups.length?groups.map(g=>{
         const v=g.read?amount(g.raw):null,zero=g.rows.filter(r=>r.raw===0n),other=g.rows.filter(r=>r.raw!==0n),sorted=rs=>rs.slice().sort((a,b)=>a.raw===b.raw?0:a.raw===null?1:b.raw===null?-1:a.raw>b.raw?-1:1);
