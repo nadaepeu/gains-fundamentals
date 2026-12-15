@@ -1552,9 +1552,34 @@ function spotOverviewComparison(depth,rows=[]){
 }
 // Fixed latest-report cohorts prevent changing market coverage from appearing as turnover changes.
 // Rolling 24h snapshots are observations, never additive daily trading volume.
+// Use the longer daily archive as well as recent hourly samples. The latest
+// collection mark wins, even when that mark has an unavailable observation.
+function spotVolumeMarks(w,anchor,days){
+    const end=Date.parse(anchor), latest=Date.parse(w?.observed_at);
+    if(!Number.isFinite(end)||!Number.isFinite(latest)||latest>end||!Number.isSafeInteger(days)||days<1||days>365)return [];
+    const cutoff=Math.floor(end/86400000)*86400000-(days-1)*86400000;
+    return delistingMarks([...arr(w.liquidity_daily),...arr(w.history),w],false,anchor).filter(r=>Date.parse(r.day)>=cutoff);
+}
+function individualSpotVolumeHistory(w,anchor,days=30){
+    const marks=spotVolumeMarks(w,anchor,days), series=new Map();
+    const types=[{type:'CEX',rows:m=>arr(m.ticker_rows),key:r=>typeof r?.venue==='string'&&r.venue&&typeof r.quote_currency==='string'&&r.quote_currency?JSON.stringify(['CEX',r.venue,r.quote_currency]):null,fields:['status','volume_quote'],currency:r=>r.quote_currency,label:r=>r.venue+' · GNS/'+r.quote_currency,get:r=>r.status==='observed'?num(r.volume_quote):null},
+        {type:'DEX',rows:m=>arr(m.dex_volume_pools),key:r=>['arbitrum','base','polygon','megaeth'].includes(r?.chain)&&addressKey(r.address)?JSON.stringify(['DEX',r.chain,addressKey(r.address)]):null,fields:['reported_volume_24h_usd'],currency:()=> 'USD',label:r=>chain(r.chain)+' · '+(r.venue||'DEX')+' · '+(r.pair||'GNS pool')+' · '+addressKey(r.address).slice(0,8)+'…'+addressKey(r.address).slice(-4),get:r=>num(r.reported_volume_24h_usd)}];
+    for(const mark of marks)for(const def of types){
+        const raw=def.rows(mark).filter(r=>def.key(r));
+        for(const row of raw){const key=def.key(row),prev=series.get(key);series.set(key,{key,type:def.type,currency:def.currency(row),label:def.label(row),chain:row.chain,address:row.address,observations:prev?.observations||new Map()});}
+        for(const row of uniqueSpotObservations(raw,def.key,def.fields)){const v=def.get(row);if(v!==null&&Number.isFinite(v)&&v>=0)series.get(def.key(row)).observations.set(mark.day,v);}
+    }
+    return [...series.values()].map(({observations,...r})=>({...r,history:marks.map(m=>({day:m.day,observed_at:m.observed_at,value:observations.get(m.day)??null}))})).sort((a,b)=>a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)||((b.history.at(-1)?.value??-1)-(a.history.at(-1)?.value??-1))||a.label.localeCompare(b.label));
+}
+function individualSpotVolumePanel(w,anchor,days){
+    const series=individualSpotVolumeHistory(w,anchor,days),amount=(n,c)=>n===null||n===undefined?'—':compactAmountLabel(n)+' '+c;
+    if(!series.length)return '<p class="empty">No retained individual spot market observations for this period.</p>';
+    const selected=series.find(r=>r.key===spotVolumeMarket)||series[0];
+    const groupTable=table(['Market / pool','Quote unit','Latest daily mark','Observed dates','Last available reading'],series,r=>{const latest=r.history.at(-1),last=r.history.filter(x=>x.value!==null).at(-1);return [esc(r.label)+(r.type==='DEX'?' '+addressLink(r.chain,r.address,'Pool'):''),esc(r.currency),esc(amount(latest?.value,r.currency)),r.history.filter(x=>x.value!==null).length+' / '+days,esc(last?amount(last.value,r.currency)+' · '+last.day.slice(0,10):'—')];});
+    return '<p class="sub">Historical-only venues remain selectable, including delisted markets. Latest rows are ordered within each venue type and quote currency; no cross-currency ranking. A missing latest reading stays unavailable even if an older observation exists.</p>'+selector('spotVolumeMarket',series.map(r=>[r.key,r.type+' · '+r.label]),selected.key)+chart(selected.label+' · rolling 24h turnover',selected.history,'value',v=>amount(v,selected.currency))+researchDetails('comparison/individual-volume-table','All historical CEX pairs and DEX pools',()=>groupTable)+researchDetails('comparison/individual-volume-dates','Selected market daily readings',()=>table(['Date','Collection time','Rolling 24h turnover'],[...selected.history].reverse(),r=>[esc(r.day.slice(0,10)),esc(dt(r.observed_at)),esc(amount(r.value,selected.currency))]));
+}
 function spotVolumeHistory(w,anchor,days=30){
     const end=Date.parse(anchor);if(!Number.isFinite(end)||!Number.isSafeInteger(days)||days<1||days>365)return [];
-    const cutoff=Math.floor(end/86400000)*86400000-(days-1)*86400000;
     const core=r=>['arbitrum','base','polygon','megaeth'].includes(r?.chain);
     const cexKey=r=>typeof r?.venue==='string'&&r.venue&&typeof r.quote_currency==='string'&&r.quote_currency?JSON.stringify([r.venue,r.quote_currency]):null;
     const dexKey=r=>core(r)&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null;
@@ -1563,7 +1588,7 @@ function spotVolumeHistory(w,anchor,days=30){
     const cex=arr(w.ticker_rows),dex=arr(w.dex_volume_pools).filter(core);
     const currencies=[...new Set(cex.filter(cexKey).map(r=>r.quote_currency))].sort();
     const definitions=[...currencies.map(currency=>({type:'CEX',currency,raw:cex.filter(r=>r.quote_currency===currency),key:cexKey,fields:['status','volume_quote'],get:r=>r.status==='observed'?r.volume_quote:null})),{type:'DEX',currency:'USD',raw:dex,key:dexKey,fields:['reported_volume_24h_usd'],get:r=>r.reported_volume_24h_usd}];
-    const marks=delistingMarks([...arr(w.history),w],false,anchor).filter(r=>Date.parse(r.day)>=cutoff);
+    const marks=spotVolumeMarks(w,anchor,days);
     return definitions.map(def=>{
         const keys=new Set(def.raw.map(def.key).filter(Boolean)),expected=keys.size;
         const history=marks.map(r=>{
@@ -1577,10 +1602,10 @@ function spotVolumeHistory(w,anchor,days=30){
 }
 function spotVolumeHistoryPanel(w){
     const controls=selector('spotVolumePeriod',[['7','7 days'],['30','30 days'],['90','90 days'],['365','365 days']],spotVolumePeriod),series=spotVolumeHistory(w,data.observed_at,Number(spotVolumePeriod)),amount=(n,c)=>num(n)===null?'—':compactAmountLabel(n)+' '+c;
-    if(!series.length)return panel('Historical CEX vs DEX turnover','Rolling 24h reports; not summed across days.',controls+'<p class="empty">No eligible current volume reporting cohort.</p>');
+    if(!series.length)return panel('Historical CEX vs DEX turnover','Rolling 24h reports; not summed across days.',controls+'<p class="empty">No eligible current volume reporting cohort.</p>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod)));
     return panel('Historical CEX vs DEX turnover','Latest retained rolling 24h observation per date, last '+spotVolumePeriod+' calendar dates. Fixed latest-report cohort by currency or DEX pool; not the entire market.',
         controls+'<p class="sub">CEX quote currencies are not assumed to be USD. DEX reports may include routed trades more than once. No combined USD market share is calculated. Only fully observed cohort totals are plotted; missing readings are not zero.</p>'+table(['Series','Latest observation','Reporting coverage','Complete cohort dates','Complete amount','Observed subtotal'],series,r=>{const x=r.history.at(-1);return [esc(r.type+' · '+r.currency),esc(x?dt(x.observed_at):'—'),x?x.read+'/'+r.expected:'—',r.history.filter(d=>d.value!==null).length+'/'+r.history.length,esc(amount(x?.value,r.currency)),esc(amount(x?.subtotal,r.currency))];})+
-        chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+
+        chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+'<h3>Individual CEX pairs and DEX pools</h3>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+
         researchDetails('comparison/volume-coverage','Historical volume reporting coverage',()=>table(['Date','Series','Markets / pools observed','Complete amount','Observed subtotal'],series.flatMap(r=>r.history.map(x=>({...x,type:r.type,currency:r.currency}))).sort((a,b)=>b.day.localeCompare(a.day)||a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)),r=>[esc(r.day.slice(0,10)),esc(r.type+' · '+r.currency),r.read+'/'+r.expected,esc(amount(r.value,r.currency)),esc(amount(r.subtotal,r.currency))])));
 }
 function gnsSpotComparisonPage(){

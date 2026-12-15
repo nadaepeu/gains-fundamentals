@@ -1,5 +1,9 @@
 # Fundamentals frontend backlog
 
+- 8.15: Include retained daily archive in spot turnover charts; select individual historical CEX GNS/quote and DEX chain/pool histories, with native units, historical-only markets, explicit missing latest observations and date coverage. No overlapping-window sums.
+
+- 8.14: Show observed governance fee charges by backend-associated market with validated dated/matched/valued coverage; separate other components, receipt recovery counters and unmatched reasons. No pair revenue or aggregate fee inference.
+
 - 8.13: Add expandable execution-action/resize model diagnostics and daily provider network sample coverage. Validate aggregate arithmetic and withhold incomplete hypotheses; no pair revenue inference.
 
 - 8.12: expose native 72h explicit-notional rank and reconciliation status alongside secondary ticker rankings; separately show provider-reconciled daily USD and candidate estimates. No pair revenue attribution without evidence.

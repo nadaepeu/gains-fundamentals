@@ -721,6 +721,56 @@ function providerPairVolumePanel(p=pairVolumePeriod, scope=selectedChain){
         `<p class="sub">${esc(current?'Only reported tickers with recent trade evidence are ranked; open interest is for those observed tickers only. Last trade time does not establish provider refresh time.':'Historical totals sum one retained rolling 24h observation near each midnight boundary; timing drift and missing markets mean these are not exact calendar volumes. Missing samples are not zero.') } Shares use the observed ticker subtotal, not official volume. Provider labels and asset IDs determine grouping; no inferred aliases. MegaETH and ApeChain are not covered by this feed.</p>`+
         leaderHistory+sampleCoverage+researchDetails('trading/provider-pair-coverage','CoinGecko coverage & comparison with official Gains volume',()=>details+'<p class="sub">Comparison is available only for nearby retrieval times and fresh native statistics. This ratio does not prove equal reporting scope. Pair-level fees and revenue are not established.</p><p>'+networks.map(c=>link('https://www.coingecko.com/en/exchanges/gtrade-'+c,chain(c))).join(' · ')+'</p>'));
 }
+// A backend transaction association to observed fee events is not a proof of
+// pair-level revenue. Keep each component separate and preserve its denominator.
+function marketFeeAssociationPanel(scope=selectedChain){
+    const report=a().independent_revenue, title='Observed fee components by market';
+    const desc='On-chain fee events associated with unique backend execution records. Not verified pair revenue or total fees.';
+    const networks=['arbitrum','base','polygon','megaeth'].filter(c=>scope==='all'||scope===c);
+    const observed=Date.parse(data.observed_at), day=Number.isFinite(observed)?new Date(observed-86400000).toISOString().slice(0,10):null;
+    if(report?.status!=='observed_only'||report.day_utc!==day||!networks.length)return panel(title,desc,'<p class="empty">Market fee association unavailable for this selection. No missing amount is assumed zero.</p>');
+    const count=x=>Number.isSafeInteger(x)&&x>=0, money=x=>observedFeeAmount(x), near=(x,y)=>Math.abs(x-y)<=Math.max(1e-8,Math.abs(y)*1e-12);
+    const kinds=['governance','gns_otc','vault','referral','trigger','borrowing'];
+    const groups=[];
+    for(const c of networks){
+        const source=report.chains?.[c], doc=source?.market_fee_association;
+        if(doc?.schema!==1||doc.status!=='transaction_associated_only'||doc.day_utc!==day||!Array.isArray(doc.rows)||doc.rows.length>5000||
+            ![doc.backend_day_records,doc.eligible_backend_records,doc.ambiguous_transaction_records].every(count)||doc.backend_day_records>150000||doc.eligible_backend_records+doc.ambiguous_transaction_records>doc.backend_day_records)continue;
+        if(doc.rows.some(r=>!kinds.includes(r?.component)))continue;
+        const entries=[];let valid=true;const names=new Map(), indexes=new Map();
+        for(const k of kinds){
+            const summary=doc.components?.[k], cov=source.component_coverage?.[k], rows=doc.rows.filter(r=>r.component===k), seen=new Set();
+            if(!summary||!cov||![summary.observed_events,summary.valued_events,summary.matched_events,summary.matched_valued_events].every(count)||
+                summary.observed_events!==cov.observed_events||summary.valued_events!==cov.valued_events||summary.matched_events>summary.observed_events||summary.valued_events>summary.observed_events||summary.matched_valued_events>Math.min(summary.matched_events,summary.valued_events)||summary.valued_events-summary.matched_valued_events>summary.observed_events-summary.matched_events){valid=false;break;}
+            const reasons=summary.unmatched_reasons,keys=['missing_event_identity','no_unique_backend_match','timestamp_or_trade_mismatch'];
+            if(!reasons||!keys.every(key=>count(reasons[key]))||keys.reduce((s,key)=>s+reasons[key],0)!==summary.observed_events-summary.matched_events){valid=false;break;}
+            let matched=0,valued=0,subtotal=0;const ranked=[];
+            for(const r of rows){
+                const v=money(r.usd_exact), i=r.pair_index, p=r.pair;
+                if(!count(i)||i>=100000||seen.has(i)||typeof p!=='string'||!/^([A-Za-z0-9_.-]{1,64})\/([A-Za-z0-9_.-]{1,64})$/.test(p)||
+                   (names.has(i)&&names.get(i)!==p)||(indexes.has(p)&&indexes.get(p)!==i)||!count(r.matched_events)||r.matched_events===0||!count(r.valued_events)||r.valued_events>r.matched_events||
+                   (r.valued_events>0?v===null:r.usd_exact!==null)){valid=false;break;}
+                seen.add(i);names.set(i,p);indexes.set(p,i);matched+=r.matched_events;valued+=r.valued_events;subtotal+=v??0;
+                if(v!==null)ranked.push({...r,chain:c,amount:v});
+            }
+            const total=money(summary.observed_usd_exact), sourceTotal=money(source.observed_components_usd?.[k]), associated=money(summary.associated_usd_exact);
+            if(!valid||matched!==summary.matched_events||valued!==summary.matched_valued_events||!Number.isFinite(subtotal)||
+                (valued>0?(associated===null||!near(subtotal,associated)||total===null||associated>total+Math.max(1e-8,total*1e-12)):summary.associated_usd_exact!==null)||
+                (total===null?sourceTotal!==null:sourceTotal===null||!near(total,sourceTotal))||
+                (summary.valued_events>0&&total===null)||(valued>0&&valued===summary.valued_events&&!near(subtotal,total))){valid=false;break;}
+            entries.push({chain:c,component:k,summary,total,associated,ranked});
+        }
+        if(valid)groups.push({chain:c,doc,entries,block:source.block_coverage||'unknown',timestamp:source.timestamp_coverage||'unknown_or_partial'});
+    }
+    const entries=groups.flatMap(g=>g.entries), sorted=k=>entries.filter(r=>r.component===k).flatMap(r=>r.ranked).sort((a,b)=>b.amount-a.amount||a.chain.localeCompare(b.chain)||a.pair.localeCompare(b.pair));
+    const ranking=k=>{const rows=sorted(k);return rows.length?table(['Network','Market','Associated USD','Valued / matched events'],rows.slice(0,10),r=>[esc(chain(r.chain)),esc(r.pair),activityMoney(r.amount),fmt(r.valued_events,0)+' / '+fmt(r.matched_events,0)]):'<p class="empty">No eligible USD-valued market association for this component.</p>';};
+    const coverage=table(['Network','Associated / dated governance events','USD-valued associated events','Associated governance USD','All observed governance USD','Block / time coverage'],networks,c=>{const e=entries.find(r=>r.chain===c&&r.component==='governance'),g=groups.find(r=>r.chain===c);return [esc(chain(c)),e?fmt(e.summary.matched_events,0)+' / '+fmt(e.summary.observed_events,0):'—',e?fmt(e.summary.matched_valued_events,0)+' / '+fmt(e.summary.matched_events,0):'—',activityMoney(e?.associated),activityMoney(e?.total),g?esc(g.block+' / '+g.timestamp):'Unavailable'];});
+    const recovery=g=>{const r=g.doc.recovery;return r&&['budget','candidates_examined','receipt_attempts','transactions_recovered','events_recovered','failed_attempts'].every(k=>count(r[k]))&&r.budget<=20&&r.receipt_attempts<=Math.min(r.budget,r.candidates_examined)&&r.transactions_recovered+r.failed_attempts===r.receipt_attempts&&r.events_recovered>=r.transactions_recovered?r:null;};
+    const other=()=>kinds.slice(1).map(k=>'<h4>'+esc(FEE_COMPONENT_LABELS[k])+'</h4>'+ranking(k)).join('')+table(['Network','Component','Missing event identity','No unique match','Time / trade mismatch'],entries,r=>[esc(chain(r.chain)),esc(FEE_COMPONENT_LABELS[r.component]),...['missing_event_identity','no_unique_backend_match','timestamp_or_trade_mismatch'].map(key=>fmt(r.summary.unmatched_reasons[key],0))])+'<h4>Association recovery</h4>'+table(['Network','Eligible / day backend records','Ambiguous transaction records','Receipts recovered / attempted','Recovered event keys'],groups,g=>{const r=recovery(g);return [esc(chain(g.chain)),fmt(g.doc.eligible_backend_records,0)+' / '+fmt(g.doc.backend_day_records,0),fmt(g.doc.ambiguous_transaction_records,0),r?fmt(r.transactions_recovered,0)+' / '+fmt(r.receipt_attempts,0):'—',r?fmt(r.events_recovered,0):'—'];})+'<p class="sub">Recovered event keys are identity evidence only; they need not have matching backend records or historical USD prices.</p>';
+    if(!groups.length)return panel(title,desc,'<p class="empty">No validated market association report for '+esc(day)+'. New hourly fee-event observations and receipt recovery may establish coverage. Missing amounts are not zero.</p>');
+    return panel(title,desc,'<p class="overview-basis">'+esc(day)+' UTC · '+groups.length+' / '+networks.length+' networks with validated association reports · '+esc(dt(report.snapshot_at))+'</p><h4>Governance fee charges — top observed markets</h4>'+ranking('governance')+coverage+
+        '<p class="sub">Only observed, historically valued governance charges are ranked; network-market rows stay separate. Newly indexed events require matching transaction, trader, collateral and exact second (borrowing also requires trade index). Earlier indexed events may lack keys; bounded receipt recovery can restore them. Complete event and market attribution is not established. ApeChain excluded. Components may overlap; never add them as total fees or revenue.</p>'+researchDetails('trading/market-fee-components','Other observed components & unmatched-event diagnostics',other));
+}
 // Candidate model diagnostics: never contribute to official rankings or financial totals.
 function resizeDiagnosticPanel(scope=selectedChain){
     const labels={opened:'Opened',closed:'Closed',liquidated:'Liquidated',size_increase:'Size increase',size_decrease:'Size decrease'},models={size_price_leverage:'Size × price × leverage',resize_collateral_delta:'Resize collateral-delta hypothesis'};
@@ -1950,7 +2000,7 @@ function trading(view=tradingView){
         researchDetails('trading/rolling-markets','Rolling market volumes & size-model evidence',()=>nativeGranularVolume())+
         researchDetails('trading/activity-records','Reconciled trading activity records',()=>reconciledActivityPanel());
     if(view==='coverage')return heading+scoped()+p.positionPanel+openPositionCoverage()+revenueReconciliationPanel(stats)+researchDetails('trading/volume-evidence','Volume sources & reconciliation',()=>volumeEvidence());
-    return heading+traderRealizedPnlHistoryPreviewPanel('trading')+p.core+traderPnlPanel(true,valuationPeriod,false)+'<p><a href="#timelocks/contests">Trading contests →</a> · <a href="#trading/settlements">Vault settlement comparison →</a></p>'+scoped()+providerPairVolumePanel()+researchDetails('trading/native-pair-reconciliation','Native 72h pair volume & reconciliation',()=>nativePairReconciliationPanel())+tradingExposureSummary(true)+'<p class="sub"><a href="#distribution/staking">GNS staked by active traders →</a> · <a href="#trading/history">Historical trader stake →</a></p>';
+    return heading+traderRealizedPnlHistoryPreviewPanel('trading')+p.core+traderPnlPanel(true,valuationPeriod,false)+'<p><a href="#timelocks/contests">Trading contests →</a> · <a href="#trading/settlements">Vault settlement comparison →</a></p>'+scoped()+providerPairVolumePanel()+marketFeeAssociationPanel()+researchDetails('trading/native-pair-reconciliation','Native 72h pair volume & reconciliation',()=>nativePairReconciliationPanel())+tradingExposureSummary(true)+'<p class="sub"><a href="#distribution/staking">GNS staked by active traders →</a> · <a href="#trading/history">Historical trader stake →</a></p>';
 }
 // Overview owns the combined identified-holdings trend. Detail tabs retain balances and evidence.
 function overviewHoldingsHistory(p=valuationPeriod){

@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),day='2026-12-14',kinds=['governance','gns_otc','vault','referral','trigger','borrowing'];
+const reasons={missing_event_identity:1,no_unique_backend_match:0,timestamp_or_trade_mismatch:0};
+const summary={observed_events:3,valued_events:3,matched_events:2,matched_valued_events:2,observed_usd_exact:'150',associated_usd_exact:'100',unmatched_reasons:reasons};
+const blank={observed_events:0,valued_events:0,matched_events:0,matched_valued_events:0,observed_usd_exact:null,associated_usd_exact:null,unmatched_reasons:{missing_event_identity:0,no_unique_backend_match:0,timestamp_or_trade_mismatch:0}};
+const row={component:'governance',pair_index:0,pair:'BTC/USD',matched_events:2,valued_events:2,usd_exact:'100'};
+const chain={block_coverage:'partial',timestamp_coverage:'complete',component_coverage:Object.fromEntries(kinds.map(k=>[k,{observed_events:k==='governance'?3:0,valued_events:k==='governance'?3:0}])),observed_components_usd:Object.fromEntries(kinds.map(k=>[k,k==='governance'?'150':null])),market_fee_association:{schema:1,status:'transaction_associated_only',day_utc:day,backend_day_records:10,eligible_backend_records:8,ambiguous_transaction_records:2,components:Object.fromEntries(kinds.map(k=>[k,k==='governance'?summary:blank])),rows:[row]}};
+const data={observed_at:'2026-12-15T01:00:00Z',chains:[],aggregates:{independent_revenue:{status:'observed_only',day_utc:day,snapshot_at:'2026-12-15T01:00:00Z',chains:{arbitrum:chain}}}};
+const reset=()=>run(`data=${JSON.stringify(data)}`);reset();
+let html=run('marketFeeAssociationPanel()');assert.match(html,/BTC\/USD/);assert.match(html,/2 \/ 3/);assert.match(html,/1 \/ 4 networks/);assert.match(html,/Not verified pair revenue/);assert.match(html,/\$100/);assert.match(html,/\$150/);assert.doesNotMatch(run("marketFeeAssociationPanel('base')"),/BTC\/USD/);
+run('data.aggregates.independent_revenue.chains.arbitrum.market_fee_association.rows[0].usd_exact="101"');assert.doesNotMatch(run('marketFeeAssociationPanel()'),/BTC\/USD/);
+reset();run('data.aggregates.independent_revenue.chains.arbitrum.market_fee_association.components.governance.unmatched_reasons.missing_event_identity=0');assert.doesNotMatch(run('marketFeeAssociationPanel()'),/BTC\/USD/);
+reset();run('data.aggregates.independent_revenue.day_utc="2026-12-13"');assert.match(run('marketFeeAssociationPanel()'),/unavailable/);
+console.log('Market fee associations, component totals, coverage and scope passed.');
