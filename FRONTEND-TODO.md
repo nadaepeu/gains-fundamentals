@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.25: Display combined configured Safe/Base POL depth across 1/2/5/10/25% bands; keep original modeled denominators, validate owners and pins, show matched pool share and minimum identified share of modeled CL depth, and retain legacy Safe-only history in reference details.
+
 - 8.24: Use expanded configured gross asset evidence for the current headline, keep legacy scope in reference details, and chart only comparable complete expanded daily observations.
 
 - 8.23: Separate expanded configured custody and combined identified Safe/Base LP principal panels, dated role checks, duplicate identity safeguards and coverage-aware subtotals. Preserve previous gross assets and Safe-only historical series.

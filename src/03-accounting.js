@@ -2669,6 +2669,29 @@ function polDepthTotals(map){
     const own=sumField(matched,'own'),total=sumField(matched,'total'),measured=sumField(rows,'total');
     return {rows,matched:matched.length,modeled:rows.length,own,total,measured,share:total>0?100*own/total:null,minimum:measured>0&&own!==null?100*own/measured:null,ownUsd:matched.every(r=>r.ownUsd!==null)?sumField(matched,'ownUsd'):null};
 }
+// Expanded ownership uses the same legacy modeled pool denominators, once per pool.
+function expandedPolDepthMap(d,band,side,scope='all'){
+    const h=d?.aggregates?.pol_depth,e=h?.expanded,c=e?.current;
+    if(!liquidityWalletConfirmed(d)||e?.schema!==1||e.policy!=='expanded_configured_cl_depth_v1'||e.observed_at!==d.observed_at||Date.parse(c?.observed_at)!==Date.parse(d.observed_at)||Date.parse(h?.current?.observed_at)!==Date.parse(d.observed_at))return null;
+    const pins=new Map(),duplicates=new Set();for(const p of arr(d.chains)){if(pins.has(p.chain))duplicates.add(p.chain);pins.set(p.chain,p);}for(const p of duplicates)pins.delete(p);
+    const legacy=polDepthPoolMap(h.current,band,side,scope,pins),expanded=polDepthPoolMap(c,band,side,scope,pins),out=new Map();
+    const close=(a,b)=>a!==null&&b!==null&&Math.abs(a-b)<=1e-10*Math.max(Math.abs(a),Math.abs(b),1e-12);
+    for(const [key,old] of legacy){
+        const x=expanded.get(key),p=x?.p,safe=addressKey(pins.get(old.p.chain)?.configured_treasury),owners=arr(p?.owners),unique=new Set(owners),base=old.p.chain==='base';
+        const identity=x&&p.gns_token===old.p.gns_token&&p.quote_token===old.p.quote_token&&p.block_hash===old.p.block_hash&&close(x.total,old.total)&&close(x.totalQ,old.totalQ);
+        const valid=identity&&x.own!==null&&owners.length>0&&unique.size===owners.length&&owners.every(o=>o===safe||(base&&o===provisionalTreasuryAddress))&&(!base?(owners.length===1&&owners[0]===safe&&close(x.own,old.own)&&close(x.ownQ,old.ownQ)):e.base_inventory_complete===true&&p.ownership_complete===true&&(!owners.includes(provisionalTreasuryAddress)?close(x.own,old.own)&&close(x.ownQ,old.ownQ):((old.own===null||x.own>=old.own||close(x.own,old.own))&&(old.ownQ===null||x.ownQ>=old.ownQ||close(x.ownQ,old.ownQ))&&(!(old.own>0)||owners.includes(safe)))));
+        // Missing or malformed expanded attribution cannot remove a modeled denominator.
+        out.set(key,{...old,p:valid?p:old.p,own:valid?x.own:null,ownQ:valid?x.ownQ:null,ownUsd:valid?x.ownUsd:null,historyEligible:false,owners:valid?owners:[]});
+    }
+    return out;
+}
+function expandedPolDepthPanel(d=data,scope=selectedChain){
+    const initial=expandedPolDepthMap(d,2,'sell',scope);if(initial===null)return '';
+    const e=d.aggregates.pol_depth.expanded,rows=VENUE_DEPTH_BANDS.map(b=>({b,sell:polDepthTotals(expandedPolDepthMap(d,b,'sell',scope)),buy:polDepthTotals(expandedPolDepthMap(d,b,'buy',scope))})),s=rows.find(r=>r.b===2).sell;
+    const count=x=>Number.isSafeInteger(x)&&x>=0,baseCoverage=e.base_inventory_complete===true&&count(e.base_funded_pools)&&count(e.base_matched_pools)&&e.base_matched_pools<=e.base_funded_pools?`${e.base_matched_pools}/${e.base_funded_pools} funded Base wallet pools matched at ±2%`:'Base wallet combined inventory unavailable';
+    const tableRows=side=>table(['Price move','Identified POL GNS','Total GNS · matched pools','Share · matched pools','All modeled CL GNS','Minimum identified share','Matched / modeled'],rows,r=>{const x=r[side];return [esc((side==='sell'?'−':'+')+r.b+'%'),vaultAmount(x.own),vaultAmount(x.total),pct(x.share),vaultAmount(x.measured),pct(x.minimum),esc(x.matched+'/'+x.modeled)];});
+    return panel('Expanded POL contribution to market depth','Configured Safe positions plus team-confirmed Base GNS/USDC liquidity wallet. Each pool-relative modeled denominator is counted once.',kpis(tokenKpi('Identified sell depth · −2%',s.own),kpi('POL share · matched pools',pct(s.share)),kpi('Minimum identified share · modeled CL',pct(s.minimum)),kpi('Matched / modeled pools',s.matched+'/'+s.modeled))+ '<p class="sub">'+esc(scope==='all'?'Four core networks':chain(scope))+' · '+esc(dt(d.observed_at))+' · '+esc(baseCoverage)+'. This is native frictionless pool-relative depth, not executable routed liquidity or total DEX market share. Unmatched and unsupported positions remain unknown; quote currencies are not summed.</p>'+tableRows('sell')+researchDetails('treasury/expanded-pol-buy','Buy-side depth contribution',()=>tableRows('buy'))+researchDetails('treasury/expanded-pol-pools','Pool attribution · −2%',()=>table(['Network / DEX','Pool','Identified wallet roles','Identified GNS','Total modeled GNS','Share'],s.rows,r=>[esc(chain(r.p.chain)+' / '+r.p.venue),assetContractCell(r.p.chain,r.p.address,r.p.address.slice(0,10)+'…'),r.owners.length?esc(r.owners.map(o=>o===provisionalTreasuryAddress?'Base liquidity wallet':'DAO Safe').join(' + ')):'Unavailable',vaultAmount(r.own),vaultAmount(r.total),pct(safeRatio(r.own,r.total,100))])));
+}
 function polDepthHistory(h,band,side,scope='all',period='30d',pins=null){
     const now=Date.parse(h?.current?.observed_at),day=Date.parse(h?.current?.day),days=overviewPeriodDays(period),start=days?day-(days-1)*86400000:-Infinity;
     const keys=[...polDepthPoolMap(h?.current,band,side,scope,pins).entries()].filter(([,r])=>r.historyEligible).map(([k,r])=>[k,r.identity]);
