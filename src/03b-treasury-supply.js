@@ -929,18 +929,37 @@ function dexCustomTargetPanel(profiles,observed,custody){
     return `<div class="dex-custom-target">${controls}<p class="sub">${title} to ${esc('$'+dexPriceText(target))} · ${esc(fmt((target/ref-1)*100,2))}% vs reference · modeled subset, not an executable quote.</p>${kpis(tokenKpi(side==='buy'?'GNS acquired':'GNS sold',d.g,d.modeled+'/'+d.total+' pools modeled'),dollarKpi(side==='buy'?'Quote capital deposited':'Quote capital received',d.usd,'Gross USD, before fees'),kpi('Known custody modeled',c.share===null?'—':pct(c.share),d.already+' pools already beyond target'))}${researchDetails('dex/custom-target-pools','Per-pool amounts & exclusions',()=>table(['Pool','GNS units','Quote units','Asset','Quote USD','Status'],d.rows,r=>[esc(chain(r.pool.chain)+' · '+(r.pool.venue||'DEX')+' · '+(r.pool.pair||r.pool.address)),vaultAmount(r.g),vaultAmount(r.q),esc(dexQuoteAsset(r.pool)),vaultDollar(r.usd),esc(r.status)]))}${researchDetails('dex/custom-target-fees','Fee-inclusive estimate · fixed-fee subset',()=>dexTargetFeeDetails(d,target,side))}</div>`;
 }
 // Ownership attribution is a same-pin principal comparison, not pool custody.
-function dexOwnershipRows(profiles,models=dexInventoryAggregate(profiles,'full').pools){
+// Only allocate the aggregate Base principal when every funded NFT belongs to one pool.
+// A multi-pool wallet needs per-pool principal evidence; never allocate by NFT count.
+function basePolPoolPrincipal(d=data){
+    if(!liquidityWalletConfirmed(d))return null;
+    const base=provisionalTreasuryEvidence(d),combined=combinedPolPrincipal(d),group=combined?.e.lp.find(r=>r.chain==='base'&&r.role==='Protocol-owned liquidity wallet');
+    if(!base.lp||!base.lp.funded||!group||group.gns===null||group.usd===null||Number(base.lp.gns)!==group.gns||base.lp.usd===null||Number(base.lp.usd)!==group.usd||d.aggregates.confirmed_custody.issues?.length!==0)return null;
+    const positions=provisionalPositionRows(d.aggregates.provisional_treasury.lp_positions,base.lp.matched,base.lp.funded);
+    if(!positions||positions.some(p=>arr(d.dex_positions).some(q=>q.chain==='base'&&addressKey(q.manager)===provisionalBaseManager&&/^\d+$/.test(String(q.id))&&BigInt(q.id)===BigInt(p.id))))return null;
+    const pools=new Set(positions.filter(p=>BigInt(p.liquidity)>0n).map(p=>p.pool));
+    if(pools.size!==1)return null;
+    const pin=arr(d.chains).find(p=>p.chain==='base');
+    return {pool:[...pools][0],gns:Number(base.lp.gns),quote:Number(base.lp.usdc),count:base.lp.funded,block:pin.block,hash:pin.block_hash,timestamp:Date.parse(pin.utc)/1000};
+}
+function dexOwnershipRows(profiles,models=dexInventoryAggregate(profiles,'full').pools,includeBase=false){
     const pins=new Map(arr(data.chains).map(r=>[r.chain,r])),positions=arr(data.dex_positions),ids=new Map();
     for(const p of positions){const k=p.chain+'/'+addressKey(p.manager)+'/'+String(p.id);ids.set(k,(ids.get(k)||0)+1);}
-    return models.filter(r=>r.full||r.reserve).map(r=>{
+    const base=includeBase?basePolPoolPrincipal():null, poolCounts=new Map();
+    for(const r of models){const k=r.chain+'/'+addressKey(r.address);poolCounts.set(k,(poolCounts.get(k)||0)+1);}
+    return models.filter(r=>(r.full||r.reserve)&&poolCounts.get(r.chain+'/'+addressKey(r.address))===1).map(r=>{
         const pin=pins.get(r.chain),gns=addressKey(r.gns_token),quote=addressKey(r.quote_token),pool=addressKey(r.address),matched=positions.filter(p=>p.chain===r.chain&&addressKey(p.pool)===pool);
         let pg=0,pq=0,ok=0;const same=pin?.block_hash===r.block_hash&&pin?.block===r.block&&!!pin?.block_hash;
         for(const p of matched){const k=p.chain+'/'+addressKey(p.manager)+'/'+String(p.id),tokens=arr(p.tokens),g=tokens.filter(t=>addressKey(t.token)===gns),q=tokens.filter(t=>addressKey(t.token)===quote),gv=num(g[0]?.principal),qv=num(q[0]?.principal);
             if(!polPrincipalConsistent(p)||!same||!gns||!quote||gns===quote||!addressKey(pin?.configured_treasury)||addressKey(p.owner)!==addressKey(pin.configured_treasury)||!addressKey(p.manager)||p.id==null||ids.get(k)!==1||p.block!==pin.block||p.block_utc!==pin.utc||tokens.length!==2||g.length!==1||q.length!==1||gv===null||qv===null||gv<0||qv<0)continue;
             pg+=gv;pq+=qv;ok++;
         }
-        const valid=ok>0&&ok===matched.length&&pg<=r.g+Math.max(1e-8,r.g*1e-9)&&pq<=r.q+Math.max(1e-8,r.q*1e-9);
-        return {r,matched:matched.length,ok,gns:valid?pg:null,quote:valid?pq:null,remainingGns:valid?Math.max(0,r.g-pg):null,remainingQuote:valid?Math.max(0,r.q-pq):null,share:valid&&r.g>0?100*pg/r.g:null};
+        const within=(g,q)=>Number.isFinite(r.g)&&Number.isFinite(r.q)&&g<=r.g+Math.max(1e-8,r.g*1e-9)&&q<=r.q+Math.max(1e-8,r.q*1e-9);
+        const baseMatched=!!(base&&r.chain==='base'&&pool===base.pool&&gns===provisionalBaseGns&&quote===provisionalBaseUsdc&&same&&r.block===base.block&&r.block_hash===base.hash&&num(r.timestamp)===base.timestamp&&Number.isFinite(base.timestamp)&&r.full&&ok===matched.length&&within(pg+base.gns,pq+base.quote));
+        if(baseMatched){pg+=base.gns;pq+=base.quote;ok+=base.count;}
+        const expected=matched.length+(baseMatched?base.count:0),valid=ok>0&&ok===expected&&within(pg,pq);
+        if(valid){pg=Math.min(pg,r.g);pq=Math.min(pq,r.q);}
+        return {r,matched:expected,ok,baseMatched,gns:valid?pg:null,quote:valid?pq:null,remainingGns:valid?Math.max(0,r.g-pg):null,remainingQuote:valid?Math.max(0,r.q-pq):null,share:valid&&r.g>0?100*pg/r.g:null};
     });
 }
 function dexOwnershipSummary(rows){
@@ -948,8 +967,8 @@ function dexOwnershipSummary(rows){
     return {own,total,den,share:own!==null&&den>0?100*own/den:null,minimum:own!==null&&total>0?100*own/total:null};
 }
 function dexOwnershipPanel(){
-    const rows=dexOwnershipRows(dexPoolProfiles()),verified=rows.filter(r=>r.gns!==null),s=dexOwnershipSummary(rows);
-    return panel(liquidityWalletConfirmed()?'Safe-only vs unattributed LP principal':'Protocol-owned vs other LP principal',(liquidityWalletConfirmed()?'Previous Safe scope only; confirmed Base liquidity wallet is not included. Unattributed principal may therefore include its positions. See Treasury → POL for combined principal and depth. ':'')+'Identified configured-treasury NFT positions at the same chain pin. Address custody is not proof of beneficial ownership. Other principal means not attributed to identified protocol positions; it is not proof of third-party beneficial ownership. Collectibles and contract balances are excluded.',kpis(tokenKpi('Identified POL GNS',s.own,'Matched principal'),kpi('POL share · matched',pct(s.share),'Matched principal only'),kpi('Minimum identified share · modeled',pct(s.minimum),'Unknown ownership remains unknown'))+`<p class="sub">${verified.length}/${rows.length} full-profile pools with comparable identified protocol positions. Pools without matching positions are unknown, not zero ownership.</p>`+table(['Pool','Protocol GNS','Other GNS principal','Protocol GNS share','Protocol quote units','Other quote units','Quote asset','Matched positions'],rows,r=>[esc(chain(r.r.chain)+' · '+(r.r.venue||'DEX')+' · '+(r.r.pair||r.r.address)),vaultAmount(r.gns),vaultAmount(r.remainingGns),r.share===null?'—':pct(r.share),vaultAmount(r.quote),vaultAmount(r.remainingQuote),esc(dexQuoteAsset(r.r)),r.ok+'/'+r.matched]));
+    const profiles=dexPoolProfiles(),rows=dexOwnershipRows(profiles,undefined,true),baseMatched=rows.some(r=>r.baseMatched),verified=rows.filter(r=>r.gns!==null),s=dexOwnershipSummary(rows);
+    return panel(liquidityWalletConfirmed()&&!baseMatched?'Safe-only vs unattributed LP principal':'Protocol-owned vs other LP principal',(liquidityWalletConfirmed()?(baseMatched?'Includes matched confirmed Base liquidity-wallet principal. ':'Previous Safe scope only; confirmed Base liquidity wallet is not included in this modeled selection. Unattributed principal may therefore include its positions. '):'')+'Identified configured-treasury NFT positions at the same chain pin. Address custody is not proof of beneficial ownership. Other principal means not attributed to identified protocol positions; it is not proof of third-party beneficial ownership. Collectibles and contract balances are excluded.',kpis(tokenKpi('Identified POL GNS',s.own,'Matched principal'),kpi('POL share · matched',pct(s.share),'Matched principal only'),kpi('Minimum identified share · modeled',pct(s.minimum),'Unknown ownership remains unknown'))+`<p class="sub">${verified.length}/${rows.length} full-profile pools with comparable identified protocol positions. Pools without matching positions are unknown, not zero ownership.</p>`+table(['Pool','Protocol GNS','Other GNS principal','Protocol GNS share','Protocol quote units','Other quote units','Quote asset','Matched positions'],rows,r=>[esc(chain(r.r.chain)+' · '+(r.r.venue||'DEX')+' · '+(r.r.pair||r.r.address)),vaultAmount(r.gns),vaultAmount(r.remainingGns),r.share===null?'—':pct(r.share),vaultAmount(r.quote),vaultAmount(r.remainingQuote),esc(dexQuoteAsset(r.r)),r.ok+'/'+r.matched]));
 }
 function dexHistoryPoolKey(r){const address=addressKey(r?.address),gns=addressKey(r?.gns_token),quote=addressKey(r?.quote_token);return r?.chain&&address&&gns&&quote&&gns!==quote&&['concentrated_ticks','liquidity_book','constant_product'].includes(r.kind)?[r.chain,address,gns,quote,r.kind].join('/'):null;}
 function dexHistoryMap(day){const map=new Map(),seen=new Set();for(const r of dexScope(arr(day?.pools))){const k=dexHistoryPoolKey(r);if(!k)continue;if(seen.has(k)){map.delete(k);continue;}seen.add(k);map.set(k,r);}return map;}

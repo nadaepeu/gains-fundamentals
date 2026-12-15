@@ -118,3 +118,20 @@ bh.positions[0].id='7';assert.equal(run('combinedPolInventoryHistoryRows(fixture
 ctx.h.rows[0].assets.u.principal=null;assert.equal(run('combinedPolInventoryHistoryRows(fixture,"30d",h)[0].native'),null);ctx.h.rows[0].assets.u.principal='5.000001';
 bh.observed_at=ctx.h.rows[0].observed_at='2026-12-15T10:00:00Z';assert.equal(run('combinedPolInventoryHistoryRows(fixture,"30d",h).length'),0);
 console.log('Combined POL history: exact timestamps, fixed NFT cohort, missing values and dated confirmation passed.');
+
+// Same-pin compact inventory: combine Base only for a unique validated pool.
+const pin=chains.find(p=>p.chain==='base');pin.utc=now;
+ctx.fixture.dex_positions[0].block_utc=now;
+const model={chain:'base',address:pool,gns_token:gns,quote_token:usdc,kind:'concentrated_ticks',block:10,block_hash,timestamp:Date.parse(now)/1000,gns:10,quote:20,quote_usd:20};
+ctx.fixture.aggregates.gns_distribution={dex_principal_inventory:{schema:1,observed_at:now,candidate_pools:2,pools:[model]}};
+const current=ctx.fixture.aggregates.provisional_treasury;
+assert.equal(run('basePolPoolPrincipal().gns'),3);
+assert.equal(run('overviewDexOwnership(true).baseMatched'),true);
+assert.equal(run('overviewDexOwnership(true).gnsOwnership.minimum'),50);
+assert.equal(run('overviewDexOwnership(false).gnsOwnership.minimum'),20);
+current.attribution='team_confirmed_role';assert.equal(run('overviewDexOwnership(true).baseMatched'),true);
+model.timestamp--;assert.equal(run('overviewDexOwnership(true).baseMatched'),false);model.timestamp++;
+model.quote=10;assert.equal(run('overviewDexOwnership(true).baseMatched'),false);model.quote=20;
+ctx.fixture.aggregates.gns_distribution.dex_principal_inventory.pools.push({...model});assert.equal(run('overviewDexOwnership(true).baseMatched'),false);ctx.fixture.aggregates.gns_distribution.dex_principal_inventory.pools.pop();
+current.lp_positions[0].pool='0x'+'9'.repeat(40);assert.equal(run('overviewDexOwnership(true).baseMatched'),false);current.lp_positions[0].pool=pool;
+console.log('Combined POL ownership: exact pin, dated attribution, bounds, duplicate pool, legacy scope passed.');
