@@ -596,3 +596,5 @@
 - [x] 8.43: decode versioned GNS coverage dictionary at split assembly, preserving exact coverage keys and JSON numeric text; legacy shards unchanged. Live verification pending.
 
 - [x] 8.44: defer detailed settlement evidence and daily pair volume outside their consuming routes; Overview uses the verified calendar/daily projection. Full export preserved; live measurements pending.
+
+- v8.45: Narrow market-tab metric profiles; retain DEX historical event evidence on comparison and delisting research routes. No public history removed.

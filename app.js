@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.44';
+const DASHBOARD_VERSION='8.45';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10431,7 +10431,12 @@ const TAB_REQUIRED_FIELDS={
     'trading/settlements':['gns_distribution','position_risk','trader_pnl_periods'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
     'trading/history':['gns_distribution','position_risk','market_history','free_volume_history','trader_pnl_periods'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
-    'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution']
+    'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
+    'distribution/all':['gns_distribution','delisting_watch'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
+    'distribution/cex':['gns_distribution','delisting_watch','dex_liquidity_history'], 'distribution/staking':['gns_distribution'],
+    'distribution/hourly':['gns_distribution'], 'distribution/vault':['gns_distribution','vault_coverage_history','vault_hourly_coverage'],
+    'distribution/capital-migration':['gns_distribution','delisting_watch'],
+    'distribution/delisting':['gns_distribution','delisting_watch','dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history'], 'distribution/delisting-cex':['gns_distribution','delisting_watch'], 'distribution/delisting-dex':['gns_distribution','delisting_watch','dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history']
 };
 function metricsProfile(route=currentRoute()){
     const key=route+'/'+(viewState(route)?.[0]||'');
