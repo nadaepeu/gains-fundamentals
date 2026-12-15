@@ -142,3 +142,27 @@ assert.match(run('feeIdentityReadDetails([readFixture])'),/Yes/);
 assert.equal(run('feeIdentityReadDetails([{...readFixture,identity_read_details:{...readDetails,multicall_resolved:4}}])'),'');
 assert.equal(run('feeIdentityReadDetails([{name:"arbitrum"}])'),'');
 assert.doesNotMatch(run('feeIdentityReadDetails([{...readFixture,identity_read_details:{...readDetails,secret:"private-endpoint"}}])'),/private-endpoint/);
+assert.equal(run(`identityRecentCounts({queue_latest_day_processed:5,queue_latest_day_resolved:3,queue_processed:7,queue_resolved:4})`),'3 / 5');
+assert.equal(run(`identityRecentCounts({queue_latest_day_processed:5,queue_latest_day_resolved:6,queue_processed:7,queue_resolved:7})`),'—');
+
+// New period diagnostics are a partition of chain-days, not inferred zero fees.
+run(`var diagQ={from_utc:'2026-12-02',to_exclusive_utc:'2026-12-09',calendar_days:7};var diagChains=Object.fromEntries(['arbitrum','base','polygon','megaeth'].map(name=>[name,Object.fromEntries(Object.keys(FEE_COMPONENT_LABELS).map(kind=>[kind,{barriers:{no_daily_evidence:7,block_incomplete:0,timestamp_incomplete:0,valuation_incomplete:0,unknown_component:0,complete:0},count_days:0,dated_events:null,valued_events:null,missing_mapping:null,missing_price:null,unknown_reason:null}]))]));var diagRow=diagChains.arbitrum.governance;Object.assign(diagRow,{barriers:{no_daily_evidence:1,block_incomplete:1,timestamp_incomplete:1,valuation_incomplete:1,unknown_component:1,complete:2},count_days:6,dated_events:19,valued_events:8,missing_mapping:8,missing_price:2,unknown_reason:1});var diagR={recovery_periods:{status:'observed_recovery_only',periods:{week:{...diagQ,chains:diagChains}}}};`);
+assert.equal(run('feeRecoveryPeriodRows(diagR,diagQ,"week",7).length'),24);
+const diagnostics=run('feePeriodRecovery(diagR,diagQ,"week",7)');
+assert.match(diagnostics,/Recovery blockers for selected period/);
+assert.match(diagnostics,/8 \/ 19/);
+assert.match(diagnostics,/2 \/ 28/);
+assert.match(diagnostics,/6 \/ 28/);
+assert.match(diagnostics,/not verified historical ABI or economic allocation/);
+assert.equal(run('feePeriodRecovery({},diagQ,"week",7)'), '');
+assert.equal(run('feePeriodRecovery(diagR,{...diagQ,to_exclusive_utc:"2026-12-10"},"week",7)'), '');
+assert.equal(run('diagRow.barriers.complete=3;feePeriodRecovery(diagR,diagQ,"week",7)'), '');
+assert.equal(run('diagRow.barriers.complete=2;diagRow.missing_mapping=9;feePeriodRecovery(diagR,diagQ,"week",7)'), '');
+run('diagRow.missing_mapping=8;diagRow.secret="private-endpoint"');
+assert.doesNotMatch(run('feePeriodRecovery(diagR,diagQ,"week",7)'),/private-endpoint/);
+assert.equal(run('diagRow.count_days=7;feePeriodRecovery(diagR,diagQ,"week",7)'), '');
+assert.equal(run('diagRow.count_days=2;feePeriodRecovery(diagR,diagQ,"week",7)'), '');
+run('diagRow.count_days=6');
+assert.match(src,/researchDetails\('overview\/independent-revenue-coverage','Why is accounting partial\?'/);
+assert.match(src,/researchDetails\('overview\/revenue-coverage','Financial coverage & previous complete periods'/);
+console.log('Period recovery partitions, exact dated-event counts, legacy and malformed data rejection, and separate disclosure keys passed.');

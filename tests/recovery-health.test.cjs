@@ -65,3 +65,9 @@ assert.match(run(`feePriceRecovery([{name:'arbitrum',price_recovery:{requests:3,
 assert.equal(run(`validHistoricalClaimSource({source:'https://coins.llama.fi'})`),true);
 assert.equal(run(`validHistoricalClaimSource({source:'Historical market reference cache (DefiLlama / CoinGecko)',valued_claims:4,price_provider_claim_counts:{coingecko:4}})`),true);
 assert.equal(run(`validHistoricalClaimSource({source:'Historical market reference cache (DefiLlama / CoinGecko)',valued_claims:4,price_provider_claim_counts:{coingecko:3}})`),false);
+assert.equal(run(`claimOracleSummary({oracle_attempted:1,oracle_stored:1,oracle_rejection_counts:{}})`),'1 / 1');
+assert.match(run(`claimOracleSummary({oracle_attempted:1,oracle_stored:0,oracle_rejection_counts:{stale_round:1}})`),/Round older than one hour/);
+assert.equal(run(`claimOracleSummary({oracle_attempted:1,oracle_stored:0,oracle_rejection_counts:{private_host:1}})`),'—');
+assert.equal(run(`validHistoricalClaimSource({source:'Historical DAI reference cache (market / Chainlink)',valued_claims:4,price_provider_claim_counts:{chainlink_oracle:3,coingecko:1}})`),true);
+assert.equal(run(`validHistoricalClaimSource({source:'Historical market reference cache (DefiLlama / CoinGecko)',valued_claims:4,price_provider_claim_counts:{chainlink_oracle:4}})`),false);
+assert.match(run(`historicalProviderSummary({chainlink_oracle:4},4,true,true)`),/Chainlink DAI\/USD: 4/);

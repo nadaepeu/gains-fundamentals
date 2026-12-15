@@ -1,5 +1,9 @@
 # Fundamentals frontend backlog
 
+- 8.35: Add selected-period independent recovery blockers and dated-event gap counts by network and fee type, keeping detailed diagnostics deferred from Overview. Separate provider and independent coverage disclosure keys so both render correctly when expanded. No valuation promotion.
+
+- 8.33: Fix duplicate Treasury asset headings when expanded gross asset evidence is present. Distinguish the previous-scope reference valuation; test expanded and legacy layouts explicitly, including deferred reference rendering. No accounting changes.
+
 - 8.32: Show historical collateral identity aggregate-call efficiency, direct-read failures, reverse conflicts and configured archive preference in fee recovery diagnostics. No change to financial totals or completeness requirements.
 
 - 8.30: Daily market USD estimates include eligible observed days even when other days are count-only; show fixed-model mismatch estimates separately from provider-reconciled USD, per-network day coverage and source-window discrepancy. Never combine unlike estimate models or add estimates to official volume.
@@ -572,3 +576,5 @@
 - [x] 8.29: group identified CEX wallets, DEX pool addresses and expanded custody by participant; expose exact-scope wallet balance changes and Binance 123 sweep subset. Live display validation pending.
 
 - [x] 8.31: report historical reference quote provider requests, chart-seeded keys and source-attributed valued events/claims; preserve legacy receipt valuation compatibility. Live provider recovery pending.
+
+- [x] 8.34: show exact receipt-block DAI oracle recovery and price provenance, plus latest completed-day identity queue diagnostics. Preserve the 8.33 expanded Treasury layout hotfix. Live recovery pending.

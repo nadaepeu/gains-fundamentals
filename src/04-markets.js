@@ -318,7 +318,8 @@ function reviewedPeHistoryPanel(g){
 // Monthly price coverage must reconcile exactly to the complete retained native summary.
 function validHistoricalClaimSource(v){
     if(v?.source==='https://coins.llama.fi')return true;
-    return v?.source==='Historical market reference cache (DefiLlama / CoinGecko)'&&historicalProviderSummary(v.price_provider_claim_counts,v.valued_claims,true)!=='—';
+    const oracle=v?.source==='Historical DAI reference cache (market / Chainlink)';
+    return (oracle||v?.source==='Historical market reference cache (DefiLlama / CoinGecko)')&&historicalProviderSummary(v.price_provider_claim_counts,v.valued_claims,true,oracle)!=='—'&&(!oracle||v.price_provider_claim_counts.chainlink_oracle>0);
 }
 function monthlyClaimValuationEvidence(network){
     const e=developmentFeeEvidence(network),v=e.h?.historical_reference_valuation;
@@ -347,7 +348,7 @@ function historicalClaimValuationPanel(){
         const mark=valid&&v.valued_claims>0?num(v.observed_development_usd):null;
         return {network,claims:valid?v.claims:null,valued:valid?v.valued_claims:null,missing:valid?v.missing_price_claims:null,providers:valid?v.price_provider_claim_counts:null,usd:mark!==null&&mark>=0?mark:null};
     });
-    return panel('Historical development claim valuation','Retained receipt candidates marked using existing historical DAI quotes. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Price coverage','Observed USD subtotal','Valued claims by source'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),r.claims>0?fmt(100*r.valued/r.claims,1)+'%':'—',usd(r.usd),historicalProviderSummary(r.providers,r.valued,true)]));
+    return panel('Historical development claim valuation','Retained receipt candidates marked using historical DAI market quotes or exact receipt-block Chainlink rounds within one hour. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Price coverage','Observed USD subtotal','Valued claims by source'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),r.claims>0?fmt(100*r.valued/r.claims,1)+'%':'—',usd(r.usd),historicalProviderSummary(r.providers,r.valued,true,true)]));
 }
 function reviewedClaimClassificationPanel(){
     const rows=['polygon','arbitrum'].map(network=>{

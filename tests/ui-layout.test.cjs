@@ -361,7 +361,16 @@ assert.match(treasuryPol,/<h1>Treasury<\/h1>/);
 assert.equal(count(treasuryPol,/Protocol assets &amp; GNS exposure/g),1);
 assert.doesNotMatch(treasuryPol,/Protocol-owned GNS · Treasury liquidity/);
 assert.ok(/Estimated total protocol assets|Priced protocol asset subtotal/.test(treasuryPol));
-assert.ok(treasuryPol.search(/Estimated total protocol assets|Priced protocol asset subtotal/)<treasuryPol.indexOf('Own GNS units'));
+const expandedAssetLayout=run('expandedAssetEvidence()!==null');
+if(expandedAssetLayout){
+ assert.match(treasuryPol,/Previous-scope asset and GNS breakdown/);
+ assert.equal(count(treasuryPol,/Estimated total protocol assets|Priced protocol asset subtotal/g),1);
+ assert.ok(treasuryPol.search(/Estimated total protocol assets|Priced protocol asset subtotal/)<treasuryPol.indexOf('Previous-scope asset and GNS breakdown'));
+ assert.match(treasuryPol,/Direct &amp; LP GNS/);
+}else{
+ assert.ok(treasuryPol.search(/Estimated total protocol assets|Priced protocol asset subtotal/)<treasuryPol.indexOf('Own GNS units'));
+ assert.doesNotMatch(treasuryPol,/Previous-scope asset and GNS breakdown/);
+}
 assert.match(treasuryPol,/GNS component breakdown/);
 assert.doesNotMatch(run('protocolAssetsPanel()'),/class="fill accent"/);
 assert.doesNotMatch(treasuryPol,/class="label">Operating wallet GNS<|class="account-summary"/);

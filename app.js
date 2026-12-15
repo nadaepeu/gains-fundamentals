@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.32';
+const DASHBOARD_VERSION='8.35';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1644,7 +1644,7 @@ function expandedAssetHistoryRows(d=data){
 function expandedGrossAssetsPanel(d=data){
     const e=expandedAssetEvidence(d);if(!e)return '';
     const rows=expandedAssetHistoryRows(d),supply=arr(d.aggregates?.supply).find(r=>r.asset==='GNS')?.sum_effective_chain_supply;
-    return panel('Protocol assets & GNS exposure','Expanded configured scope · current snapshot. Gross identified assets, not net equity or unrestricted cash.',kpis(dollarKpi(e.complete?'Estimated gross assets':'Priced asset subtotal',e.subtotal,e.complete?'Six configured components':'Incomplete valuation'),tokenKpi('Direct & LP GNS',e.custody.gns),kpi('Direct & LP GNS / effective supply',pct(safeRatio(e.custody.gns,supply,100))))+table(['Asset component','USD'],Object.entries(expandedAssetLabels),([k,label])=>[esc(label),usd(e.parts[k])])+ '<p class="sub">Includes each direct balance and LP principal once. Collectibles may include removed principal; pending fees are not cash. OC ownership is assumed and shortfalls are not netted. Unknown-ownership OC, native gas, GFARM2 and other unverified positions excluded. GNS exposure here excludes collectibles and OC.</p>'+researchDetails('treasury/expanded-asset-history','Expanded gross assets history',()=>chart('Comparable complete expanded gross assets',rows,r=>r.gross)+table(['Date','Gross assets','Coverage'],rows.slice(-10).reverse(),r=>[esc(r.day),usd(r.gross),r.same?(r.complete?'Complete':'Incomplete'):'Different scope'])+'<p class="sub">Latest observation per day after role confirmation. Missing or changed-scope observations are gaps, not zeros. Balance and price changes are not income.</p>'));
+    return panel('Protocol assets & GNS exposure','Expanded configured scope · current snapshot. Gross identified assets, not net equity or unrestricted cash.',kpis(dollarKpi(e.complete?'Estimated total protocol assets':'Priced protocol asset subtotal',e.subtotal,e.complete?'Six configured components':'Incomplete valuation'),tokenKpi('Direct & LP GNS',e.custody.gns),kpi('Direct & LP GNS / effective supply',pct(safeRatio(e.custody.gns,supply,100))))+table(['Asset component','USD'],Object.entries(expandedAssetLabels),([k,label])=>[esc(label),usd(e.parts[k])])+ '<p class="sub">Includes each direct balance and LP principal once. Collectibles may include removed principal; pending fees are not cash. OC ownership is assumed and shortfalls are not netted. Unknown-ownership OC, native gas, GFARM2 and other unverified positions excluded. GNS exposure here excludes collectibles and OC.</p>'+researchDetails('treasury/expanded-asset-history','Expanded gross assets history',()=>chart('Comparable complete expanded gross assets',rows,r=>r.gross)+table(['Date','Gross assets','Coverage'],rows.slice(-10).reverse(),r=>[esc(r.day),usd(r.gross),r.same?(r.complete?'Complete':'Incomplete'):'Different scope'])+'<p class="sub">Latest observation per day after role confirmation. Missing or changed-scope observations are gaps, not zeros. Balance and price changes are not income.</p>'));
 }
 function expandedPolPrincipalPanel(d=data){
     const e=expandedCustodyEvidence(d);if(!e)return '';
@@ -1890,9 +1890,9 @@ function provisionalTreasurySummary(effectiveSupply){
 }
 function protocolAssetsPanel(){
     const expanded=expandedGrossAssetsPanel();
-    return expanded?expanded+researchDetails('treasury/legacy-asset-scope','Previous asset scope (reference only; do not add)',()=>legacyProtocolAssetsPanel()):legacyProtocolAssetsPanel();
+    return expanded?expanded+researchDetails('treasury/legacy-asset-scope','Previous asset scope (reference only; do not add)',()=>legacyProtocolAssetsPanel(true)):legacyProtocolAssetsPanel();
 }
-function legacyProtocolAssetsPanel(){
+function legacyProtocolAssetsPanel(reference=false){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();
     const {combined,missing,partial}=currentPricedAssets();
     const valuationNote=partial?'Priced subtotal · incomplete valuation'+(missing.length?' · unpriced: '+missing.map(t=>chain(t.chain)+' '+t.symbol+' ('+fmt(t.amount,4)+')').join(', '):''):'';
@@ -1910,8 +1910,8 @@ function legacyProtocolAssetsPanel(){
         `<p class="sub">Validated OC coverage: ${oc.covered}/${oc.count} standard vaults · OC of unknown ownership (excluded): ${usd(oc.unknown)} · Standard vault shortfalls (not netted): ${usd(oc.shortfall)}</p>`+
         `<h3>Calculation, ownership and exclusions</h3><p>${esc(pa.scope||'Wallet balances + DEX principal and collectibles + pending governance fees + positive standard-vault OC. gBTCUSD and gUSDm OC excluded because ownership is not established. Address-held LP positions are reported separately.')}</p><p>Vault OC ownership is a research assumption. Monetary OC requires a validated reward-inclusive capital basis; unverified amounts are excluded from priced subtotals. Pending governance fees and LP claims are not liquid cash. Collectibles are not necessarily earned fees. LP claims are already within DEX pool custody; never add them to market inventory. User staking custody, unpriced native currencies and other unverified DeFi positions are excluded. The total includes priced ERC-20 holdings of the operating wallet, assuming no overlap with assets already included. Operating wallet role confirmed on Arbitrum; MegaETH USDm balance attributed to protocol by maintainer; other network roles unverified. Confirmed treasury gUSDm redemption claims are added once to the current estimate, not to OC. The historical gross asset series excludes these claims for comparability. Missing components are not assumed to be zero.</p>`+
         `<p class="sub"><a href="#treasury">Treasury balances &amp; asset history</a> · <a href="#vaults">Vault collateralization</a> · <a href="#sources">Pinned block &amp; pricing evidence</a> · ${link('https://gains.trade/vaults','Official vaults')}</p>`;
-    return panel('Protocol assets & GNS exposure',description,
-        `<div class="protocol-assets-unified"><div class="protocol-assets-hero"><span class="sub">${partial?'Priced protocol asset subtotal':'Estimated total protocol assets'}</span><div class="valuehero">${vaultDollar(combined)}</div><p class="sub">Total including operating wallet · ${vault===null?'vault claim unavailable · ':''}${esc(dt(data.observed_at))}${partial?' · '+esc(valuationNote):''}</p></div>`+
+    return panel(reference?'Previous-scope asset and GNS breakdown':'Protocol assets & GNS exposure',reference?'Reference only: narrower accounting scope. Do not add to the expanded total. '+description:description,
+        `<div class="protocol-assets-unified"><div class="protocol-assets-hero"><span class="sub">${reference?(partial?'Previous-scope priced subtotal':'Previous-scope estimated assets'):(partial?'Priced protocol asset subtotal':'Estimated total protocol assets')}</span><div class="valuehero">${vaultDollar(combined)}</div><p class="sub">Total including operating wallet · ${vault===null?'vault claim unavailable · ':''}${esc(dt(data.observed_at))}${partial?' · '+esc(valuationNote):''}</p></div>`+
         kpis(tokenKpi('Own GNS units',g.combined.units,'Gross asset scope'),kpi('Own GNS USD',usd(g.combined.usd)),kpi('GNS share of assets',pct(safeRatio(g.combined.usd,combined,100)),partial?'Share of priced subtotal':'USD composition'),kpi('Own GNS / effective supply',pct(supplyShare),`${supplyBasis} · ${gnsLabel(effectiveSupply)}`,'Estimated own GNS units divided by effective GNS supply, excluding identified burn sinks. Effective supply is a proxy for circulation, not verified circulating supply. Includes assumed standard-vault OC; missing or inconsistent inputs are not treated as zero.'),kpi('GNS deployed in LPs · share',pct(lpShare),'Of verified wallet & LP GNS'))+
         '<div class="protocol-assets-composition"><div><h3>Asset composition · USD</h3>'+protocolAssetBars(dollars,usd)+'</div><div><h3>GNS component breakdown</h3>'+protocolAssetBars(gns.map(r=>[r.label,r.units]),gnsLabel)+'</div></div>'+
         `<div class="protocol-assets-liquidity"><span>Wallet &amp; LP GNS <strong>${esc(gnsLabel(walletLp))}</strong></span><span>In-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.inRange:null))}</strong></span><span>Out-of-range LP <strong>${esc(gnsLabel(lp.positionReads?lp.outRange:null))}</strong></span><span>Range unknown <strong>${esc(gnsLabel(lp.positionReads?lp.unknownRange:null))}</strong></span><span>${partial?'Other priced assets':'Other assets'} <strong>${esc(usd(other))}</strong></span></div>`+
@@ -2824,7 +2824,7 @@ function referencePeriodComparison(r,g,day,p){
     const amount=k=>Number.isSafeInteger(count(k))&&count(k)>0&&count(k)<=days?observedFeeAmount(q[k]):null;
     const provider=k=>n!==null&&g.market_data_coverage?.[k]?.last_day===day&&g[k+'_coverage_'+p]===n&&typeof g[k+'_'+p]==='number'&&Number.isFinite(g[k+'_'+p])&&g[k+'_'+p]>=0?g[k+'_'+p]:null;
     const rows=[['Trading fees','fees'],['Protocol revenue','revenue']];
-    return '<h3>Independent vs DeFiLlama · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(q.from_utc)+' to '+esc(day)+' (inclusive). '+(n===null?'Retained dated observations only; provider lifetime is not comparable. ':'')+'Observed days are not verified complete days.</p>'+referenceFinancialBlocks(rows.map(([label,k])=>[label,provider(k),amount(k),amount(k)===null?'Observed days unknown':count(k)+' / '+days+' observed days · not verified complete']))+feePeriodCoverage(q,days)+'<p class="sub">Reference accounting only; ApeChain excluded. No verified protocol revenue, discrepancy or valuation multiple.</p>';
+    return '<h3>Independent vs DeFiLlama · '+esc(overviewPeriodLabel(p))+'</h3><p class="sub">'+esc(q.from_utc)+' to '+esc(day)+' (inclusive). '+(n===null?'Retained dated observations only; provider lifetime is not comparable. ':'')+'Observed days are not verified complete days.</p>'+referenceFinancialBlocks(rows.map(([label,k])=>[label,provider(k),amount(k),amount(k)===null?'Observed days unknown':count(k)+' / '+days+' observed days · not verified complete']))+feePeriodCoverage(q,days)+feePeriodRecovery(r,q,key,days)+'<p class="sub">Reference accounting only; ApeChain excluded. No verified protocol revenue, discrepancy or valuation multiple.</p>';
 }
 function independentRevenueHistory(r,day){
     const h=r?.reference_history;
@@ -2884,6 +2884,10 @@ function feeComponentCounts(x,k){
     const c=x.component_coverage?.[k];
     return Number.isSafeInteger(c?.observed_events)&&Number.isSafeInteger(c?.valued_events)&&c.valued_events>=0&&c.observed_events>=c.valued_events?c:null;
 }
+function identityRecentCounts(q){
+    const p=q?.queue_latest_day_processed,r=q?.queue_latest_day_resolved;
+    return Number.isSafeInteger(p)&&Number.isSafeInteger(r)&&r>=0&&r<=p&&p<=q.queue_processed&&r<=q.queue_resolved?fmt(r,0)+' / '+fmt(p,0):'—';
+}
 function feeIdentityRecovery(rows){
     const keys=['queue_budget','queue_selected','queue_processed','queue_resolved','queue_unresolved_attempted','rpc_attempts'];
     const parsed=rows.map(x=>{
@@ -2892,7 +2896,7 @@ function feeIdentityRecovery(rows){
         return {...x,q:v.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=2000)&&budget>=1&&budget<=1000&&attempts<=budget&&resolved+unresolved<=processed&&processed<=selected&&selected<=2*budget?q:null};
     });
     if(!parsed.some(x=>x.q))return '';
-    return '<h4>Identity recovery · latest run</h4>'+table(['Network','Processed / selected','Resolved','Still unresolved¹','RPC calls / budget'],parsed,x=>[esc(chain(x.name)),...(x.q?[fmt(x.q.queue_processed,0)+' / '+fmt(x.q.queue_selected,0),fmt(x.q.queue_resolved,0),fmt(x.q.queue_unresolved_attempted,0),fmt(x.q.rpc_attempts,0)+' / '+fmt(x.q.queue_budget,0)]:['—','—','—','—'])])+'<p class="sub">Distinct block/index keys across both retained indexes, not fee events. ¹ Attempted but unresolved in this run.</p>';
+    return '<h4>Identity recovery · latest run</h4>'+table(['Network','Processed / selected','Resolved','Still unresolved¹','RPC calls / budget','Latest day resolved / processed','Queue priority'],parsed,x=>[esc(chain(x.name)),...(x.q?[fmt(x.q.queue_processed,0)+' / '+fmt(x.q.queue_selected,0),fmt(x.q.queue_resolved,0),fmt(x.q.queue_unresolved_attempted,0),fmt(x.q.rpc_attempts,0)+' / '+fmt(x.q.queue_budget,0),identityRecentCounts(x.q),[0,1].includes(x.q.queue_recent_priority)?(x.q.queue_recent_priority?'Latest completed day':'Normal fairness'):'—']:['—','—','—','—','—','—'])])+'<p class="sub">Distinct block/index keys across both retained indexes, not fee events. ¹ Attempted but unresolved in this run. Hourly recovery prioritizes dated events from the latest completed UTC day in three of four scheduled UTC hour slots; the fourth keeps normal fair ordering. Day completeness is not implied.</p>';
 }
 function feeIdentityReadDetails(rows){
     const keys=['multicall_enabled','configured_archive_preferred','multicall_requests','multicall_failures','multicall_resolved','multicall_valid_words','multicall_direct_candidates','direct_read_failed','direct_reverse_unresolved','direct_reverse_conflict','index_read_failed','decimals_read_failed','incomplete_candidate_set','archive_deferred'];
@@ -2913,8 +2917,8 @@ function quoteRejectionSummary(q,expected){
     const entries=Object.entries(q);if(!entries.every(([k,v])=>Object.hasOwn(historicalQuoteReasons,k)&&Number.isSafeInteger(v)&&v>=0)||entries.reduce((n,[,v])=>n+v,0)!==expected)return '—';
     return expected===0?'None':esc(entries.filter(([,v])=>v>0).map(([k,v])=>historicalQuoteReasons[k]+': '+fmt(v,0)).join(' · '));
 }
-function historicalProviderSummary(q,expected=null,allowLegacy=false){
-    const labels={defillama:'DefiLlama',coingecko:'CoinGecko',...(allowLegacy?{legacy_cache:'Legacy cache'}:{})};
+function historicalProviderSummary(q,expected=null,allowLegacy=false,allowOracle=false){
+    const labels={defillama:'DefiLlama',coingecko:'CoinGecko',...(allowLegacy?{legacy_cache:'Legacy cache'}:{}),...(allowOracle?{chainlink_oracle:'Chainlink DAI/USD'}:{})};
     if(!q||typeof q!=='object'||Array.isArray(q))return '—';
     const pairs=Object.entries(q);if(!pairs.every(([k,v])=>Object.hasOwn(labels,k)&&Number.isSafeInteger(v)&&v>=0))return '—';
     const sum=pairs.reduce((n,[,v])=>n+v,0);if(!Number.isSafeInteger(sum)||(expected!==null&&(!Number.isSafeInteger(expected)||expected<0||sum!==expected)))return '—';
@@ -2941,6 +2945,32 @@ function feePeriodCoverage(q,days){
     const rows=Object.entries(FEE_COMPONENT_LABELS).map(([k,label])=>({label,c:cov.components?.[k]}));
     const valid=c=>Number.isSafeInteger(c?.chain_days_with_amount)&&Number.isSafeInteger(c?.chain_days_complete_signatures)&&c.chain_days_complete_signatures>=0&&c.chain_days_with_amount>=c.chain_days_complete_signatures&&c.chain_days_with_amount<=expected;
     return researchDetails('revenue/period-coverage','Coverage by fee type',table(['Fee type','Chain-days with amount','Fully valued signature days'],rows,({label,c})=>[esc(label),valid(c)?esc(c.chain_days_with_amount+' / '+expected):'—',valid(c)?esc(c.chain_days_complete_signatures+' / '+expected):'—'])+'<p class="sub">Four core chains × calendar days. Complete supported signatures do not establish complete historical ABI or economic allocation.</p>');
+}
+// A chain-day has one first blocking stage; dated event counts are a separate basis.
+const FEE_RECOVERY_BARRIERS=['no_daily_evidence','block_incomplete','timestamp_incomplete','valuation_incomplete','unknown_component','complete'];
+function feeRecoveryPeriodRows(r,q,key,days){
+    const source=r?.recovery_periods,p=source?.periods?.[key],names=['arbitrum','base','polygon','megaeth'];
+    if(source?.status!=='observed_recovery_only'||!Number.isSafeInteger(days)||days<=0||p?.calendar_days!==days||p.from_utc!==q?.from_utc||p.to_exclusive_utc!==q?.to_exclusive_utc)return null;
+    const safe=n=>Number.isSafeInteger(n)&&n>=0;
+    const rows=[];
+    for(const name of names)for(const [kind,label] of Object.entries(FEE_COMPONENT_LABELS)){
+        const x=p.chains?.[name]?.[kind],b=x?.barriers;
+        if(!b||!FEE_RECOVERY_BARRIERS.every(k=>safe(b[k])&&b[k]<=days)||FEE_RECOVERY_BARRIERS.reduce((sum,k)=>sum+b[k],0)!==days||!safe(x.count_days)||x.count_days>days-b.no_daily_evidence||x.count_days<b.complete+b.valuation_incomplete)return null;
+        const counts=['dated_events','valued_events','missing_mapping','missing_price','unknown_reason'].map(k=>x[k]);
+        const available=x.count_days>0&&counts.every(safe)&&counts[1]<=counts[0]&&counts[2]<=counts[0]&&counts[3]<=counts[0]&&counts[4]<=counts[0]&&counts[2]+counts[3]+counts[4]===counts[0]-counts[1];
+        if(!available&&!counts.every(v=>v===null))return null;
+        rows.push({name,kind,label,b,x,available});
+    }
+    return rows;
+}
+function feePeriodRecovery(r,q,key,days){
+    const rows=feeRecoveryPeriodRows(r,q,key,days);if(!rows)return '';
+    const count=v=>v===null?'—':fmt(v,0);
+    const subset=rows.filter(x=>x.kind==='governance'||x.kind==='gns_otc');
+    const total=(xs,f)=>{const n=xs.reduce((a,x)=>a+f(x),0);return Number.isSafeInteger(n)?n:null;};
+    const summary=['governance','gns_otc'].map(k=>{const xs=subset.filter(x=>x.kind===k),valid=xs.filter(x=>x.available);return {label:FEE_COMPONENT_LABELS[k],complete:total(xs,x=>x.b.complete),counts:valid.length?['valued_events','dated_events','missing_mapping','missing_price','unknown_reason'].map(f=>total(valid,x=>x.x[f])):null,days:total(valid,x=>x.x.count_days)};});
+    const eventPair=(v,d)=>v===null||d===null?'—':count(v)+' / '+count(d);
+    return researchDetails('revenue/period-recovery','Recovery blockers for selected period',()=>'<h4>Revenue-proxy components</h4>'+table(['Fee type','Complete signature chain-days','Valued / dated events','Missing mapping','Missing price','Unknown reason','Chain-days with usable counts'],summary,x=>[esc(x.label),count(x.complete)+' / '+fmt(days*4,0),x.counts?eventPair(x.counts[0],x.counts[1]):'—',...([2,3,4].map(i=>count(x.counts?.[i]??null))),count(x.days)+' / '+fmt(days*4,0)])+'<p class="sub">Dated retained events only. Counts exclude undated and unobserved events; missing price/mapping counts are not dollar values. An unknown reason is not assumed to be a missing mapping or price.</p><h4>First blocking stage by network and fee type</h4>'+table(['Network','Fee type','No daily evidence','Block coverage','Timestamp coverage','Valuation','Unknown component','Complete'],rows,x=>[esc(chain(x.name)),esc(x.label),...FEE_RECOVERY_BARRIERS.map(k=>count(x.b[k]))])+'<p class="sub">Exactly one stage per chain-day, in upstream dependency order. Each row partitions '+fmt(days,0)+' completed calendar days. Complete means supported-signature evidence only, not verified historical ABI or economic allocation.</p><h4>Dated-event valuation gaps by network and fee type</h4>'+table(['Network','Fee type','Days with counts','Valued / dated','Missing mapping','Missing price','Unknown reason'],rows,({name,label,x,available})=>[esc(chain(name)),esc(label),count(x.count_days)+' / '+fmt(days,0),available?eventPair(x.valued_events,x.dated_events):'—',...['missing_mapping','missing_price','unknown_reason'].map(k=>available?count(x[k]):'—')])+'<p class="sub">No independent proxy is promoted to a valuation multiple. Historical provider coverage and verified allocation remain separate requirements.</p>');
 }
 function hourlyRevenueCheckpointNote(r){
     const q=r?.hourly_checkpoint, allowed=['arbitrum','base','polygon','megaeth'];
@@ -3027,7 +3057,7 @@ function overviewOwnRevenuePanel(p){
     const w=overviewOwnRevenue(p);if(!w)return '';
     const describe=x=>x?x.v+'/'+w.expected+' chain-days with amounts; '+x.n+'/'+w.expected+' fully valued supported signatures':'Coverage unavailable';
     const labels={governance:'Governance',vault:'Vault',gns_otc:'GNS OTC',referral:'Referral',trigger:'Trigger',borrowing:'Borrowing'};
-    return '<div class="overview-financial-availability"><p><strong>Independent on-chain accounting · '+esc(overviewPeriodLabel(p))+'</strong></p>'+kpis(kpi('Observed revenue proxy',compact(w.revenue),w.count+'/'+w.days+' calendar days · allocation unverified'),kpi('Observed fee proxy',compact(w.fees),w.feeCount+'/'+w.days+' calendar days · completeness unverified'),kpi('Verified protocol revenue','—','Allocation and completeness unverified'))+'<p class="sub">Calendar days with any observation do not establish complete network or component coverage. Governance: '+esc(describe(w.governance))+' · GNS OTC: '+esc(describe(w.otc))+'. Excluded from P / revenue and peer rankings.</p>'+researchDetails('overview/revenue-coverage','Why is accounting partial?',()=>table(['Component','Chain-days with amounts','Complete supported signatures','No amount available'],w.components,r=>[esc(labels[r.key]),r.v===null?'—':r.v+'/'+w.expected,r.n===null?'—':r.n+'/'+w.expected,r.v===null?'—':fmt(w.expected-r.v,0)])+'<p class="sub">Four core chains × completed calendar days. Complete supported signatures require complete block and timestamp coverage and valuation of all observed events. A missing amount is not zero; full supported-signature coverage does not establish complete economic fee allocation.</p>')+'<p class="sub"><a href="#markets/financials">Independent accounting evidence →</a></p></div>';
+    return '<div class="overview-financial-availability"><p><strong>Independent on-chain accounting · '+esc(overviewPeriodLabel(p))+'</strong></p>'+kpis(kpi('Observed revenue proxy',compact(w.revenue),w.count+'/'+w.days+' calendar days · allocation unverified'),kpi('Observed fee proxy',compact(w.fees),w.feeCount+'/'+w.days+' calendar days · completeness unverified'),kpi('Verified protocol revenue','—','Allocation and completeness unverified'))+'<p class="sub">Calendar days with any observation do not establish complete network or component coverage. Governance: '+esc(describe(w.governance))+' · GNS OTC: '+esc(describe(w.otc))+'. Excluded from P / revenue and peer rankings.</p>'+researchDetails('overview/independent-revenue-coverage','Why is accounting partial?',()=>table(['Component','Chain-days with amounts','Complete supported signatures','No amount available'],w.components,r=>[esc(labels[r.key]),r.v===null?'—':r.v+'/'+w.expected,r.n===null?'—':r.n+'/'+w.expected,r.v===null?'—':fmt(w.expected-r.v,0)])+'<p class="sub">Four core chains × completed calendar days. Complete supported signatures require complete block and timestamp coverage and valuation of all observed events. A missing amount is not zero; full supported-signature coverage does not establish complete economic fee allocation.</p>')+'<p class="sub"><a href="#markets/financials">Independent accounting evidence →</a></p></div>';
 }
 function overviewPreviousMultiple(g,p,availability){
     const days=overviewPeriodDays(p),cap=num(g.market_cap),ref=availability.find(x=>x.key==='revenue')?.reference;
@@ -7049,7 +7079,8 @@ function reviewedPeHistoryPanel(g){
 // Monthly price coverage must reconcile exactly to the complete retained native summary.
 function validHistoricalClaimSource(v){
     if(v?.source==='https://coins.llama.fi')return true;
-    return v?.source==='Historical market reference cache (DefiLlama / CoinGecko)'&&historicalProviderSummary(v.price_provider_claim_counts,v.valued_claims,true)!=='—';
+    const oracle=v?.source==='Historical DAI reference cache (market / Chainlink)';
+    return (oracle||v?.source==='Historical market reference cache (DefiLlama / CoinGecko)')&&historicalProviderSummary(v.price_provider_claim_counts,v.valued_claims,true,oracle)!=='—'&&(!oracle||v.price_provider_claim_counts.chainlink_oracle>0);
 }
 function monthlyClaimValuationEvidence(network){
     const e=developmentFeeEvidence(network),v=e.h?.historical_reference_valuation;
@@ -7078,7 +7109,7 @@ function historicalClaimValuationPanel(){
         const mark=valid&&v.valued_claims>0?num(v.observed_development_usd):null;
         return {network,claims:valid?v.claims:null,valued:valid?v.valued_claims:null,missing:valid?v.missing_price_claims:null,providers:valid?v.price_provider_claim_counts:null,usd:mark!==null&&mark>=0?mark:null};
     });
-    return panel('Historical development claim valuation','Retained receipt candidates marked using existing historical DAI quotes. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Price coverage','Observed USD subtotal','Valued claims by source'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),r.claims>0?fmt(100*r.valued/r.claims,1)+'%':'—',usd(r.usd),historicalProviderSummary(r.providers,r.valued,true)]));
+    return panel('Historical development claim valuation','Retained receipt candidates marked using historical DAI market quotes or exact receipt-block Chainlink rounds within one hour. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Price coverage','Observed USD subtotal','Valued claims by source'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),r.claims>0?fmt(100*r.valued/r.claims,1)+'%':'—',usd(r.usd),historicalProviderSummary(r.providers,r.valued,true,true)]));
 }
 function reviewedClaimClassificationPanel(){
     const rows=['polygon','arbitrum'].map(network=>{
@@ -8443,9 +8474,16 @@ function recoveryDevelopmentPanel(p){
     const rows=['arbitrum','polygon'].map(c=>{const hits=candidates.filter(r=>r?.chain===c);return hits.length===1?hits[0]:{chain:c};});
     return panel('Development fee discovery recovery','Explicit historical DAI discovery targets, not complete development expenditure or payroll.',table(['Network','Reviewed / requested blocks','Coverage','Remaining blocks','Net reviewed change'],rows,r=>{const n=['observed','compared'].includes(r.status)&&Number.isSafeInteger(r.reviewed_blocks)&&Number.isSafeInteger(r.requested_blocks)?historicalCountPair(r.reviewed_blocks,r.requested_blocks):null;return [esc(chain(r.chain)),n?fmt(n.covered,0)+' / '+fmt(n.requested,0):'—',n?fmt(n.pct,2)+'%':'—',n?fmt(n.missing,0):'—',n&&r.status==='compared'&&Number.isSafeInteger(r.net_reviewed_blocks)&&Math.abs(r.net_reviewed_blocks)<=n.requested?fmt(r.net_reviewed_blocks,0):'—'];}));
 }
+function claimOracleSummary(r){
+    const a=r?.oracle_attempted,b=r?.oracle_stored,q=r?.oracle_rejection_counts;
+    const labels={rpc_unavailable:'RPC unavailable',receipt_pin_mismatch:'Receipt pin mismatch',invalid_feed_identity:'Invalid feed identity',invalid_round:'Invalid round',stale_round:'Round older than one hour'};
+    if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||b<0||b>a||a>1||!q||typeof q!=='object'||Array.isArray(q))return '—';
+    const pairs=Object.entries(q);if(!pairs.every(([k,v])=>Object.hasOwn(labels,k)&&Number.isSafeInteger(v)&&v>=0)||pairs.reduce((n,[,v])=>n+v,0)!==a-b)return '—';
+    return fmt(b,0)+' / '+fmt(a,0)+(a>b?' · '+esc(pairs.filter(([,v])=>v).map(([k,v])=>labels[k]+': '+fmt(v,0)).join(' · ')):'');
+}
 function claimPriceRecoveryPanel(p){
     const candidates=arr(p?.claim_price_runs?.rows), rows=['arbitrum','polygon'].map(c=>{const hits=candidates.filter(r=>r?.chain===c);return hits.length===1?hits[0]:{chain:c};});
-    return panel('Historical claim price recovery','Last completed local recovery only; not evidence of failed or interrupted runs. Stored counts refer to requested keys; chart-seeded keys are additional previously empty cache entries. CoinGecko Demo access is limited to 365 days.',table(['Network','Status','Completed','Attempted','Stored','Providers','Chart-seeded keys','Covered / total timestamps','Missing','Budget reached','Quote rejections'],rows,r=>{const valid=r.status==='completed_observed'&&typeof r.completed_at==='string'&&Number.isFinite(Date.parse(r.completed_at))&&['attempted','stored','total_timestamps','missing_timestamps'].every(k=>Number.isSafeInteger(r[k])&&r[k]>=0)&&r.stored<=r.attempted&&r.missing_timestamps<=r.total_timestamps&&typeof r.time_budget_reached==='boolean';return [esc(chain(r.chain)),valid?'Completed':r.status==='invalid_or_unavailable'?'Unavailable':'Not observed',valid?esc(dt(r.completed_at)):'—',valid?fmt(r.attempted,0):'—',valid?fmt(r.stored,0):'—',valid?historicalProviderSummary(r.provider_requests,r.attempted):'—',valid&&Number.isSafeInteger(r.chart_seeded_keys)&&r.chart_seeded_keys>=0?fmt(r.chart_seeded_keys,0):'—',valid?fmt(r.total_timestamps-r.missing_timestamps,0)+' / '+fmt(r.total_timestamps,0):'—',valid?fmt(r.missing_timestamps,0):'—',valid?yes(r.time_budget_reached):'—',valid?quoteRejectionSummary(r.rejection_counts,r.attempted-r.stored):'—'];}));
+    return panel('Historical claim price recovery','Last completed local recovery only; not evidence of failed or interrupted runs. Stored counts refer to requested keys; chart-seeded keys are additional previously empty cache entries. CoinGecko Demo access is limited to 365 days. Exact receipt-block Chainlink rounds are a separate fallback in alternating hourly slots when archive RPC is configured; market request counts exclude oracle attempts.',table(['Network','Status','Completed','Attempted','Stored','Providers','Chart-seeded keys','Oracle stored / attempted','Covered / total timestamps','Missing','Budget reached','Quote rejections'],rows,r=>{const valid=r.status==='completed_observed'&&typeof r.completed_at==='string'&&Number.isFinite(Date.parse(r.completed_at))&&['attempted','stored','total_timestamps','missing_timestamps'].every(k=>Number.isSafeInteger(r[k])&&r[k]>=0)&&r.stored<=r.attempted&&r.missing_timestamps<=r.total_timestamps&&typeof r.time_budget_reached==='boolean';return [esc(chain(r.chain)),valid?'Completed':r.status==='invalid_or_unavailable'?'Unavailable':'Not observed',valid?esc(dt(r.completed_at)):'—',valid?fmt(r.attempted,0):'—',valid?fmt(r.stored,0):'—',valid?historicalProviderSummary(r.provider_requests,r.attempted):'—',valid&&Number.isSafeInteger(r.chart_seeded_keys)&&r.chart_seeded_keys>=0?fmt(r.chart_seeded_keys,0):'—',valid?claimOracleSummary(r):'—',valid?fmt(r.total_timestamps-r.missing_timestamps,0)+' / '+fmt(r.total_timestamps,0):'—',valid?fmt(r.missing_timestamps,0):'—',valid?yes(r.time_budget_reached):'—',valid?quoteRejectionSummary(r.rejection_counts,r.attempted-r.stored):'—'];}));
 }
 function recoveryWorkerPanel(){
     const p=a().recovery_health;
