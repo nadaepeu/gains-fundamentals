@@ -90,3 +90,18 @@ ctx.fixture.observed_at=now;custody.observed_at=now;expanded.observed_at=now;
 ctx.fixture.aggregates.expanded_asset_history={schema:1,policy,days:[{day:'2026-12-15',observed_at:oldStamp,basis,components,complete:true,custody_complete:true},{day:'2026-12-16',observed_at:'2026-12-16T12:00:00Z',basis:'b'.repeat(64),components,complete:true,custody_complete:true}]};
 assert.deepEqual(JSON.parse(run('JSON.stringify(expandedAssetHistoryRows().map(r=>r.gross))')),[193,null,193]);
 console.log('Expanded custody: scoped role, pin, missing prices, duplicate and recomputed subtotals passed.');
+
+// Complete manager inventory plus same-pin Base group, exact six-decimal sum.
+const manager='0x'+'3'.repeat(40),pool='0x'+'4'.repeat(40),wallet=roles.find(r=>r.category==='liquidity').address;
+for(const c of chains)c.dex_managers=[{manager,complete:true,count:c.chain==='base'?1:0}];
+ctx.fixture.summary={nfts:1};
+ctx.fixture.dex_positions=[{chain:'base',owner:safe,manager,id:'1',block:10,pool,tokens:[{token:gns,principal:'2',collectible:'0'},{token:usdc,principal:'5.000001',collectible:'1.000002'}]}];
+ctx.fixture.aggregates.provisional_treasury={schema:1,chain:'base',address:wallet,attribution:'pending_confirmation',block:10,block_hash,lp_manager:'0x03a520b32c04bf3beef7beb72e919cf822ed34f1',lp_nft_count:'1',lp_principal:{complete:true,observed:1,matched:1,funded:1,gns:'3',usdc:'7.000003',usd:'7'},lp_positions:[{id:'2',pool,liquidity_raw:'10',legs:[{token:usdc,stored_raw:'0',collectible_raw:'2000003',fee_lower_raw:'2000003',fee_upper_raw:'2000003'},{token:gns,stored_raw:'0',collectible_raw:'0',fee_lower_raw:'0',fee_upper_raw:'0'}]}]};
+assert.equal(run('combinedPolTokenInventory().native'),12000004n);
+assert.equal(run('combinedPolTokenInventory().collectible'),3000005n);
+assert.equal(run('combinedPolTokenInventory().bridged'),0n);
+ctx.fixture.dex_positions[0].tokens[1].principal=null;assert.equal(run('combinedPolTokenInventory().native'),null);ctx.fixture.dex_positions[0].tokens[1].principal='5.000001';
+ctx.fixture.aggregates.provisional_treasury.lp_principal.gns='4';assert.equal(run('combinedPolTokenInventory().native'),null);ctx.fixture.aggregates.provisional_treasury.lp_principal.gns='3';
+ctx.fixture.aggregates.provisional_treasury.lp_positions[0].legs[0].collectible_raw=null;assert.equal(run('combinedPolTokenInventory().collectible'),null);assert.equal(run('combinedPolTokenInventory().native'),12000004n);
+chains[0].dex_managers[0].complete=false;assert.equal(run('combinedPolTokenInventory().native'),null);
+console.log('Combined POL USDC: exact sums, separate collectibles, unknown evidence and manager coverage passed.');

@@ -1301,10 +1301,27 @@ function combinedPolPrincipal(d=data){
     const gns=e.lp.length===5&&e.lp.every(r=>r.gns!==null)?sum(...e.lp.map(r=>r.gns)):null;
     return {e,gns};
 }
+// Native USDC and USDC.e remain separate. Only combine fully read Safe and
+// confirmed Base GNS-pair inventories; missing amounts cannot imply zero.
+function combinedPolTokenInventory(d=data){
+    const combined=combinedPolPrincipal(d);if(!combined)return null;
+    const g=treasuryGnsLiquidity(d),u=polUsdcInventory(d),base=provisionalTreasuryEvidence(d),group=combined.e.lp.find(r=>r.role==='Protocol-owned liquidity wallet');
+    const core=['arbitrum','base','megaeth','polygon'],pins=arr(d.chains).filter(c=>core.includes(c.chain));
+    const safeComplete=g.lpComplete&&pins.length===4&&pins.every(c=>g.managerScope.some(m=>m.chain===c.chain&&m.status==='read'))&&g.rows.every(r=>core.includes(r.position.chain));
+    const safeAmount=(x,field,reads)=>safeComplete&&x[reads]===x.positions?(x.positions?x[field]:0n):null;
+    const baseValid=base.lp&&group&&group.gns!==null&&Number(base.lp.gns)===group.gns&&d.aggregates.confirmed_custody.issues?.length===0;
+    const positions=baseValid?provisionalPositionRows(d.aggregates.provisional_treasury?.lp_positions,base.lp.matched,base.lp.funded):null;
+    const overlap=positions?.some(p=>arr(d.dex_positions).some(q=>q.chain==='base'&&addressKey(q.manager)===provisionalBaseManager&&/^\d+$/.test(String(q.id))&&BigInt(q.id)===BigInt(p.id)));
+    const baseUsdc=baseValid&&!overlap?polUsdcRaw(base.lp.usdc):null;
+    const baseClaims=positions!==null&&!overlap?positions.flatMap(p=>p.legs.filter(t=>t.token===provisionalBaseUsdc)):null;
+    const claim=baseClaims&&baseClaims.every(t=>t.collectible!==null)?baseClaims.reduce((a,t)=>a+t.collectible,0n):null;
+    const add=(a,b)=>a===null||b===null?null:a+b;
+    return {native:add(safeAmount(u.native,'principal','reads'),baseUsdc),bridged:safeAmount(u.bridged,'principal','reads'),collectible:add(safeAmount(u.native,'collectible','claimReads'),claim),safeComplete,baseComplete:baseUsdc!==null};
+}
 function expandedPolPrincipalPanel(d=data){
     const r=combinedPolPrincipal(d);if(!r)return '';
-    const {e,gns}=r;
-    return panel('POL health','Configured DAO Safe NFTs and team-confirmed Base GNS/USDC liquidity wallet. Principal only; excludes collectibles, unverified positions and market-wide ownership ratios.',kpis(dollarKpi(e.lpComplete?'Combined identified principal':'Priced LP principal subtotal',e.principal,`${e.lp.filter(r=>r.usd!==null).length}/5 network / wallet groups`),tokenKpi('GNS principal',gns,'Combined configured LP groups'))+table(['Network','Wallet role','GNS principal','USD principal'],e.lp,r=>[esc(chain(r.chain)),esc(r.role),vaultAmount(r.gns,'GNS'),usd(r.usd)])+'<p class="sub">The Base liquidity wallet is included once in POL. The dated combined scope does not rewrite previous Safe-only inventory or market-depth history. Direct wallet balances are not deployed LP principal.</p>');
+    const {e,gns}=r, tokens=combinedPolTokenInventory(d);
+    return panel('POL health','Configured DAO Safe NFTs and team-confirmed Base GNS/USDC liquidity wallet. Principal and collectible USDC shown separately; excludes unverified positions and market-wide ownership ratios.',kpis(dollarKpi(e.lpComplete?'Combined identified principal':'Priced LP principal subtotal',e.principal,`${e.lp.filter(r=>r.usd!==null).length}/5 network / wallet groups`),tokenKpi('GNS principal',gns,'Combined configured LP groups'),tokenKpi('Native USDC principal',polUsdcText(tokens?.native??null),'Combined GNS pairs · recognized contracts'),tokenKpi('USDC.e principal',polUsdcText(tokens?.bridged??null),'Recognized bridged GNS pairs'),tokenKpi('Collectible native USDC',polUsdcText(tokens?.collectible??null),'Separate from principal · combined GNS pairs'))+table(['Network','Wallet role','GNS principal','USD principal'],e.lp,r=>[esc(chain(r.chain)),esc(r.role),vaultAmount(r.gns,'GNS'),usd(r.usd)])+'<p class="sub">The Base liquidity wallet is included once in POL. The dated combined scope does not rewrite previous Safe-only inventory or market-depth history. Direct wallet balances are not deployed LP principal.</p>');
 }
 function expandedCustodyPanel(d=data){
     const e=expandedCustodyEvidence(d);if(!e)return walletRoleEvidence(d).length?panel('Expanded protocol custody','Dated configured-token inventory.','<p class="sub">Awaiting validated expanded custody observations.</p>'):'';
