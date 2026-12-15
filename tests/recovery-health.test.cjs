@@ -52,3 +52,7 @@ assert.match(run('poolUniverseHistoryPanel([poolReport,poolReport])'),/Retained 
 ctx.poolReport.after_count=2;
 assert.match(run('poolUniverseHistoryPanel([poolReport])'),/No retained pool discovery changes/);
 assert.match(run('poolUniverseHistoryPanel(null)'),/No retained pool discovery changes/);
+assert.match(run(`claimPriceRecoveryPanel({claim_price_runs:{rows:[{chain:"polygon",status:"completed_observed",completed_at:"2026-12-13T10:00:00Z",attempted:4,stored:2,total_timestamps:10,missing_timestamps:3,time_budget_reached:false,rejection_counts:{no_quote:1,rate_limited:1}}]}})`),/No quote returned: 1.*Rate limited: 1/);
+assert.equal(run(`quoteRejectionSummary({no_quote:2},1)`),'—');
+assert.equal(run(`quoteRejectionSummary({private:1},1)`),'—');
+assert.match(run(`feePriceRecovery([{name:'arbitrum',price_recovery:{requests:3,retry_deferred:5,budget_deferred:6,unavailable_or_invalid:2,no_quote:2}}])`),/No quote returned: 2/);

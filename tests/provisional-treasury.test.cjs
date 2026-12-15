@@ -53,3 +53,12 @@ assert.equal(run('provisionalTreasuryEvidence().depth.rows[0].sell'),null);
 assert.match(run('provisionalTreasurySummary(1000)'),/0 \/ 1 funded pools/);
 ctx.fixture.aggregates.provisional_treasury.block_hash='0x'+'c'.repeat(64);assert.equal(run('provisionalTreasuryEvidence().combinedGns'),null);assert.equal(run('provisionalTreasuryEvidence().depth'),null);
 console.log('Provisional depth: combined exposure, per-side bounds, pool coverage, missing values, and stale pin passed.');
+ctx.fixture.observed_at='2026-12-15T10:00:00Z';
+ctx.fixture.aggregates.provisional_treasury_history={schema:1,chain:'base',address:wallet,attribution:'pending_confirmation',days:[{day:'2026-12-14',observed_at:'2026-12-14T10:00:00Z',block,block_hash,direct_gns:'4',direct_usdc:'2',lp_gns:'500',lp_usdc:'75.25',lp_usd:'325.25',nft_count:4,funded_count:1},{day:'2026-12-15',observed_at:'2026-12-15T10:00:00Z',block,block_hash,direct_gns:'5',lp_gns:null,lp_usdc:null,nft_count:5,funded_count:null}]};
+assert.match(run('provisionalTreasuryHistory()'),/Provisional treasury history/);
+// Use expanded content so chart data and observed values are tested rather than only the summary label.
+run(`uiPrefs.set("assets/provisional-history",true)`);
+assert.match(run('provisionalTreasuryHistory()'),/504/);
+assert.match(run('provisionalTreasuryHistory()'),/Missing days and incomplete observations are not zero/);
+ctx.fixture.aggregates.provisional_treasury_history.days[0].block_hash='bad';assert.doesNotMatch(run('provisionalTreasuryHistory()'),/504/);
+ctx.fixture.aggregates.provisional_treasury_history.days.push({...ctx.fixture.aggregates.provisional_treasury_history.days[1]});assert.doesNotMatch(run('provisionalTreasuryHistory()'),/5 \/ 5/);

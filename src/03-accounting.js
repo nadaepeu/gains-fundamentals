@@ -1212,6 +1212,25 @@ function provisionalTreasuryDepth(r,effectiveSupply){
     const cell=(v,k)=>v?esc(compactAmountLabel(v[k])):'—';
     return combined+'<p><strong>Provisional contribution to ±2% pool depth</strong></p>'+table(['Base pool','Buy GNS (+2%)','Sell GNS (−2%)','Sell USDC (−2%)','Share of pool sell depth'],r.depth.rows,p=>[assetContractCell('base',p.address,p.address),cell(p.buy,'identified_gns'),cell(p.sell,'identified_gns'),cell(p.sell,'identified_quote'),esc(pct(p.sell?safeRatio(p.sell.identified_gns,p.sell.total_gns,100):null))])+'<p class="sub">'+esc(r.depth.matched)+' / '+esc(r.depth.funded)+' funded pools matched on both sides. Pool-relative modeled depth, before fees; not an executable quote or confirmed POL. Missing sides are unavailable.</p>';
 }
+function provisionalTreasuryHistory(d=data){
+    const h=d?.aggregates?.provisional_treasury_history, end=Date.parse(d?.observed_at);
+    if(h?.schema!==1||h.chain!=='base'||h.address!==provisionalTreasuryAddress||h.attribution!=='pending_confirmation'||!Number.isFinite(end))return '';
+    const validQty=v=>typeof v==='string'&&v.length<=220&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
+    const days=arr(h.days),seen=new Set(),dups=new Set();for(const r of days){if(seen.has(r?.day))dups.add(r.day);seen.add(r?.day);}
+    const rows=days.filter(r=>r&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&!dups.has(r.day)&&Number.isFinite(Date.parse(r.observed_at))&&Date.parse(r.observed_at)<=end&&new Date(r.observed_at).toISOString().slice(0,10)===r.day&&Date.parse(r.day)>=Date.parse(new Date(end).toISOString().slice(0,10))-364*86400000).map(r=>{
+        const pin=Number.isSafeInteger(r.block)&&r.block>0&&/^0x[0-9a-f]{64}$/i.test(r.block_hash||'');
+        const count=pin&&Number.isSafeInteger(r.nft_count)&&r.nft_count>=0?r.nft_count:null;
+        let funded=pin&&Number.isSafeInteger(r.funded_count)&&r.funded_count>=0&&count!==null&&count<=20&&r.funded_count<=count?r.funded_count:null;
+        const direct=pin?validQty(r.direct_gns):null, directUsdc=pin?validQty(r.direct_usdc):null;
+        let lpGns=funded!==null?validQty(r.lp_gns):null,lpUsdc=funded!==null?validQty(r.lp_usdc):null,lpUsd=funded!==null?validQty(r.lp_usd):null;
+        if(lpGns===null||lpUsdc===null||(funded===0&&(lpGns!==0||lpUsdc!==0))){funded=lpGns=lpUsdc=lpUsd=null;}
+        if(lpUsd!==null&&(lpUsd===0)!==(lpGns===0&&lpUsdc===0))lpUsd=null;
+        const combined=direct!==null&&lpGns!==null&&Number.isFinite(direct+lpGns)?direct+lpGns:null;
+        return {day:r.day,observed_at:r.observed_at,direct,directUsdc,lpGns,lpUsdc,lpUsd,count,funded,combined};
+    }).sort((a,b)=>a.day.localeCompare(b.day));
+    if(!rows.length)return '';
+    return researchDetails('assets/provisional-history','Provisional treasury history',()=>'<p class="sub">Latest retained observation per accounting date · '+esc(rows.length)+' days retained. Pending confirmation. Changes in token stocks are not deposits, withdrawals or realized earnings. Missing days and incomplete observations are not zero.</p>'+table(['Date','Direct GNS','Direct USDC','LP GNS','LP USDC','LP value','Funded / total NFTs','Combined GNS'],rows.slice(-10).reverse(),r=>[esc(r.day),vaultAmount(r.direct,'GNS'),vaultAmount(r.directUsdc,'USDC'),vaultAmount(r.lpGns,'GNS'),vaultAmount(r.lpUsdc,'USDC'),usd(r.lpUsd),r.funded===null||r.count===null?'—':esc(r.funded+' / '+r.count),vaultAmount(r.combined,'GNS')])+chartGroup(chart('Deployed GNS',rows,'lpGns',compactAmountLabel),chart('Deployed USDC',rows,'lpUsdc',compactAmountLabel),chart('Combined GNS',rows,'combined',compactAmountLabel),chart('LP principal USD mark',rows,'lpUsd')));
+}
 function provisionalTreasurySummary(effectiveSupply){
     const r=provisionalTreasuryEvidence();if(!r.visible)return '';
     const identity='<strong>Protocol Treasury · Base</strong> <span class="protocol-wallet-provisional">Pending confirmation</span> · '+assetContractCell('base',provisionalTreasuryAddress,provisionalTreasuryAddress);
@@ -1221,7 +1240,7 @@ function provisionalTreasurySummary(effectiveSupply){
         table(['Observed asset','Direct balance','USD'],r.tokens,t=>[assetContractCell('base',t.token,t.symbol),vaultAmount(t.amount,t.symbol),usd(t.usd)])+
         '<div class="protocol-assets-liquidity"><span>Direct GNS + USDC subtotal <strong>'+esc(compact(r.subtotal))+'</strong></span><span>Direct GNS / effective supply <strong>'+esc(pct(share))+'</strong></span><span>Native ETH (unpriced) <strong>'+esc(r.native===null?'—':compactAmountLabel(r.native))+'</strong></span><span>Uniswap LP NFTs <strong>'+esc(r.count===null?'—':r.count)+'</strong></span></div>'+
         '<p class="sub">'+(r.valid?'Base block '+esc(fmt(r.block,0))+' · ':'Awaiting same-block observation · ')+'Separate from the protocol asset estimate and POL totals. LP principal not included in direct balance subtotal.</p>'+
-        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply))+'</div>';
+        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply)+provisionalTreasuryHistory())+'</div>';
 }
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();
@@ -2224,6 +2243,18 @@ function feeIdentityRecovery(rows){
     });
     if(!parsed.some(x=>x.q))return '';
     return '<h4>Identity recovery · latest run</h4>'+table(['Network','Processed / selected','Resolved','Still unresolved¹','RPC calls / budget'],parsed,x=>[esc(chain(x.name)),...(x.q?[fmt(x.q.queue_processed,0)+' / '+fmt(x.q.queue_selected,0),fmt(x.q.queue_resolved,0),fmt(x.q.queue_unresolved_attempted,0),fmt(x.q.rpc_attempts,0)+' / '+fmt(x.q.queue_budget,0)]:['—','—','—','—'])])+'<p class="sub">Distinct block/index keys across both retained indexes, not fee events. ¹ Attempted but unresolved in this run.</p>';
+}
+const historicalQuoteReasons={no_quote:'No quote returned',invalid_quote:'Invalid response',invalid_price:'Invalid price',invalid_timestamp:'Invalid timestamp',outside_target_window:'Outside request window',outside_event_window:'Outside receipt window',would_lose_coverage:'Would lose existing coverage',rate_limited:'Rate limited',access_denied:'Access denied',http_error:'HTTP error',transport_error:'Transport error',other_error:'Other error'};
+function quoteRejectionSummary(q,expected){
+    if(!q||typeof q!=='object'||Array.isArray(q)||!Number.isSafeInteger(expected)||expected<0)return '—';
+    const entries=Object.entries(q);if(!entries.every(([k,v])=>Object.hasOwn(historicalQuoteReasons,k)&&Number.isSafeInteger(v)&&v>=0)||entries.reduce((n,[,v])=>n+v,0)!==expected)return '—';
+    return expected===0?'None':esc(entries.filter(([,v])=>v>0).map(([k,v])=>historicalQuoteReasons[k]+': '+fmt(v,0)).join(' · '));
+}
+function feePriceRecovery(rows){
+    const parsed=rows.filter(x=>x.price_recovery&&Number.isSafeInteger(x.price_recovery.requests)&&x.price_recovery.requests>=0&&x.price_recovery.requests<=100);
+    if(!parsed.length)return '';
+    const cnt=(q,k)=>Number.isSafeInteger(q[k])&&q[k]>=0?fmt(q[k],0):'—';
+    return researchDetails('revenue/price-recovery','Historical quote recovery · latest worker pass',table(['Network','Requests','Retry deferred','Budget deferred','Rejections'],parsed,x=>{const q=x.price_recovery, reasons=Object.fromEntries(Object.entries(q).filter(([k])=>Object.hasOwn(historicalQuoteReasons,k)));return [esc(chain(x.name)),cnt(q,'requests'),cnt(q,'retry_deferred'),cnt(q,'budget_deferred'),quoteRejectionSummary(reasons,q.unavailable_or_invalid??0)];})+'<p class="sub">Distinct requested/deferred price keys across the retained fee component index, not events or just the latest day. Previously attempted missing keys may be retried after six hours.</p>');
 }
 function feeValuationDiagnostics(rows){
     if(!rows.some(x=>x.valuation_gaps||x.identity_recovery))return '';

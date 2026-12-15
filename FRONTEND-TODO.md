@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.18: Show historical quote rejection and retry diagnostics and expandable provisional Base treasury balance/LP history, explicitly separate from transfers, ownership and confirmed POL.
+
 - 8.17: Separate completed-day exchange candles from rolling ticker histories; select Binance/Gate/MEXC/Bitvavo and show native GNS and quote-unit coverage, including historical-only markets.
 
 - 8.16: Individual DEX turnover/liquidity ratio from matched provider observations; display completed-day indexed swap turnover only for contiguous scan coverage, with ambiguous legs and missing dates kept separate.
