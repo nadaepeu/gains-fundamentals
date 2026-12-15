@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.42: Disclose bounded newest-first vault transfer previews and retained index counts; daily flow totals, independent event samples and reconciliation remain unchanged. Production validation pending.
+
 - 8.41: Disclose local archive scope and status for compacted delisting intraday stock detail. Preserve daily turnover charts and hourly venue-flow calculations; no historical interpolation or inferred zero. Production deployment validation pending.
 
 - 8.40: Include the confirmed Base wallet in same-pin DEX ownership when the entire funded NFT cohort belongs to one validated modeled pool; show scoped GNS principal share, keep legacy Safe-only history, and accept dated confirmed current attribution. Multi-pool allocation still requires per-pool evidence.

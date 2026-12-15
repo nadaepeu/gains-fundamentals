@@ -430,13 +430,18 @@ function vaultIndexStatus(r){
     if(q)return 'Stored index error · '+fmt(q.gaps,0)+' gaps · '+fmt(q.overlaps,0)+' overlaps · '+fmt(q.invalid_ranges,0)+' invalid ranges'+suffix;
     return (r.status||(r.complete?'Rolling scan complete':'Rolling scan gap'))+suffix;
 }
+function vaultTransferPreviewNote(scans){
+    const bounded=scans.filter(g=>g.public_preview?.schema===1&&Number.isSafeInteger(g.public_preview.limit)&&g.public_preview.limit>0&&Array.isArray(g.rows)&&g.rows.length<=g.public_preview.limit&&Number.isSafeInteger(g.retained_count)&&Number.isSafeInteger(g.omitted)&&g.omitted>=0&&g.retained_count===g.rows.length+g.omitted);
+    if(!bounded.length)return '';
+    return '<p class="sub">'+esc(bounded.map(g=>chain(g.chain)+': newest '+fmt(g.rows.length,0)+' of '+fmt(g.retained_count,0)+' indexed transfers').join(' · '))+'. Older indexed transaction detail remains in the local monitor ledger; the daily aggregates and reconciliation are not restricted to this preview.</p>';
+}
 function vaultTokenTransfersPanel(protocolOnly=false){
     const scans=timelockGroups().filter(([c,g])=>(selectedChain==='all'||c===selectedChain)&&g.vault_token_transfers&&(!protocolOnly||g.vault_token_transfers.scan_scope==='protocol')).map(([c,g])=>({chain:c,...g.vault_token_transfers}));
     if(!scans.length)return '';
     const rows=scans.flatMap(g=>arr(g.rows).map(r=>({...r,chain:g.chain}))).sort((a,b)=>a.chain.localeCompare(b.chain)||b.block-a.block||b.log_index-a.log_index);
     const coverage=scans.flatMap(g=>arr(g.coverage).map(r=>({...r,chain:g.chain})));
     return panel(protocolOnly?'Protocol vault collateral transfers':'Vault collateral transfers',protocolOnly?'Transfers between vaults and identified protocol wallets only. Not a complete vault balance ledger.':'Underlying token transfers indexed independently of vault events. Do not add these amounts to vault-event totals.',
-      '<p class="sub">'+esc(scans.map(g=>chain(g.chain)+': '+arr(g.rows).length+' displayed, '+(g.omitted??0)+' omitted').join(' · '))+'</p>'+vaultTransferDailyPanel(scans)+vaultBalanceEvidence(scans)+table(['Vault','Block','Direction','Collateral','Counterparty','Vault event evidence','Transaction'],rows,r=>{
+      '<p class="sub">'+esc(scans.map(g=>chain(g.chain)+': '+arr(g.rows).length+' displayed, '+(g.omitted??0)+' omitted').join(' · '))+'</p>'+vaultTransferPreviewNote(scans)+vaultTransferDailyPanel(scans)+vaultBalanceEvidence(scans)+table(['Vault','Block','Direction','Collateral','Counterparty','Vault event evidence','Transaction'],rows,r=>{
         const v=timelockVault({...r,target:r.address}), same=v&&addressKey(v.asset)===addressKey(r.asset), amount=/^\d+$/.test(String(r.assets_raw))&&typeof r.assets_raw==='string'?exactVaultAmount(BigInt(r.assets_raw),same?v.asset_decimals:null):'Unknown';
         return [v?vaultLink(v):esc(chain(r.chain)+' / '+r.vault),fmt(r.block,0),esc(({in:'Inflow',out:'Outflow',self:'Self-transfer'})[r.direction]||'Unknown'),esc(amount)+(same?' '+esc(vaultCollateralUnit(v)):' '+assetContractCell(r.chain,r.asset)),addressLink(r.chain,r.direction==='in'?r.sender:r.receiver),esc(r.matched_event_kind?r.matched_event_kind.replaceAll('_',' ')+' · '+r.vault_event_match:r.vault_event_match||'Not checked'),txLink(r.chain,r.transaction)];
       })+'<details><summary>Index coverage</summary>'+table(['Vault','First indexed block','Last indexed block','Status','Backfill'],coverage,r=>[esc(chain(r.chain)+' / '+r.vault),fmt(r.from_block,0),fmt(r.to_block,0),esc(vaultIndexStatus(r)),esc(r.backfill_status||'Not reported')])+'<p class="sub">Historical backfill is bounded; older snapshots may contain forward-only data. An amount/recipient match is evidence, not proof of OC recovery.</p></details>');
