@@ -1472,13 +1472,31 @@ function provisionalEventEvidence(r,d=data){
     if(!Number.isSafeInteger(count)||count!==events.length+e.omitted_events)return null;
     return {rows,events,omitted:e.omitted_events};
 }
+// Validate the native bounds against the independently displayed event totals.
+// A mint anchor and current-pin liquidity reconciliation are monitor evidence;
+// this is lifetime event accounting, not wallet receipts or realized income.
+function provisionalCollectionBounds(p){
+    const b=p?.collection_fee_bounds;
+    if(p?.status!=='observed'||p.lag_blocks!==0||b?.status!=='mint_to_pin_event_bounds'||!Number.isSafeInteger(b.mint_block)||b.mint_block<p.start||b.mint_block>p.end||p.totals?.Transfer?.count<1)return null;
+    const units=(v,d)=>{
+        if(typeof v!=='string'||!/^\d{1,78}(?:\.\d{1,18})?$/.test(v))return null;
+        const [i,f='']=v.split('.');return f.length>d?null:BigInt(i)*10n**BigInt(d)+BigInt(f.padEnd(d,'0')||'0');
+    };
+    for(const [a,d] of [['gns',18],['usdc',6]]){
+        const c=units(p.totals?.Collect?.[a],d),r=units(p.totals?.DecreaseLiquidity?.[a],d),lo=units(b[a]?.lower,d),hi=units(b[a]?.upper,d);
+        if([c,r,lo,hi].some(v=>v===null)||hi!==c||lo!==(c>r?c-r:0n))return null;
+    }
+    return b;
+}
 function provisionalEventPanel(r,d=data){
     if(!r.valid||!r.lp)return '';
     const h=provisionalEventEvidence(r,d);
     return researchDetails('assets/provisional-events','Provisional NFT event history',()=>{
         if(!h||!h.rows.length)return '<p class="sub">No eligible retained event windows yet. Unknown is not zero.</p>';
         const units=(v,dec)=>{const t=v.padStart(dec+1,'0');return t.slice(0,-dec)+'.'+t.slice(-dec);};
-        return '<p class="sub">Contiguous retained block windows for currently verified GNS/USDC NFT IDs only. Historical ownership is not established. Collect event amounts may include removed principal and differ from transfers; not realized fee income or protocol assets. Each NFT has its own coverage interval.</p>'+table(['NFT ID','Coverage','Blocks behind','Events'],h.rows,p=>[esc(p.id),p.status==='observed'?esc(fmt(p.start,0)+' – '+fmt(p.end,0))+(p.retry?' (retry pending)':''):esc(p.status),p.status==='observed'?esc(fmt(p.lag_blocks,0)):'—',p.status==='observed'?esc(Object.values(p.totals).reduce((n,t)=>n+t.count,0)):'—'])+table(['NFT ID','Event','Logs','GNS','USDC'],h.rows.filter(p=>p.status==='observed').flatMap(p=>Object.entries(p.totals).map(([kind,t])=>({id:p.id,kind,...t}))),t=>[esc(t.id),esc(t.kind),esc(t.count),vaultAmount(t.gns,'GNS'),vaultAmount(t.usdc,'USDC')])+ '<p class="sub">Latest '+esc(h.events.length)+' retained events · '+esc(h.omitted)+' older events not shown.</p>'+table(['NFT ID','Block','Event','GNS','USDC','Recipient / destination','Transaction'],h.events,x=>[esc(x.id),esc(fmt(x.block,0)),esc(x.kind),x.kind==='Transfer'?'—':vaultAmount(units(x.gns_raw,18),'GNS'),x.kind==='Transfer'?'—':vaultAmount(units(x.usdc_raw,6),'USDC'),x.kind==='Collect'?assetContractCell('base',x.recipient,x.recipient):x.kind==='Transfer'?assetContractCell('base',x.to_owner,x.to_owner):'—','<a href="https://basescan.org/tx/'+esc(x.tx_hash)+'" target="_blank" rel="noopener noreferrer">View transaction</a>']);
+        const bounds=h.rows.map(p=>({id:p.id,b:provisionalCollectionBounds(p)}));
+        const feeTable='<h4>Mint-to-pin collection event fee bounds</h4><p class="sub">Lifetime NFT event amounts, not actual token receipts or protocol-period earnings. Bounds subtract all recorded decreases from collections for the lower estimate. Missing mint, current pin or liquidity reconciliation means unavailable.</p>'+table(['NFT ID','Mint block','GNS lower','GNS upper','USDC lower','USDC upper'],bounds,r=>[esc(r.id),r.b?esc(fmt(r.b.mint_block,0)):'—',vaultAmount(r.b?.gns.lower,'GNS'),vaultAmount(r.b?.gns.upper,'GNS'),vaultAmount(r.b?.usdc.lower,'USDC'),vaultAmount(r.b?.usdc.upper,'USDC')]);
+        return feeTable+'<p class="sub">Contiguous retained block windows for currently verified GNS/USDC NFT IDs only. Historical ownership is not established. Collect event amounts may include removed principal and differ from transfers; not realized fee income or protocol assets. Each NFT has its own coverage interval.</p>'+table(['NFT ID','Coverage','Blocks behind','Events'],h.rows,p=>[esc(p.id),p.status==='observed'?esc(fmt(p.start,0)+' – '+fmt(p.end,0))+(p.retry?' (retry pending)':''):esc(p.status),p.status==='observed'?esc(fmt(p.lag_blocks,0)):'—',p.status==='observed'?esc(Object.values(p.totals).reduce((n,t)=>n+t.count,0)):'—'])+table(['NFT ID','Event','Logs','GNS','USDC'],h.rows.filter(p=>p.status==='observed').flatMap(p=>Object.entries(p.totals).map(([kind,t])=>({id:p.id,kind,...t}))),t=>[esc(t.id),esc(t.kind),esc(t.count),vaultAmount(t.gns,'GNS'),vaultAmount(t.usdc,'USDC')])+ '<p class="sub">Latest '+esc(h.events.length)+' retained events · '+esc(h.omitted)+' older events not shown.</p>'+table(['NFT ID','Block','Event','GNS','USDC','Recipient / destination','Transaction'],h.events,x=>[esc(x.id),esc(fmt(x.block,0)),esc(x.kind),x.kind==='Transfer'?'—':vaultAmount(units(x.gns_raw,18),'GNS'),x.kind==='Transfer'?'—':vaultAmount(units(x.usdc_raw,6),'USDC'),x.kind==='Collect'?assetContractCell('base',x.recipient,x.recipient):x.kind==='Transfer'?assetContractCell('base',x.to_owner,x.to_owner):'—','<a href="https://basescan.org/tx/'+esc(x.tx_hash)+'" target="_blank" rel="noopener noreferrer">View transaction</a>']);
     });
 }
 function provisionalTreasurySummary(effectiveSupply){

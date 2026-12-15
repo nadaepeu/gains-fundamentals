@@ -92,3 +92,9 @@ for(const bad of [{block_hash:'0x'+'c'.repeat(64)},{rows:[{...events.rows[0],end
 ctx.fixture.aggregates.provisional_treasury_events={...events,status:'unavailable',rows:[{id:'7',pool,status:'conflict'}],recent_events:[]};
 assert.match(run('provisionalTreasurySummary(1000)'),/conflict/);
 console.log('Provisional NFT event history: pin, coverage, native precision, duplicate and conflict safeguards passed.');
+
+ctx.boundRow={...events.rows[0],totals:{...totals,Transfer:{count:1,gns:null,usdc:null}},collection_fee_bounds:{mint_block:1,status:'mint_to_pin_event_bounds',gns:{lower:'0.000000000000000001',upper:'0.000000000000000001'},usdc:{lower:'2',upper:'2'}}};
+assert.equal(run('provisionalCollectionBounds(boundRow).usdc.lower'),'2');
+ctx.boundRow.collection_fee_bounds.gns.lower='0';assert.equal(run('provisionalCollectionBounds(boundRow)'),null);
+ctx.boundRow.collection_fee_bounds.gns.lower='0.000000000000000001';ctx.boundRow.lag_blocks=1;assert.equal(run('provisionalCollectionBounds(boundRow)'),null);
+console.log('Mint-to-pin fee bounds: exact arithmetic and current coverage passed.');

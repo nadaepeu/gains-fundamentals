@@ -20,5 +20,10 @@ ctx.archive={events:[transfer,{...transfer},{...transfer,to:other,log_index:2}]}
 assert.equal(run('confirmedRoleTransferGroups(protocolFlowRows(archive,"all"))[0].raw.toString()'),'10000000000');
 assert.equal(run('confirmedRoleTransferGroups(protocolFlowRows(archive,"all"))[0].rows.length'),1);
 assert.match(run('confirmedRoleTransferPanel(protocolFlowRows(archive,"all"))'),/Protocol-owned liquidity wallet/);
+assert.equal(run('protocolFlowRows(archive,"all").find(r=>r.log_index===1).scope'),'Confirmed-role wallet transfer');
+assert.equal(run('protocolFlowSummary(archive,protocolFlowRows(archive,"all")).verified.length'),1);
+ctx.fixture.observed_at='2026-12-15T10:00:00Z';
+assert.equal(run('protocolFlowRows(archive,"all").find(r=>r.log_index===1).scope'),'Outflow');
+ctx.fixture.observed_at='2026-12-15T12:00:00Z';
 ctx.archive.events.push({...transfer,raw:'2'});assert.equal(run('confirmedRoleTransferGroups(protocolFlowRows(archive,"all")).length'),0);
 console.log('Confirmed role transfers: deduplicated native units, unconfirmed endpoints excluded, conflicting logs withheld.');

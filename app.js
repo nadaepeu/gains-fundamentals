@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.26';
+const DASHBOARD_VERSION='8.27';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1823,13 +1823,31 @@ function provisionalEventEvidence(r,d=data){
     if(!Number.isSafeInteger(count)||count!==events.length+e.omitted_events)return null;
     return {rows,events,omitted:e.omitted_events};
 }
+// Validate the native bounds against the independently displayed event totals.
+// A mint anchor and current-pin liquidity reconciliation are monitor evidence;
+// this is lifetime event accounting, not wallet receipts or realized income.
+function provisionalCollectionBounds(p){
+    const b=p?.collection_fee_bounds;
+    if(p?.status!=='observed'||p.lag_blocks!==0||b?.status!=='mint_to_pin_event_bounds'||!Number.isSafeInteger(b.mint_block)||b.mint_block<p.start||b.mint_block>p.end||p.totals?.Transfer?.count<1)return null;
+    const units=(v,d)=>{
+        if(typeof v!=='string'||!/^\d{1,78}(?:\.\d{1,18})?$/.test(v))return null;
+        const [i,f='']=v.split('.');return f.length>d?null:BigInt(i)*10n**BigInt(d)+BigInt(f.padEnd(d,'0')||'0');
+    };
+    for(const [a,d] of [['gns',18],['usdc',6]]){
+        const c=units(p.totals?.Collect?.[a],d),r=units(p.totals?.DecreaseLiquidity?.[a],d),lo=units(b[a]?.lower,d),hi=units(b[a]?.upper,d);
+        if([c,r,lo,hi].some(v=>v===null)||hi!==c||lo!==(c>r?c-r:0n))return null;
+    }
+    return b;
+}
 function provisionalEventPanel(r,d=data){
     if(!r.valid||!r.lp)return '';
     const h=provisionalEventEvidence(r,d);
     return researchDetails('assets/provisional-events','Provisional NFT event history',()=>{
         if(!h||!h.rows.length)return '<p class="sub">No eligible retained event windows yet. Unknown is not zero.</p>';
         const units=(v,dec)=>{const t=v.padStart(dec+1,'0');return t.slice(0,-dec)+'.'+t.slice(-dec);};
-        return '<p class="sub">Contiguous retained block windows for currently verified GNS/USDC NFT IDs only. Historical ownership is not established. Collect event amounts may include removed principal and differ from transfers; not realized fee income or protocol assets. Each NFT has its own coverage interval.</p>'+table(['NFT ID','Coverage','Blocks behind','Events'],h.rows,p=>[esc(p.id),p.status==='observed'?esc(fmt(p.start,0)+' – '+fmt(p.end,0))+(p.retry?' (retry pending)':''):esc(p.status),p.status==='observed'?esc(fmt(p.lag_blocks,0)):'—',p.status==='observed'?esc(Object.values(p.totals).reduce((n,t)=>n+t.count,0)):'—'])+table(['NFT ID','Event','Logs','GNS','USDC'],h.rows.filter(p=>p.status==='observed').flatMap(p=>Object.entries(p.totals).map(([kind,t])=>({id:p.id,kind,...t}))),t=>[esc(t.id),esc(t.kind),esc(t.count),vaultAmount(t.gns,'GNS'),vaultAmount(t.usdc,'USDC')])+ '<p class="sub">Latest '+esc(h.events.length)+' retained events · '+esc(h.omitted)+' older events not shown.</p>'+table(['NFT ID','Block','Event','GNS','USDC','Recipient / destination','Transaction'],h.events,x=>[esc(x.id),esc(fmt(x.block,0)),esc(x.kind),x.kind==='Transfer'?'—':vaultAmount(units(x.gns_raw,18),'GNS'),x.kind==='Transfer'?'—':vaultAmount(units(x.usdc_raw,6),'USDC'),x.kind==='Collect'?assetContractCell('base',x.recipient,x.recipient):x.kind==='Transfer'?assetContractCell('base',x.to_owner,x.to_owner):'—','<a href="https://basescan.org/tx/'+esc(x.tx_hash)+'" target="_blank" rel="noopener noreferrer">View transaction</a>']);
+        const bounds=h.rows.map(p=>({id:p.id,b:provisionalCollectionBounds(p)}));
+        const feeTable='<h4>Mint-to-pin collection event fee bounds</h4><p class="sub">Lifetime NFT event amounts, not actual token receipts or protocol-period earnings. Bounds subtract all recorded decreases from collections for the lower estimate. Missing mint, current pin or liquidity reconciliation means unavailable.</p>'+table(['NFT ID','Mint block','GNS lower','GNS upper','USDC lower','USDC upper'],bounds,r=>[esc(r.id),r.b?esc(fmt(r.b.mint_block,0)):'—',vaultAmount(r.b?.gns.lower,'GNS'),vaultAmount(r.b?.gns.upper,'GNS'),vaultAmount(r.b?.usdc.lower,'USDC'),vaultAmount(r.b?.usdc.upper,'USDC')]);
+        return feeTable+'<p class="sub">Contiguous retained block windows for currently verified GNS/USDC NFT IDs only. Historical ownership is not established. Collect event amounts may include removed principal and differ from transfers; not realized fee income or protocol assets. Each NFT has its own coverage interval.</p>'+table(['NFT ID','Coverage','Blocks behind','Events'],h.rows,p=>[esc(p.id),p.status==='observed'?esc(fmt(p.start,0)+' – '+fmt(p.end,0))+(p.retry?' (retry pending)':''):esc(p.status),p.status==='observed'?esc(fmt(p.lag_blocks,0)):'—',p.status==='observed'?esc(Object.values(p.totals).reduce((n,t)=>n+t.count,0)):'—'])+table(['NFT ID','Event','Logs','GNS','USDC'],h.rows.filter(p=>p.status==='observed').flatMap(p=>Object.entries(p.totals).map(([kind,t])=>({id:p.id,kind,...t}))),t=>[esc(t.id),esc(t.kind),esc(t.count),vaultAmount(t.gns,'GNS'),vaultAmount(t.usdc,'USDC')])+ '<p class="sub">Latest '+esc(h.events.length)+' retained events · '+esc(h.omitted)+' older events not shown.</p>'+table(['NFT ID','Block','Event','GNS','USDC','Recipient / destination','Transaction'],h.events,x=>[esc(x.id),esc(fmt(x.block,0)),esc(x.kind),x.kind==='Transfer'?'—':vaultAmount(units(x.gns_raw,18),'GNS'),x.kind==='Transfer'?'—':vaultAmount(units(x.usdc_raw,6),'USDC'),x.kind==='Collect'?assetContractCell('base',x.recipient,x.recipient):x.kind==='Transfer'?assetContractCell('base',x.to_owner,x.to_owner):'—','<a href="https://basescan.org/tx/'+esc(x.tx_hash)+'" target="_blank" rel="noopener noreferrer">View transaction</a>']);
     });
 }
 function provisionalTreasurySummary(effectiveSupply){
@@ -3351,6 +3369,15 @@ function signedWalletRawUnits(raw,d){
     return (negative?'-':'')+(d?v.slice(0,-d)+'.'+v.slice(-d):v);
 }
 function nonzeroWalletRow(r){return movementFields.some(f=>/^\d+$/.test(String(r[f+'_raw']??''))&&BigInt(r[f+'_raw'])!==0n)||movementFields.some(f=>num(r[f+'_units'])!==null&&num(r[f+'_units'])!==0);}
+// The dated registry defines a current role reference, not historic beneficial ownership.
+// Only use the configured network scope; do not infer Base LP control on other chains.
+function confirmedFlowRole(c,address,roles){
+    if(!['arbitrum','base','megaeth','polygon'].includes(c)||!address)return null;
+    const pin=arr(data?.chains).find(r=>r.chain===c);
+    if(!pin)return null;
+    if(address===addressKey(pin.configured_treasury))return 'DAO treasury';
+    return roles.find(r=>r.address===address&&r.attribution==='team_confirmed_role'&&(r.category!=='liquidity'||c==='base'))?.role||null;
+}
 // A transfer may be present in both the sender and recipient ledgers. Count the log once.
 function protocolFlowRows(report,chainFilter=selectedChain){
     const known=new Map(), key=(c,x)=>c+'/'+addressKey(x), add=(c,x,label)=>{if(addressKey(x))known.set(key(c,x),label);};
@@ -3384,6 +3411,7 @@ function protocolFlowRows(report,chainFilter=selectedChain){
 // A pool holding a treasury LP position is shared custody, not an owned wallet.
 // Separate direct wallet/pool interactions for review rather than claiming they are internal capital.
 function classifyProtocolFlowRows(report,rows){
+    const roles=walletRoleEvidence();
     const walletLabels=new Set(['DAO treasury','Operating wallet']), poolTokens=new Set(), managerTokens=new Set(), custodyContracts=new Set(), walletTx=new Map();
     for(const a of arr(data?.aggregates?.address_aliases?.rows)){
         const address=addressKey(a.address),roles=arr(a.roles).length?a.roles:[a];
@@ -3417,6 +3445,9 @@ function classifyProtocolFlowRows(report,rows){
         if(expected.size===2&&actual.size===2&&[...expected].every(([t,n])=>actual.get(t)===n&&directions.get(t)?.size===1))exchanges.add(k);
     }
     return rows.map(r=>{
+        // Reclassify only retained logs, without widening the indexed wallet set.
+        const fromRole=confirmedFlowRole(r.chain,r.from,roles),toRole=confirmedFlowRole(r.chain,r.to,roles);
+        if(roles.length&&fromRole&&toRole&&fromRole!==toRole&&external(r))return {...r,source:fromRole,recipient:toRole,scope:'Confirmed-role wallet transfer'};
         if(!external(r))return r;const other=r.scope==='Outflow'?r.to:r.from;
         if(custodyContracts.has(r.chain+'/'+other))return {...r,scope:'Protocol custody interaction'};
         const wallet=walletSide(r);if(!wallet)return {...r,scope:'Contract counterparty transfer'};
@@ -3958,12 +3989,12 @@ function protocolFlowPanel(report,rows,activePeriod='all',operational=false){
     const review=protocolFlowSummary(report,reviewRows,s.value);
     const reviewTable=review.groups.length?table(['Network','Asset','Inflow','Outflow','Inflow USD','Outflow USD','Evidence'],review.groups,g=>[esc(chain(g.chain)),flowAssetCell(g),amount(g,'in'),amount(g,'out'),partialUsd(g.inUsd,g.inPriced,g.inCount),partialUsd(g.outUsd,g.outPriced,g.outCount),protocolFlowDrillButton(g,review.verified.filter(r=>r.chain===g.chain&&r.token===g.token),review.value,null,activePeriod,'review')]):'';
     const exchangeTable=exchange.groups.length?table(flowHeaders,exchange.groups,g=>[esc(chain(g.chain)),flowAssetCell(g),amount(g,'in'),amount(g,'out'),amount(g,'net'),partialUsd(g.inUsd,g.inPriced,g.inCount),partialUsd(g.outUsd,g.outPriced,g.outCount),g.inPriced+g.outPriced?usd(g.inUsd-g.outUsd):'—',fmt(g.inPriced+g.outPriced,0)+' / '+fmt(g.inCount+g.outCount,0),protocolFlowDrillButton(g,exchange.verified.filter(r=>r.chain===g.chain&&r.token===g.token),exchange.value,null,activePeriod,'exchange')]):'<p class="sub">No verified exchange legs retained for this selection; activity may be incomplete.</p>';
-    return panel(operational?'Observed operational wallet flows':'External collateral flows','Observed supported ERC-20 transfers between DAO / operating wallets and outside addresses. Trading Diamond and vault counterparty transfers, internal transfers, identified LP and custody interactions, verified and unresolved wallet exchanges and mint/burn are excluded.', '<span class="flow-preserve-links"></span>'+
+    return panel(operational?'Observed operational wallet flows':'External collateral flows','Observed supported ERC-20 transfers between DAO / operating wallets and outside addresses. Trading Diamond and vault counterparty transfers, internal transfers, confirmed-role wallet movements, identified LP and custody interactions, verified and unresolved wallet exchanges and mint/burn are excluded.', '<span class="flow-preserve-links"></span>'+
         kpis(kpi('Observed inflow · priced subset',partialUsd(sum('inUsd'),sum('inPriced'),sum('inCount')),fmt(sum('inCount'),0)+' supported-token logs'),kpi(operational?'Unclassified outflow · priced subset':'Observed outflow · priced subset',partialUsd(sum('outUsd'),sum('outPriced'),sum('outCount')),fmt(sum('outCount'),0)+' supported-token logs'),kpi('Observed net · priced subset',priced?usd(sum('inUsd')-sum('outUsd')):'—','In minus out; incomplete scans / marks may change sign'),kpi('USD valuation coverage',fmt(priced,0)+' / '+fmt(s.verified.length,0),'Supported-token observations priced'))+
         '<p class="sub">Observed wallet transfers, not revenue or profit. Excludes identified exchange candidates and internal movements. Unmatched bridges and incomplete scans may affect totals. USD uses daily marks.</p>'+
         (mainGroups.length?table(flowHeaders,mainGroups,g=>g.noEvidence?[esc(chain(g.chain)),flowAssetCell(g),'—','—','—','—','—','—','—','<span class="sub">None retained</span>']:flowCells(g)):callout('No supported external transfer observations retained for this selection. This is not evidence of zero flows.'))+
         '<p class="sub">Configured GNS contracts remain visible even without retained external transfers. Dashes mean no retained evidence, not zero activity.</p>'+
-        (operational?operationalRecipientPanel(s,activePeriod):'')+
+        (operational?confirmedRoleTransferPanel(rows)+operationalRecipientPanel(s,activePeriod):'')+
         (operational?'<p class="sub">Unclassified transfers are not verified expenses. See Swaps for asset conversions.</p>':'<details class="holdings-detail"><summary>Verified wallet exchange flows ('+exchange.groups.length+' asset groups)</summary><p class="sub">Asset conversions, excluded from external totals. USD uses retained day marks, not execution proceeds.</p>'+exchangeTable+'</details>')+
         (review.groups.length?'<details class="holdings-detail"><summary>Unresolved exchange flows ('+review.verified.length+' logs)</summary><p class="sub">Excluded from unclassified flows; not verified swaps or costs.</p>'+reviewTable+'</details>':'')+
         (noEvidence.length?`<details class="holdings-detail"><summary>Supported assets without retained external observations (${noEvidence.length})</summary>${table(['Network','Asset','Inflow','Outflow','Net'],noEvidence,g=>[esc(chain(g.chain)),flowAssetCell(g),'—','—','—'])}<p class="sub">No observations retained in this selection; not proof of zero activity.</p></details>`:'')+
@@ -3992,11 +4023,7 @@ function walletTransactionLedger(report,rows){
 // Use the existing deduplicated ledger; never expand private-address tracking or change flow totals.
 function confirmedRoleTransferGroups(rows){
     const roles=walletRoleEvidence();if(!roles.length)return [];
-    const roleOf=(c,a)=>{
-        const pin=arr(data.chains).find(r=>r.chain===c);
-        if(a&&a===addressKey(pin?.configured_treasury))return 'DAO treasury';
-        return roles.find(r=>r.address===a&&r.attribution==='team_confirmed_role')?.role||null;
-    };
+    const roleOf=(c,a)=>confirmedFlowRole(c,a,roles);
     const groups=new Map();
     for(const r of rows){
         const from=roleOf(r.chain,r.from),to=roleOf(r.chain,r.to);
@@ -4009,7 +4036,7 @@ function confirmedRoleTransferGroups(rows){
 function confirmedRoleTransferPanel(rows){
     if(!walletRoleEvidence().length)return '';
     const groups=confirmedRoleTransferGroups(rows),detail=groups.flatMap(g=>g.rows.map(r=>({...r,fromRole:g.from,toRole:g.to}))).sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
-    return panel('Transfers between confirmed wallet roles','Existing retained ERC-20 logs in the selected archive and date/network range. Current role labels do not establish historic ownership. This view does not change wallet-flow or expense totals.',
+    return panel('Transfers between confirmed wallet roles','Existing retained ERC-20 logs in the selected archive and date/network range. Current role labels do not establish historic ownership. These role-to-role logs are separated from unclassified external flows, not established historical expenses.',
         (groups.length?table(['Network','From role','To role','Asset','Native turnover','Logs','Transactions'],groups,g=>[esc(chain(g.chain)),esc(g.from),esc(g.to),flowAssetCell(g),g.decimals.size===1?vaultAmount(signedWalletRawUnits(g.raw.toString(),[...g.decimals][0])):'—',fmt(g.rows.length,0),fmt(g.txs.size,0)]):'<p class="sub">No matching supported logs retained for this selection. Not evidence of zero historical transfers.</p>')+
         (detail.length?'<details class="holdings-detail"><summary>Recent transaction evidence ('+Math.min(detail.length,50)+' / '+detail.length+' logs)</summary>'+table(['Time','Network','From role','To role','Asset','Amount','Transaction'],detail.slice(0,50),r=>[esc(dt(new Date(r.timestamp*1000).toISOString())),esc(chain(r.chain)),esc(r.fromRole),esc(r.toRole),flowAssetCell(r),vaultAmount(signedWalletRawUnits(r.raw,r.decimals)),txLink(r.chain,r.transaction)])+'</details>':'')+'<p class="sub">Only confirmed role endpoints in the existing archive; the two unconfirmed wallets are not added as tracked owners. No independent new wallet scans, inferred common control, or payment-purpose classification.</p>');
 }

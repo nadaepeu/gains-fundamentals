@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.27: Separate confirmed-role wallet movements from unclassified external flows under the dated current role reference, and display reconciled mint-to-pin NFT collection-event fee bounds. Neither is verified expenditure or realized LP income.
+
 - 8.26: Daily expanded wallet balances and complete priced custody per wallet/network, matched-cohort POL depth history in both directions across all five bands; defer history fields from Overview.
 
 - 8.25: Display combined configured Safe/Base POL depth across 1/2/5/10/25% bands; keep original modeled denominators, validate owners and pins, show matched pool share and minimum identified share of modeled CL depth, and retain legacy Safe-only history in reference details.
