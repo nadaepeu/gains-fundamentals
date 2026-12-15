@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#trading'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+const rows=[{chain:'arbitrum',status:'reconciled',stats:{volume_usd_exact:'100',trades:2},rows:[{pair:'BTC/USD',pair_index:0,volume_usd_exact:'75',trades:1},{pair:'ETH/USD',pair_index:1,volume_usd_exact:'25',trades:1}]},{chain:'base',status:'unsupported_schema',named_reconciliation_status:'explicit_notional_missing',stats:{volume_usd_exact:'400',trades:10},rows:[],size_reconciliation:{models:[{model:'size_usd',candidate_usd_exact:'15'},{model:'size_times_leverage_times_collateral_price',candidate_usd_exact:'390'}],rows:[{pair:'UNVERIFIED/USD',reference_usd:390}]}}];
+run(`data={observed_at:'2026-12-15T00:02:00Z',aggregates:{granular_volume:{chains:${JSON.stringify(rows)}}},chains:[]};`);
+let html=run('nativePairReconciliationPanel()');assert.match(html,/BTC\/USD/);assert.match(html,/Provider-reconciled/);assert.match(html,/Explicit USD absent/);assert.match(html,/Size × price × leverage/);assert.doesNotMatch(html,/UNVERIFIED\/USD/);
+assert.doesNotMatch(run("nativePairReconciliationPanel('base')"),/BTC\/USD/);
+run('data.aggregates.granular_volume.chains[0].rows[0].volume_usd_exact="76";');assert.doesNotMatch(run('nativePairReconciliationPanel()'),/BTC\/USD/);assert.match(run('nativePairReconciliationPanel()'),/Invalid retained ranking/);
+const row={day:'2026-12-14',chain:'arbitrum',activity_records:2,execution_records:1,explicit_volume_status:'provider_reconciled',rows:[{pair:'BTC/USD',pair_index:0,collateral_index:1,activity_records:2,execution_records:1,explicit_usd_exact:'75'}]};
+run(`data.aggregates.daily_pair_volume={days:[${JSON.stringify(row)}]};`);assert.equal(run('dailyExplicitVolume(data.aggregates.daily_pair_volume.days[0])'),75);html=run('dailyPairVolumePanel()');assert.match(html,/Provider-reconciled USD/);assert.match(html,/data-sort-number="75"/);
+run('data.aggregates.daily_pair_volume.days[0].rows[0].explicit_usd_exact=null');assert.equal(run('dailyExplicitVolume(data.aggregates.daily_pair_volume.days[0])'),null);assert.doesNotMatch(run('dailyPairVolumePanel()'),/data-sort-number="75"/);
+console.log('Native pair ranking, invalid total, scope, candidate isolation, explicit daily rows and missing amounts passed.');

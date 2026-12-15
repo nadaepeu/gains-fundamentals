@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.12: expose native 72h explicit-notional rank and reconciliation status alongside secondary ticker rankings; separately show provider-reconciled daily USD and candidate estimates. No pair revenue attribution without evidence.
+
 - 8.11: show CoinGecko rolling 24h and sampled 7/30-day pair ranks, network coverage, open interest, concentration and native-volume comparison in Trading Activity. Keep incomplete coverage and fees unverified.
 
 - 8.10: expose reconciled monthly development-receipt price partitions and coherent vault cash/claims/getter/accounting differences; clarify strict epoch capital requirement.
