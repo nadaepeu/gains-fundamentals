@@ -598,3 +598,5 @@
 - [x] 8.44: defer detailed settlement evidence and daily pair volume outside their consuming routes; Overview uses the verified calendar/daily projection. Full export preserved; live measurements pending.
 
 - v8.45: Narrow market-tab metric profiles; retain DEX historical event evidence on comparison and delisting research routes. No public history removed.
+
+- v8.46: Reuse validated calendar settlement and GNS/financial projections on Trading Overview; narrow financials and coverage profiles. Preserve full position and settlement evidence and hydrate on navigation. POL full distribution retained pending targeted projection.

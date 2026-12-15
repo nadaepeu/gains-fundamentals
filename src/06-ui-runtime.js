@@ -556,6 +556,9 @@ const TAB_REQUIRED_FIELDS={
     'treasury/swaps':['gns_distribution','delisting_watch'], 'treasury/activity':['gns_distribution','delisting_watch'], 'treasury/previous-team':['gns_distribution','delisting_watch'],
     'trading/settlements':['gns_distribution','position_risk','trader_pnl_periods'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
     'trading/history':['gns_distribution','position_risk','market_history','free_volume_history','trader_pnl_periods'],
+    'trading/overview':['gns_distribution','position_risk','market_history','free_volume_history','pair_volume_provider','trader_pnl_periods'],
+    'trading/financials':['gns_distribution','position_risk','market_history','free_volume_history','daily_pair_volume'],
+    'trading/coverage':['gns_distribution','position_risk','market_history','free_volume_history'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
     'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
     'distribution/all':['gns_distribution','delisting_watch'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
@@ -579,8 +582,18 @@ function overviewProjection(f){
     if(f.key==='address_aliases')return Array.isArray(v?.rows);
     return f.scope==='root'?Array.isArray(v)&&v.every(r=>r?.protocol==='gains-network'):!!v&&typeof v==='object'&&!Array.isArray(v);
 }
+// All projections below reuse the same verified publisher format. Only routes
+// that consume the exact subset may use it; specialist tabs hydrate full fields.
+function profileProjection(f,profile){
+    if(profile==='overview')return overviewProjection(f);
+    if(!overviewProjection(f)||f.scope!=='aggregates')return false;
+    if(profile==='trading/overview')return ['gns_distribution','market_history','free_volume_history','trader_pnl_periods'].includes(f.key);
+    if(['trading/financials','trading/history','trading/coverage'].includes(profile))return ['market_history','free_volume_history'].includes(f.key);
+    return false;
+}
 function mayDeferMetrics(f,profile,core){
-    if(profile==='overview'&&(overviewProjection(f)||OVERVIEW_UNUSED_FIELDS.has(f.scope+':'+f.key)))return true;
+    if(profileProjection(f,profile))return true;
+    if(profile==='overview'&&OVERVIEW_UNUSED_FIELDS.has(f.scope+':'+f.key))return true;
     if(f.scope!=='aggregates')return false;
     if(profile===true)return OVERVIEW_DEFERRED_FIELDS.has(f.key);
     const required=TAB_REQUIRED_FIELDS[profile]??ROUTE_REQUIRED_FIELDS[profile];
@@ -591,7 +604,7 @@ function mayDeferMetrics(f,profile,core){
 }
 let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedProjectionFields=new Set();
 function metricsCoreFor(raw,profile){const cache=profile?overviewMetricsCache:splitMetricsCache;return cache?.full===raw?cache.core:raw;}
-function routeMetricsReady(route){if(route===currentRoute())route=metricsProfile(route);return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(route!=='overview'||!overviewProjection(f)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
+function routeMetricsReady(route){if(route===currentRoute())route=metricsProfile(route);return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(!profileProjection(f,route)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
 const routeNeedsArchive=route=>route==='news'||route==='sources'||route==='treasury'&&['fees','activity','previous-team','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
 const routeNeedsSwaps=route=>route==='treasury'&&treasuryView==='swaps'&&swapHistoryMode==='recent';
 function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&(!dailyGovernance||!governanceReport)||routeNeedsSwaps(currentRoute())&&!swapRecentArchive)void load(false,false,currentRoute());}
@@ -666,7 +679,7 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}let text=useManifest?await readDiskPublic(part.sha256,part.bytes):null;const diskHit=text!==null;if(!diskHit){text=await freshText(part.file,false,part);const bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');if(await sha256Text(bytes)!==part.sha256)throw Error('Metrics part checksum mismatch');}const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');if(!diskHit)void storeDiskPublic(part.sha256,part.bytes,text);rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
     await Promise.all(Array.from({length:Math.min(4,selectedJobs.length)},()=>worker()));
     const rootFields=rawObjectFields(raw),aggFields=rawObjectFields(rootFields.get('aggregates'));
-    for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(overviewOnly==='overview'&&overviewProjection(f))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=expandMetricsCoverageDictionary(f.parts.map(p=>pieces.get(p.file)).join(''),f);JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
+    for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(profileProjection(f,overviewOnly))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=expandMetricsCoverageDictionary(f.parts.map(p=>pieces.get(p.file)).join(''),f);JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
     if(deferred.length)aggFields.set('_publication_parts',JSON.stringify({schema:spec.schema,fields:deferred}));else aggFields.delete('_publication_parts');
     rootFields.set('aggregates',rawObjectText(aggFields));
     const full=rawObjectText(rootFields);if(overviewOnly)overviewMetricsCache={core:raw,full,profile:overviewOnly};else splitMetricsCache={core:raw,full};return full;
@@ -682,7 +695,7 @@ function acceptMetrics(raw,allowOlder=false,allowOverview=false){
     const parsed=JSON.parse(raw),spec=parsed?.aggregates?._publication_parts;
     // Only the verified page loader may supply an incomplete publication.
     if(spec&&allowOverview){if(!Array.isArray(spec.fields)||!spec.fields.length||!spec.fields.every(f=>mayDeferMetrics(f,allowOverview,parsed)))throw Error('Unexpected deferred metrics');delete parsed.aggregates._publication_parts;}
-    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;acceptedMetricsCore=metricsCoreFor(raw,allowOverview);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];acceptedProjectionFields=new Set(allowOverview==='overview'?acceptedDeferredFields.filter(overviewProjection).map(f=>f.scope+':'+f.key):[]);overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
+    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;acceptedMetricsCore=metricsCoreFor(raw,allowOverview);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];acceptedProjectionFields=new Set(acceptedDeferredFields.filter(f=>profileProjection(f,allowOverview)).map(f=>f.scope+':'+f.key));overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
 async function checkUpdates(){
     if(checking||loading||local||document.hidden)return;checking=true;const generation=sourceGeneration;
     try{await readPublicationManifest();if(local||loading||generation!==sourceGeneration)return;const route=currentRoute(),profile=metricsProfile(route);const [code,metrics]=await Promise.allSettled([freshText('version.json'),readCompleteMetrics(true,profile)]);if(local||loading||generation!==sourceGeneration||profile!==metricsProfile())return;lastChecked=new Date().toISOString();

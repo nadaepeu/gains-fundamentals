@@ -14,6 +14,23 @@ const run=s=>vm.runInContext(s,ctx);
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"pol_depth"},"overview",{})'),true,'POL depth is deferred on overview');
  for(const profile of ['distribution/all','distribution/cex','distribution/staking','distribution/hourly','distribution/vault','distribution/capital-migration','distribution/delisting-cex'])assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'dex_swap_history'},${JSON.stringify(profile)}, {})`),true,profile);
  for(const profile of ['distribution/dex','distribution/comparison','distribution/delisting','distribution/delisting-dex','sources'])assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'dex_swap_history'},${JSON.stringify(profile)}, {})`),false,profile);
+ // Trading overview can reuse verified summaries, but evidence tabs cannot.
+ const settlementField={scope:'aggregates',key:'trader_pnl_periods',overview_v1:{schema:1,calendar_periods:{},daily_history:{schema:1,rows:[]}}};
+ ctx.settlementField=settlementField;
+ assert.equal(run('profileProjection(settlementField,"trading/overview")'),true);
+ assert.equal(run('profileProjection(settlementField,"trading/settlements")'),false);
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"trader_pnl_periods"},"trading/overview",{})'),false,'legacy publications must load full settlement evidence');
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"daily_pair_volume"},"trading/financials",{})'),false);
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"daily_pair_volume"},"trading/overview",{})'),true);
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"position_risk"},"trading/positions",{})'),false);
+ // A deferred but not materialized projection must trigger hydration.
+ run('overviewMetricsOnly=true;acceptedDeferredFields=[settlementField];acceptedProjectionFields.clear()');
+ assert.equal(run('routeMetricsReady("trading/overview")'),false);
+ run('acceptedProjectionFields.add("aggregates:trader_pnl_periods")');
+ assert.equal(run('routeMetricsReady("trading/overview")'),true);
+ assert.equal(run('routeMetricsReady("trading/settlements")'),false);
+ assert.equal(run('routeMetricsReady("sources")'),false);
+ run('overviewMetricsOnly=false;acceptedDeferredFields=[];acceptedProjectionFields.clear()');
  const raw=await run('readCompleteMetrics(false,"news")'),partial=JSON.parse(raw),spec=partial.aggregates._publication_parts;
  assert.ok(spec.fields.length>0);assert.ok(!spec.fields.some(f=>f.key==='news'));assert.ok(spec.fields.some(f=>f.key==='position_risk'));
  for(const f of spec.fields)for(const p of f.parts)assert.ok(!loads.includes(p.file),p.file);
