@@ -564,3 +564,5 @@
 - v8.00: show independent POL verification coverage and historical pin status; live publication validation pending.
 
 - [x] 8.05: show separately verified provisional Base GNS/USDC LP principal with explicit missing coverage and no confirmed POL attribution.
+
+- [x] 8.29: group identified CEX wallets, DEX pool addresses and expanded custody by participant; expose exact-scope wallet balance changes and Binance 123 sweep subset. Live display validation pending.
