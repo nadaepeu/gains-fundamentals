@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.37: Use combined Safe and confirmed Base-wallet principal and depth as primary POL, keep legacy Safe-only scope and Base evidence as reference; explicitly label unavailable combined observations and Safe-only ownership ratios. No backend accounting or history changes.
+
 - 8.36: Group explicitly recognized DEX venue aliases in the participant directory without modifying pool identity or raw labels. Show a per-network observed exchange transfer matrix and separate same-venue sweeps from retained reconciled logs; missing routes are not zero or sales.
 
 - 8.35: Add selected-period independent recovery blockers and dated-event gap counts by network and fee type, keeping detailed diagnostics deferred from Overview. Separate provider and independent coverage disclosure keys so both render correctly when expanded. No valuation promotion.

@@ -13,6 +13,11 @@ const expanded={schema:1,policy:'expanded_configured_cl_depth_v1',observed_at:st
 ctx.fixture={observed_at:stamp,chains:[chain],aggregates:{wallet_role_confirmation:{schema:1,confirmed_at:'2026-12-15T13:09:00+02:00',rows:roles},pol_depth:{current,expanded}}};
 run('data=fixture');const totals=()=>JSON.parse(run("JSON.stringify(polDepthTotals(expandedPolDepthMap(data,2,'sell','all')))"));
 assert.equal(totals().own,50);assert.equal(totals().measured,100);assert.equal(totals().share,50);assert.match(run("expandedPolDepthPanel(data,'all')"),/Minimum identified share/);
+assert.match(run("expandedPolDepthPanel(data,'all')"),/<h2>POL contribution to market depth<\/h2>/);
+const page=run("lazyResearchActive=true;treasuryView='liquidity';selectedChain='all';treasury()");
+assert.equal((page.match(/<h2>POL contribution to market depth<\/h2>/g)||[]).length,1);
+assert.match(page,/Historical POL depth · combined scope/);
+assert.doesNotMatch(page,/Combined depth attribution unavailable|Expanded POL contribution/);
 next.bands[2].sell.total_gns=200;assert.equal(totals().own,null);assert.equal(totals().measured,100);next.bands[2].sell.total_gns=100;
 next.bands[2].sell.identified_gns=20;next.bands[2].sell.identified_quote=4;assert.equal(totals().own,null);next.bands[2].sell.identified_gns=50;next.bands[2].sell.identified_quote=10;
 next.owners=[wallet,wallet];assert.equal(totals().own,null);next.owners=[safe,wallet];
