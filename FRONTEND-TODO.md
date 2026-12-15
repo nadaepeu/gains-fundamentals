@@ -568,3 +568,5 @@
 - [x] 8.05: show separately verified provisional Base GNS/USDC LP principal with explicit missing coverage and no confirmed POL attribution.
 
 - [x] 8.29: group identified CEX wallets, DEX pool addresses and expanded custody by participant; expose exact-scope wallet balance changes and Binance 123 sweep subset. Live display validation pending.
+
+- [x] 8.31: report historical reference quote provider requests, chart-seeded keys and source-attributed valued events/claims; preserve legacy receipt valuation compatibility. Live provider recovery pending.

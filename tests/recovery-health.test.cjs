@@ -56,3 +56,12 @@ assert.match(run(`claimPriceRecoveryPanel({claim_price_runs:{rows:[{chain:"polyg
 assert.equal(run(`quoteRejectionSummary({no_quote:2},1)`),'—');
 assert.equal(run(`quoteRejectionSummary({private:1},1)`),'—');
 assert.match(run(`feePriceRecovery([{name:'arbitrum',price_recovery:{requests:3,retry_deferred:5,budget_deferred:6,unavailable_or_invalid:2,no_quote:2}}])`),/No quote returned: 2/);
+assert.match(run(`historicalProviderSummary({defillama:2,coingecko:1},3)`),/DefiLlama: 2.*CoinGecko: 1/);
+assert.equal(run(`historicalProviderSummary({coingecko:1,private:2},3)`),'—');
+assert.equal(run(`historicalProviderSummary({coingecko:1},2)`),'—');
+assert.match(run(`historicalProviderSummary({legacy_cache:5},5,true)`),/Legacy cache: 5/);
+assert.match(run(`claimPriceRecoveryPanel({claim_price_runs:{rows:[{chain:'polygon',status:'completed_observed',completed_at:'2026-12-13T10:00:00Z',attempted:4,stored:2,total_timestamps:10,missing_timestamps:3,time_budget_reached:false,provider_requests:{defillama:2,coingecko:2},chart_seeded_keys:12}]}})`),/CoinGecko: 2/);
+assert.match(run(`feePriceRecovery([{name:'arbitrum',price_recovery:{requests:3,defillama_requests:2,coingecko_requests:1,chart_seeded_keys:15},price_provider_event_counts:{coingecko:100,legacy_cache:2}}])`),/CoinGecko: 100/);
+assert.equal(run(`validHistoricalClaimSource({source:'https://coins.llama.fi'})`),true);
+assert.equal(run(`validHistoricalClaimSource({source:'Historical market reference cache (DefiLlama / CoinGecko)',valued_claims:4,price_provider_claim_counts:{coingecko:4}})`),true);
+assert.equal(run(`validHistoricalClaimSource({source:'Historical market reference cache (DefiLlama / CoinGecko)',valued_claims:4,price_provider_claim_counts:{coingecko:3}})`),false);

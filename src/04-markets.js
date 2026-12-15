@@ -316,9 +316,13 @@ function reviewedPeHistoryPanel(g){
     return chart('Historical reviewed P/E · '+p,rows,'pe',mul)+'<p class="sub">Date-matched market cap and preceding completed earnings days; unavailable dates are not interpolated.</p>';
 }
 // Monthly price coverage must reconcile exactly to the complete retained native summary.
+function validHistoricalClaimSource(v){
+    if(v?.source==='https://coins.llama.fi')return true;
+    return v?.source==='Historical market reference cache (DefiLlama / CoinGecko)'&&historicalProviderSummary(v.price_provider_claim_counts,v.valued_claims,true)!=='—';
+}
 function monthlyClaimValuationEvidence(network){
     const e=developmentFeeEvidence(network),v=e.h?.historical_reference_valuation;
-    if(e.error||!e.summary.full||v?.source!=='https://coins.llama.fi'||v.coin!==network+':'+e.h.asset||!Array.isArray(v.monthly)||v.monthly.length!==e.summary.months.length||v.claims!==e.h.retained_candidates||!Number.isSafeInteger(v.valued_claims)||v.valued_claims<0||v.valued_claims>v.claims||v.missing_price_claims!==v.claims-v.valued_claims)return null;
+    if(e.error||!e.summary.full||!validHistoricalClaimSource(v)||v.coin!==network+':'+e.h.asset||!Array.isArray(v.monthly)||v.monthly.length!==e.summary.months.length||v.claims!==e.h.retained_candidates||!Number.isSafeInteger(v.valued_claims)||v.valued_claims<0||v.valued_claims>v.claims||v.missing_price_claims!==v.claims-v.valued_claims)return null;
     const months=new Map(e.summary.months.map(m=>[m.month,m])),seen=new Set(),out=[];
     const raw=x=>typeof x==='string'&&/^\d{1,95}$/.test(x)?BigInt(x):null;
     const usdRaw=x=>{if(typeof x!=='string'||!/^\d{1,95}(?:\.\d{1,120})?$/.test(x))return null;const [w,f='']=x.split('.');return BigInt(w+f.padEnd(120,'0'));};
@@ -339,11 +343,11 @@ function monthlyClaimValuationPanel(){
 function historicalClaimValuationPanel(){
     const rows=['polygon','arbitrum'].map(network=>{
         const h=network==='polygon'?a().development_fee_claims:a().arbitrum_development_fee_claims,v=h?.historical_reference_valuation;
-        const valid=h?.status==='observed'&&v?.source==='https://coins.llama.fi'&&v.coin===network+':'+h.asset&&Number.isSafeInteger(v.claims)&&v.claims===h.retained_candidates&&Number.isSafeInteger(v.valued_claims)&&v.valued_claims>=0&&v.valued_claims<=v.claims&&v.missing_price_claims===v.claims-v.valued_claims;
+        const valid=h?.status==='observed'&&validHistoricalClaimSource(v)&&v.coin===network+':'+h.asset&&Number.isSafeInteger(v.claims)&&v.claims===h.retained_candidates&&Number.isSafeInteger(v.valued_claims)&&v.valued_claims>=0&&v.valued_claims<=v.claims&&v.missing_price_claims===v.claims-v.valued_claims;
         const mark=valid&&v.valued_claims>0?num(v.observed_development_usd):null;
-        return {network,claims:valid?v.claims:null,valued:valid?v.valued_claims:null,missing:valid?v.missing_price_claims:null,usd:mark!==null&&mark>=0?mark:null};
+        return {network,claims:valid?v.claims:null,valued:valid?v.valued_claims:null,missing:valid?v.missing_price_claims:null,providers:valid?v.price_provider_claim_counts:null,usd:mark!==null&&mark>=0?mark:null};
     });
-    return panel('Historical development claim valuation','Retained receipt candidates marked using existing historical DAI quotes. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Price coverage','Observed USD subtotal'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),r.claims>0?fmt(100*r.valued/r.claims,1)+'%':'—',usd(r.usd)]));
+    return panel('Historical development claim valuation','Retained receipt candidates marked using existing historical DAI quotes. Not verified operating expenses or a complete USD total.',table(['Network','Valued claims','Missing prices','Price coverage','Observed USD subtotal','Valued claims by source'],rows,r=>[esc(chain(r.network)),r.claims===null?'—':fmt(r.valued,0)+' / '+fmt(r.claims,0),fmt(r.missing,0),r.claims>0?fmt(100*r.valued/r.claims,1)+'%':'—',usd(r.usd),historicalProviderSummary(r.providers,r.valued,true)]));
 }
 function reviewedClaimClassificationPanel(){
     const rows=['polygon','arbitrum'].map(network=>{
