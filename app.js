@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.19';
+const DASHBOARD_VERSION='8.20';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1631,6 +1631,46 @@ function provisionalTreasuryHistory(d=data){
     if(!rows.length)return '';
     return researchDetails('assets/provisional-history','Provisional treasury history',()=>'<p class="sub">Latest retained observation per accounting date · '+esc(rows.length)+' days retained. Pending confirmation. Changes in token stocks are not deposits, withdrawals or realized earnings. Missing days and incomplete observations are not zero.</p>'+table(['Date','Direct GNS','Direct USDC','LP GNS','LP USDC','LP value','Funded / total NFTs','Combined GNS'],rows.slice(-10).reverse(),r=>[esc(r.day),vaultAmount(r.direct,'GNS'),vaultAmount(r.directUsdc,'USDC'),vaultAmount(r.lpGns,'GNS'),vaultAmount(r.lpUsdc,'USDC'),usd(r.lpUsd),r.funded===null||r.count===null?'—':esc(r.funded+' / '+r.count),vaultAmount(r.combined,'GNS')])+chartGroup(chart('Deployed GNS',rows,'lpGns',compactAmountLabel),chart('Deployed USDC',rows,'lpUsdc',compactAmountLabel),chart('Combined GNS',rows,'combined',compactAmountLabel),chart('LP principal USD mark',rows,'lpUsd'))+researchDetails('assets/provisional-nft-stocks','NFT inventory changes',()=>'<p class="sub">Between successive retained observations only: appeared and absent NFT IDs and changed raw liquidity. Not transfer, mint, burn or fee-event history; intervening changes may be missed.</p>'+table(['Date','Observed GNS/USDC NFTs','Appeared','Absent','Liquidity changed'],provisionalPositionChanges(rows).slice(-10).reverse(),r=>[esc(r.day),r.positions===null?'—':esc(r.positions.map(p=>p.id).join(', ')||'None'),r.appeared===null?'—':esc(r.appeared),r.absent===null?'—':esc(r.absent),r.changed===null?'—':esc(r.changed)])));
 }
+// Observed event amounts are not transfers, historical ownership or fee income.
+function provisionalEventEvidence(r,d=data){
+    const e=d?.aggregates?.provisional_treasury_events,pin=(d?.chains||[]).find(p=>p.chain==='base');
+    if(!r.valid||!r.lp||e?.schema!==1||e.chain!=='base'||e.address!==provisionalTreasuryAddress||e.attribution!=='pending_confirmation'||e.manager!=='0x03a520b32c04bf3beef7beb72e919cf822ed34f1'||e.block!==r.block||e.block_hash!==pin?.block_hash||!Array.isArray(e.rows)||e.rows.length>20)return null;
+    const positions=provisionalPositionRows(d?.aggregates?.provisional_treasury?.lp_positions,r.lp.matched,r.lp.funded);
+    if(positions===null)return null;
+    const ids=new Map(positions.map(p=>[p.id,p.pool])),seen=new Set(),rows=[],kinds=['IncreaseLiquidity','DecreaseLiquidity','Collect','Transfer'];
+    const num=v=>typeof v==='string'&&/^\d{1,78}(?:\.\d{1,18})?$/.test(v)&&Number.isFinite(Number(v));
+    const raw=v=>typeof v==='string'&&/^\d{1,78}$/.test(v)&&BigInt(v)<(1n<<256n);
+    const hash=v=>typeof v==='string'&&/^0x[0-9a-f]{64}$/.test(v);
+    for(const p of e.rows){
+        if(!p||!ids.has(p.id)||ids.get(p.id)!==p.pool||seen.has(p.id))return null;
+        seen.add(p.id);
+        if(p.status==='unavailable'||p.status==='conflict'){rows.push({id:p.id,status:p.status});continue;}
+        if(p.status!=='observed'||![p.start,p.end,p.lag_blocks].every(Number.isSafeInteger)||p.start<0||p.start>p.end||p.end>r.block||p.lag_blocks!==r.block-p.end||!hash(p.end_hash)||(p.end===r.block&&p.end_hash!==e.block_hash)||Object.keys(p.totals||{}).length!==kinds.length||!kinds.every(k=>Number.isSafeInteger(p.totals?.[k]?.count)&&p.totals[k].count>=0&&(k==='Transfer'?(p.totals[k].gns===null&&p.totals[k].usdc===null):(num(p.totals[k].gns)&&num(p.totals[k].usdc)&&(p.totals[k].count!==0||(Number(p.totals[k].gns)===0&&Number(p.totals[k].usdc)===0))))))return null;
+        rows.push(p);
+    }
+    if(e.status==='observed'&&seen.size!==ids.size)return null;
+    if(!Array.isArray(e.recent_events)||e.recent_events.length>30||!Number.isSafeInteger(e.omitted_events)||e.omitted_events<0)return null;
+    const byId=new Map(rows.filter(p=>p.status==='observed').map(p=>[p.id,p])),keys=new Set(),events=[],counts=new Map();
+    const addr=v=>typeof v==='string'&&/^0x[0-9a-f]{40}$/.test(v);
+    for(const x of e.recent_events){
+        const p=byId.get(x?.id),key=x?.tx_hash+':'+x?.log_index;
+        if(!p||!kinds.includes(x.kind)||!Number.isSafeInteger(x.block)||x.block<p.start||x.block>p.end||!Number.isSafeInteger(x.log_index)||x.log_index<0||!hash(x.tx_hash)||!hash(x.block_hash)||keys.has(key)||(x.block===p.end&&x.block_hash!==p.end_hash)||(x.kind!=='Transfer'&&(!raw(x.gns_raw)||!raw(x.usdc_raw)))||(x.kind==='Transfer'&&(!addr(x.from_owner)||!addr(x.to_owner)))||(x.kind==='Collect'&&!addr(x.recipient)))return null;
+        const ck=x.id+':'+x.kind,n=(counts.get(ck)||0)+1;if(n>p.totals[x.kind].count)return null;counts.set(ck,n);
+        keys.add(key);events.push(x);
+    }
+    const count=[...byId.values()].reduce((sum,p)=>sum+kinds.reduce((n,k)=>n+p.totals[k].count,0),0);
+    if(!Number.isSafeInteger(count)||count!==events.length+e.omitted_events)return null;
+    return {rows,events,omitted:e.omitted_events};
+}
+function provisionalEventPanel(r,d=data){
+    if(!r.valid||!r.lp)return '';
+    const h=provisionalEventEvidence(r,d);
+    return researchDetails('assets/provisional-events','Provisional NFT event history',()=>{
+        if(!h||!h.rows.length)return '<p class="sub">No eligible retained event windows yet. Unknown is not zero.</p>';
+        const units=(v,dec)=>{const t=v.padStart(dec+1,'0');return t.slice(0,-dec)+'.'+t.slice(-dec);};
+        return '<p class="sub">Contiguous retained block windows for currently verified GNS/USDC NFT IDs only. Historical ownership is not established. Collect event amounts may include removed principal and differ from transfers; not realized fee income or protocol assets. Each NFT has its own coverage interval.</p>'+table(['NFT ID','Coverage','Blocks behind','Events'],h.rows,p=>[esc(p.id),p.status==='observed'?esc(fmt(p.start,0)+' – '+fmt(p.end,0))+(p.retry?' (retry pending)':''):esc(p.status),p.status==='observed'?esc(fmt(p.lag_blocks,0)):'—',p.status==='observed'?esc(Object.values(p.totals).reduce((n,t)=>n+t.count,0)):'—'])+table(['NFT ID','Event','Logs','GNS','USDC'],h.rows.filter(p=>p.status==='observed').flatMap(p=>Object.entries(p.totals).map(([kind,t])=>({id:p.id,kind,...t}))),t=>[esc(t.id),esc(t.kind),esc(t.count),vaultAmount(t.gns,'GNS'),vaultAmount(t.usdc,'USDC')])+ '<p class="sub">Latest '+esc(h.events.length)+' retained events · '+esc(h.omitted)+' older events not shown.</p>'+table(['NFT ID','Block','Event','GNS','USDC','Recipient / destination','Transaction'],h.events,x=>[esc(x.id),esc(fmt(x.block,0)),esc(x.kind),x.kind==='Transfer'?'—':vaultAmount(units(x.gns_raw,18),'GNS'),x.kind==='Transfer'?'—':vaultAmount(units(x.usdc_raw,6),'USDC'),x.kind==='Collect'?assetContractCell('base',x.recipient,x.recipient):x.kind==='Transfer'?assetContractCell('base',x.to_owner,x.to_owner):'—','<a href="https://basescan.org/tx/'+esc(x.tx_hash)+'" target="_blank" rel="noopener noreferrer">View transaction</a>']);
+    });
+}
 function provisionalTreasurySummary(effectiveSupply){
     const r=provisionalTreasuryEvidence();if(!r.visible)return '';
     const identity='<strong>Protocol Treasury · Base</strong> <span class="protocol-wallet-provisional">Pending confirmation</span> · '+assetContractCell('base',provisionalTreasuryAddress,provisionalTreasuryAddress);
@@ -1640,7 +1680,7 @@ function provisionalTreasurySummary(effectiveSupply){
         table(['Observed asset','Direct balance','USD'],r.tokens,t=>[assetContractCell('base',t.token,t.symbol),vaultAmount(t.amount,t.symbol),usd(t.usd)])+
         '<div class="protocol-assets-liquidity"><span>Direct GNS + USDC subtotal <strong>'+esc(compact(r.subtotal))+'</strong></span><span>Direct GNS / effective supply <strong>'+esc(pct(share))+'</strong></span><span>Native ETH (unpriced) <strong>'+esc(r.native===null?'—':compactAmountLabel(r.native))+'</strong></span><span>Uniswap LP NFTs <strong>'+esc(r.count===null?'—':r.count)+'</strong></span></div>'+
         '<p class="sub">'+(r.valid?'Base block '+esc(fmt(r.block,0))+' · ':'Awaiting same-block observation · ')+'Separate from the protocol asset estimate and POL totals. LP principal not included in direct balance subtotal.</p>'+
-        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply)+provisionalPositionPanel(r)+provisionalTreasuryHistory())+'</div>';
+        (r.lp?'<p><strong>GNS/USDC LP principal · Pending confirmation</strong></p>'+table(['Asset','Deployed principal'],[{symbol:'GNS',amount:r.lp.gns},{symbol:'USDC',amount:r.lp.usdc}],t=>[esc(t.symbol),vaultAmount(t.amount,t.symbol)])+'<p class="sub">'+esc(r.lp.funded)+' funded / '+esc(r.lp.matched)+' matched NFTs · Principal USD: '+esc(compact(r.lp.usd))+' · Full-decrease simulation, excluding collectible tokens and confirmed POL totals.</p>':'<p class="sub">GNS/USDC LP principal: unavailable (awaiting complete verified inventory).</p>')+provisionalTreasuryDepth(r,effectiveSupply)+provisionalPositionPanel(r)+provisionalEventPanel(r)+provisionalTreasuryHistory())+'</div>';
 }
 function protocolAssetsPanel(){
     const z=s(),oc=assetsOC(),pa=a().protocol_assets||{},opEvidence=operatingPricedEvidence(),op=opEvidence.usd,{vault}=currentProtocolAssets();

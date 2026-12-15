@@ -78,3 +78,17 @@ assert.equal(run('provisionalPositionChanges([{block:1,positions:[{id:"7",pool:p
 assert.equal(run('provisionalPositionChanges([{block:1,positions:[]},{block:2,positions:null}])[1].appeared'),null);
 assert.equal(run('provisionalPositionChanges([{block:2,positions:[]},{block:1,positions:[]}])[1].appeared'),null);
 console.log('Provisional NFT fee bounds and inventory comparisons passed.');
+const kinds=['IncreaseLiquidity','DecreaseLiquidity','Collect','Transfer'];
+const totals=Object.fromEntries(kinds.map(k=>[k,{count:k==='Collect'?1:0,gns:k==='Transfer'?null:k==='Collect'?'0.000000000000000001':'0',usdc:k==='Transfer'?null:k==='Collect'?'2':'0'}]));
+const events={schema:1,chain:'base',address:wallet,manager:candidate.lp_manager,attribution:'pending_confirmation',block,block_hash,status:'observed',rows:[{id:'7',pool,status:'observed',start:1,end:10,end_hash:block_hash,lag_blocks:0,totals}],recent_events:[{id:'7',kind:'Collect',block:10,block_hash,log_index:0,tx_hash:'0x'+'a'.repeat(64),gns_raw:'1',usdc_raw:'2000000',recipient:wallet}],omitted_events:0};
+ctx.fixture.aggregates.provisional_treasury_events=structuredClone(events);
+run('uiPrefs.set("assets/provisional-events",true)');
+assert.equal(run('provisionalEventEvidence(provisionalTreasuryEvidence()).events.length'),1);
+assert.match(run('provisionalTreasurySummary(1000)'),/Collect event amounts may include removed principal/);
+assert.match(run('provisionalTreasurySummary(1000)'),/basescan.org\/tx\/0xaaaa/);
+for(const bad of [{block_hash:'0x'+'c'.repeat(64)},{rows:[{...events.rows[0],end:11}]},{rows:[{...events.rows[0],totals:{...totals,Collect:{count:0,gns:'0',usdc:'0'}}}]},{recent_events:[...events.recent_events,...events.recent_events]},{recent_events:[{...events.recent_events[0],recipient:'<script>'}]}]){
+  ctx.fixture.aggregates.provisional_treasury_events={...structuredClone(events),...bad};assert.equal(run('provisionalEventEvidence(provisionalTreasuryEvidence())'),null);
+}
+ctx.fixture.aggregates.provisional_treasury_events={...events,status:'unavailable',rows:[{id:'7',pool,status:'conflict'}],recent_events:[]};
+assert.match(run('provisionalTreasurySummary(1000)'),/conflict/);
+console.log('Provisional NFT event history: pin, coverage, native precision, duplicate and conflict safeguards passed.');

@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.20: Show bounded provisional NFT event windows, native event amounts and recent transaction links; historical ownership and fee income remain unverified.
+
 - 8.19: Show provisional Base NFT collectible stocks and exact native fee bounds; retain and compare observed NFT identity/liquidity stocks, never infer transfers or historical income.
 
 - 8.18: Show historical quote rejection and retry diagnostics and expandable provisional Base treasury balance/LP history, explicitly separate from transfers, ownership and confirmed POL.
