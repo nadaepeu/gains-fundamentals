@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.38';
+const DASHBOARD_VERSION='8.39';
 const METRICS_PARTS_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
 // Display-only network address privacy. Contract addresses, decimals and dates
@@ -1668,6 +1668,33 @@ function combinedPolTokenInventory(d=data){
     const claim=baseClaims&&baseClaims.every(t=>t.collectible!==null)?baseClaims.reduce((a,t)=>a+t.collectible,0n):null;
     const add=(a,b)=>a===null||b===null?null:a+b;
     return {native:add(safeAmount(u.native,'principal','reads'),baseUsdc),bridged:safeAmount(u.bridged,'principal','reads'),collectible:add(safeAmount(u.native,'collectible','claimReads'),claim),safeComplete,baseComplete:baseUsdc!==null};
+}
+// The Safe archive is a fixed current NFT registry; match the Base wallet's
+// exact GNS/USDC NFT identity set and publication timestamp, not just its day.
+function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLpRows(d,period)){
+    const base=provisionalTreasuryEvidence(d),history=d?.aggregates?.provisional_treasury_history,confirmed=Date.parse(d?.aggregates?.wallet_role_confirmation?.confirmed_at);
+    if(!liquidityWalletConfirmed(d)||!h||!base.lp||history?.schema!==1||history.chain!=='base'||history.address!==provisionalTreasuryAddress||history.attribution!=='pending_confirmation')return [];
+    const current=provisionalPositionRows(d.aggregates.provisional_treasury?.lp_positions,base.lp.matched,base.lp.funded);
+    if(!current)return [];
+    const key=p=>p.id+'/'+p.pool,cohort=current.map(key).sort().join('|');
+    const safeIds=new Set(h.registry.filter(r=>r.chain==='base'&&addressKey(r.manager)===provisionalBaseManager).map(r=>String(BigInt(r.id))));
+    if(current.some(r=>safeIds.has(r.id)))return [];
+    const safe=financialHistoryRows(h.rows,period,d.observed_at),extra=financialHistoryRows(history.days,period,d.observed_at),byDay=new Map(extra.map(r=>[r.day,r])),safeByDay=new Map(safe.map(r=>[r.day,r]));
+    const identity=r=>[r.chain,r.owner,r.manager,r.id,r.pool].join('/'),gns=h.registry.filter(r=>r.native_gns===true),gnsIds=new Set(gns.map(identity)),usdc=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC'),bridged=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC.e');
+    const sumRaw=(r,items,decimals)=>{const vals=items.map(x=>protocolGnsTradeRaw(r.assets?.[x.key]?.principal,decimals));return vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0n):null;};
+    const add=(a,b,decimals)=>a===null||b===null?null:signedWalletRawUnits(a+b,decimals);
+    return [...new Set([...safe,...extra].filter(r=>Date.parse(r.observed_at)>=confirmed).map(r=>r.day))].sort().map(day=>{
+        const a=safeByDay.get(day),b=byDay.get(day),gap={day,gns:null,native:null,bridged:null,matched:false};
+        if(!a||!b||Date.parse(a.observed_at)!==Date.parse(b.observed_at)||Date.parse(a.observed_at)<confirmed||!Number.isSafeInteger(b.block)||b.block<=0||!/^0x[0-9a-f]{64}$/i.test(b.block_hash||'')||!Number.isSafeInteger(b.nft_count)||b.nft_count<0||b.nft_count>20||b.matched_count>b.nft_count)return gap;
+        const pos=provisionalPositionRows(b.positions,b.matched_count,b.funded_count),bg=protocolGnsTradeRaw(b.lp_gns,18),bu=protocolGnsTradeRaw(b.lp_usdc,6);
+        if(!pos||pos.map(key).sort().join('|')!==cohort||bg===null||bu===null||b.funded_count===0&&(bg!==0n||bu!==0n))return gap;
+        return {day,gns:add(sumRaw(a,gns,18),bg,18),native:add(sumRaw(a,usdc,6),bu,6),bridged:add(sumRaw(a,bridged,6),0n,6),matched:true};
+    });
+}
+function combinedPolInventoryHistoryPanel(d=data,period=assetsPeriod){
+    const rows=combinedPolInventoryHistoryRows(d,period),known=rows.filter(r=>r.gns!==null&&r.native!==null&&r.bridged!==null);
+    return panel('Historical POL token inventory','All configured core networks · matched Safe and Base GNS-pair NFT cohorts after role confirmation. Daily observations only; network filter applies to depth and reference details, not these combined totals.',
+        '<p class="sub">'+known.length+'/'+rows.length+' retained dates with complete combined principal. Missing timestamps, changed NFT cohorts and unavailable amounts are gaps, not zeros. Stock changes are not deposits or withdrawals.</p>'+(rows.length?chartGroup(chart('Combined GNS LP principal',rows,'gns',compactAmountLabel),chart('Combined native USDC LP principal',rows,'native',compactAmountLabel),chart('USDC.e LP principal',rows,'bridged',compactAmountLabel))+researchDetails('treasury/combined-token-history-rows','Daily combined token principal',()=>table(['Date','GNS','Native USDC','USDC.e','Evidence'],rows.slice().reverse(),r=>[esc(r.day),vaultAmount(r.gns),vaultAmount(r.native),vaultAmount(r.bridged),r.matched?'Matched cohort':'Missing / changed cohort'])):'<p class="sub">Awaiting comparable post-confirmation Safe and Base archive observations. Earlier Safe history remains in reference details.</p>'));
 }
 function expandedPolPrincipalPanel(d=data){
     const r=combinedPolPrincipal(d);if(!r)return '';
@@ -4702,7 +4729,8 @@ if(treasuryView==='liquidity'){
     const confirmed=liquidityWalletConfirmed(),combined=expandedPolPrincipalPanel(),expandedDepth=expandedPolDepthMap(data,2,'sell',selectedChain)!==null;
     const safeInventory=()=>polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+researchDetails('treasury/pol-position-evidence','DEX positions, fee bounds & ranges',()=>panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions)));
     return heading+(confirmed?(combined||panel('POL health','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined principal unavailable. Safe-only figures are available in the reference below; missing Base evidence is not zero.</p>')):polHealthPanel())+
-        panel('POL history controls','The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
+        panel('POL history controls',confirmed?'Period applies to combined daily history; network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
+        (confirmed?combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
         (expandedDepth?expandedPolDepthPanel(data,selectedChain)+expandedPolHistoryPanel(data,selectedChain,assetsPeriod):confirmed?panel('POL contribution to market depth','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined depth attribution unavailable. See the Safe-only reference; missing Base attribution is not zero.</p>'):polDepthPanel(selectedChain,assetsPeriod))+
         (confirmed?researchDetails('treasury/base-pol-evidence','Base liquidity wallet · position and balance evidence',()=>provisionalTreasurySummary(audit().valuation?.effective_supply_gns??supply().sum_effective_chain_supply,true)):'')+
         researchDetails('treasury/gns-liquidity','Treasury GNS deployment & holdings evidence',()=>treasuryGnsLiquidityPanel())+
@@ -5227,7 +5255,7 @@ function dexOwnershipSummary(rows){
 }
 function dexOwnershipPanel(){
     const rows=dexOwnershipRows(dexPoolProfiles()),verified=rows.filter(r=>r.gns!==null),s=dexOwnershipSummary(rows);
-    return panel('Protocol-owned vs other LP principal','Identified configured-treasury NFT positions at the same chain pin. Address custody is not proof of beneficial ownership. Other principal means not attributed to identified protocol positions; it is not proof of third-party beneficial ownership. Collectibles and contract balances are excluded.',kpis(tokenKpi('Identified POL GNS',s.own,'Matched principal'),kpi('POL share · matched',pct(s.share),'Matched principal only'),kpi('Minimum identified share · modeled',pct(s.minimum),'Unknown ownership remains unknown'))+`<p class="sub">${verified.length}/${rows.length} full-profile pools with comparable identified protocol positions. Pools without matching positions are unknown, not zero ownership.</p>`+table(['Pool','Protocol GNS','Other GNS principal','Protocol GNS share','Protocol quote units','Other quote units','Quote asset','Matched positions'],rows,r=>[esc(chain(r.r.chain)+' · '+(r.r.venue||'DEX')+' · '+(r.r.pair||r.r.address)),vaultAmount(r.gns),vaultAmount(r.remainingGns),r.share===null?'—':pct(r.share),vaultAmount(r.quote),vaultAmount(r.remainingQuote),esc(dexQuoteAsset(r.r)),r.ok+'/'+r.matched]));
+    return panel(liquidityWalletConfirmed()?'Safe-only vs unattributed LP principal':'Protocol-owned vs other LP principal',(liquidityWalletConfirmed()?'Previous Safe scope only; confirmed Base liquidity wallet is not included. Unattributed principal may therefore include its positions. See Treasury → POL for combined principal and depth. ':'')+'Identified configured-treasury NFT positions at the same chain pin. Address custody is not proof of beneficial ownership. Other principal means not attributed to identified protocol positions; it is not proof of third-party beneficial ownership. Collectibles and contract balances are excluded.',kpis(tokenKpi('Identified POL GNS',s.own,'Matched principal'),kpi('POL share · matched',pct(s.share),'Matched principal only'),kpi('Minimum identified share · modeled',pct(s.minimum),'Unknown ownership remains unknown'))+`<p class="sub">${verified.length}/${rows.length} full-profile pools with comparable identified protocol positions. Pools without matching positions are unknown, not zero ownership.</p>`+table(['Pool','Protocol GNS','Other GNS principal','Protocol GNS share','Protocol quote units','Other quote units','Quote asset','Matched positions'],rows,r=>[esc(chain(r.r.chain)+' · '+(r.r.venue||'DEX')+' · '+(r.r.pair||r.r.address)),vaultAmount(r.gns),vaultAmount(r.remainingGns),r.share===null?'—':pct(r.share),vaultAmount(r.quote),vaultAmount(r.remainingQuote),esc(dexQuoteAsset(r.r)),r.ok+'/'+r.matched]));
 }
 function dexHistoryPoolKey(r){const address=addressKey(r?.address),gns=addressKey(r?.gns_token),quote=addressKey(r?.quote_token);return r?.chain&&address&&gns&&quote&&gns!==quote&&['concentrated_ticks','liquidity_book','constant_product'].includes(r.kind)?[r.chain,address,gns,quote,r.kind].join('/'):null;}
 function dexHistoryMap(day){const map=new Map(),seen=new Set();for(const r of dexScope(arr(day?.pools))){const k=dexHistoryPoolKey(r);if(!k)continue;if(seen.has(k)){map.delete(k);continue;}seen.add(k);map.set(k,r);}return map;}

@@ -1318,6 +1318,33 @@ function combinedPolTokenInventory(d=data){
     const add=(a,b)=>a===null||b===null?null:a+b;
     return {native:add(safeAmount(u.native,'principal','reads'),baseUsdc),bridged:safeAmount(u.bridged,'principal','reads'),collectible:add(safeAmount(u.native,'collectible','claimReads'),claim),safeComplete,baseComplete:baseUsdc!==null};
 }
+// The Safe archive is a fixed current NFT registry; match the Base wallet's
+// exact GNS/USDC NFT identity set and publication timestamp, not just its day.
+function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLpRows(d,period)){
+    const base=provisionalTreasuryEvidence(d),history=d?.aggregates?.provisional_treasury_history,confirmed=Date.parse(d?.aggregates?.wallet_role_confirmation?.confirmed_at);
+    if(!liquidityWalletConfirmed(d)||!h||!base.lp||history?.schema!==1||history.chain!=='base'||history.address!==provisionalTreasuryAddress||history.attribution!=='pending_confirmation')return [];
+    const current=provisionalPositionRows(d.aggregates.provisional_treasury?.lp_positions,base.lp.matched,base.lp.funded);
+    if(!current)return [];
+    const key=p=>p.id+'/'+p.pool,cohort=current.map(key).sort().join('|');
+    const safeIds=new Set(h.registry.filter(r=>r.chain==='base'&&addressKey(r.manager)===provisionalBaseManager).map(r=>String(BigInt(r.id))));
+    if(current.some(r=>safeIds.has(r.id)))return [];
+    const safe=financialHistoryRows(h.rows,period,d.observed_at),extra=financialHistoryRows(history.days,period,d.observed_at),byDay=new Map(extra.map(r=>[r.day,r])),safeByDay=new Map(safe.map(r=>[r.day,r]));
+    const identity=r=>[r.chain,r.owner,r.manager,r.id,r.pool].join('/'),gns=h.registry.filter(r=>r.native_gns===true),gnsIds=new Set(gns.map(identity)),usdc=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC'),bridged=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC.e');
+    const sumRaw=(r,items,decimals)=>{const vals=items.map(x=>protocolGnsTradeRaw(r.assets?.[x.key]?.principal,decimals));return vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0n):null;};
+    const add=(a,b,decimals)=>a===null||b===null?null:signedWalletRawUnits(a+b,decimals);
+    return [...new Set([...safe,...extra].filter(r=>Date.parse(r.observed_at)>=confirmed).map(r=>r.day))].sort().map(day=>{
+        const a=safeByDay.get(day),b=byDay.get(day),gap={day,gns:null,native:null,bridged:null,matched:false};
+        if(!a||!b||Date.parse(a.observed_at)!==Date.parse(b.observed_at)||Date.parse(a.observed_at)<confirmed||!Number.isSafeInteger(b.block)||b.block<=0||!/^0x[0-9a-f]{64}$/i.test(b.block_hash||'')||!Number.isSafeInteger(b.nft_count)||b.nft_count<0||b.nft_count>20||b.matched_count>b.nft_count)return gap;
+        const pos=provisionalPositionRows(b.positions,b.matched_count,b.funded_count),bg=protocolGnsTradeRaw(b.lp_gns,18),bu=protocolGnsTradeRaw(b.lp_usdc,6);
+        if(!pos||pos.map(key).sort().join('|')!==cohort||bg===null||bu===null||b.funded_count===0&&(bg!==0n||bu!==0n))return gap;
+        return {day,gns:add(sumRaw(a,gns,18),bg,18),native:add(sumRaw(a,usdc,6),bu,6),bridged:add(sumRaw(a,bridged,6),0n,6),matched:true};
+    });
+}
+function combinedPolInventoryHistoryPanel(d=data,period=assetsPeriod){
+    const rows=combinedPolInventoryHistoryRows(d,period),known=rows.filter(r=>r.gns!==null&&r.native!==null&&r.bridged!==null);
+    return panel('Historical POL token inventory','All configured core networks · matched Safe and Base GNS-pair NFT cohorts after role confirmation. Daily observations only; network filter applies to depth and reference details, not these combined totals.',
+        '<p class="sub">'+known.length+'/'+rows.length+' retained dates with complete combined principal. Missing timestamps, changed NFT cohorts and unavailable amounts are gaps, not zeros. Stock changes are not deposits or withdrawals.</p>'+(rows.length?chartGroup(chart('Combined GNS LP principal',rows,'gns',compactAmountLabel),chart('Combined native USDC LP principal',rows,'native',compactAmountLabel),chart('USDC.e LP principal',rows,'bridged',compactAmountLabel))+researchDetails('treasury/combined-token-history-rows','Daily combined token principal',()=>table(['Date','GNS','Native USDC','USDC.e','Evidence'],rows.slice().reverse(),r=>[esc(r.day),vaultAmount(r.gns),vaultAmount(r.native),vaultAmount(r.bridged),r.matched?'Matched cohort':'Missing / changed cohort'])):'<p class="sub">Awaiting comparable post-confirmation Safe and Base archive observations. Earlier Safe history remains in reference details.</p>'));
+}
 function expandedPolPrincipalPanel(d=data){
     const r=combinedPolPrincipal(d);if(!r)return '';
     const {e,gns}=r, tokens=combinedPolTokenInventory(d);

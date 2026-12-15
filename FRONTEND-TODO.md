@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.39: Show combined post-confirmation GNS/native USDC/USDC.e principal history only for fixed Safe and Base NFT cohorts at the exact same publication time. Label DEX per-pool principal as Safe-only until combined per-pool evidence exists. No historical ownership backdating.
+
 - 8.38: Show combined native USDC and recognized USDC.e GNS-pair principal and native USDC collectibles on POL health, with exact integer sums, full manager coverage and same-pin Base evidence. Missing data remains unknown; combined range and pool-by-pool principal attribution remain open.
 
 - 8.37: Use combined Safe and confirmed Base-wallet principal and depth as primary POL, keep legacy Safe-only scope and Base evidence as reference; explicitly label unavailable combined observations and Safe-only ownership ratios. No backend accounting or history changes.
