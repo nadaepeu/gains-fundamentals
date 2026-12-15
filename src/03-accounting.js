@@ -665,28 +665,55 @@ function dailyExplicitVolume(r){
     }
     return Number.isFinite(sum)&&activity===r.activity_records&&executions===r.execution_records?sum:null;
 }
+// A complete fixed-model estimate is useful even without aggregate agreement.
+// Its provider discrepancy refers to the source 72h window, not a daily error bound.
+function dailyEstimateVolume(r){
+    const models=['size_usd','size_times_collateral_price','size_times_leverage_times_collateral_price'];
+    const mismatch=r?.estimate, hasReference=models.includes(r?.model);
+    const candidate=num(mismatch?.candidate_72h_usd_exact), provider=num(mismatch?.provider_72h_usd_exact);
+    const validMismatch=mismatch?.status==='aggregate_mismatch_unverified'&&mismatch.model===models[2]&&activityValid(candidate)&&candidate>0&&activityValid(provider)&&provider>0&&candidate!==provider;
+    if(!Array.isArray(r?.rows)||(!hasReference&&!validMismatch)||r.explicit_volume_status==='provider_reconciled')return null;
+    const model=hasReference?r.model:mismatch.model, field=hasReference?'reference_usd_exact':'estimate_usd_exact';
+    const seen=new Set();let sum=0, activity=0, executions=0;
+    for(const p of r.rows){
+        if(!p||typeof p.pair!=='string'||!Number.isSafeInteger(p.pair_index)||p.pair_index<0||!Number.isSafeInteger(p.collateral_index)||p.collateral_index<0||p.collateral_index>=256||!Number.isSafeInteger(p.activity_records)||p.activity_records<0||!Number.isSafeInteger(p.execution_records)||p.execution_records<0||p.execution_records>p.activity_records)return null;
+        const key=JSON.stringify([p.pair_index,p.pair,p.collateral_index]),v=num(p[field]);
+        if(seen.has(key)||!activityValid(v)||(p.execution_records===0&&v!==0))return null;
+        seen.add(key);sum+=v;activity+=p.activity_records;executions+=p.execution_records;
+    }
+    if(!Number.isFinite(sum)||activity!==r.activity_records||executions!==r.execution_records)return null;
+    return {model,field,sum,gap:hasReference?null:100*(candidate-provider)/provider};
+}
 function dailyPairVolumePanel(){
     const h=a().daily_pair_volume||{}, cutoff=String(data.observed_at||'').slice(0,10), end=Date.parse(cutoff+'T00:00:00Z'), days=Math.min(90,activityLookbackDays==='all'?90:Number(activityLookbackDays)||90), start=new Date(Number.isFinite(end)?end-days*86400000:0).toISOString().slice(0,10);
-    const models=['size_usd','size_times_collateral_price','size_times_leverage_times_collateral_price'];
+    const models={size_usd:'Size USD',size_times_collateral_price:'Size × collateral price',size_times_leverage_times_collateral_price:'Size × collateral price × leverage'};
     const rows=filtered(arr(h.days)).filter(r=>r.day>=start&&r.day<cutoff&&r.status!=='conflicting_observations'&&Number.isSafeInteger(r.activity_records)&&r.activity_records>=0&&Number.isSafeInteger(r.execution_records)&&r.execution_records>=0&&r.execution_records<=r.activity_records);
     const dates=[...new Set(rows.map(r=>r.day))].sort().reverse(), chosen=dates.includes(dailyPairDay)?dailyPairDay:'all', chosenRows=chosen==='all'?rows:rows.filter(r=>r.day===chosen);
-    const groups=new Map(), byChain=new Map(), chosenByChain=new Map(), explicitByRow=new Map(rows.map(r=>[r,dailyExplicitVolume(r)]));
+    const groups=new Map(), byChain=new Map(), chosenByChain=new Map(), explicitByRow=new Map(rows.map(r=>[r,dailyExplicitVolume(r)])), estimateByRow=new Map(rows.map(r=>[r,dailyEstimateVolume(r)]));
     for(const r of chosenRows){if(!chosenByChain.has(r.chain))chosenByChain.set(r.chain,[]);chosenByChain.get(r.chain).push(r);}
     for(const r of rows){if(!byChain.has(r.chain))byChain.set(r.chain,[]);byChain.get(r.chain).push(r);}
-    const reference=r=>{if(!models.includes(r.model))return null;const xs=arr(r.rows).map(p=>num(p.reference_usd_exact));return xs.every(v=>v!==null&&v>=0)?xs.reduce((n,v)=>n+v,0):null;};
-    for(const r of chosenRows)for(const p of arr(r.rows)){
-        if(typeof p.pair!=='string'||!Number.isInteger(p.pair_index)||!Number.isInteger(p.collateral_index)||!Number.isSafeInteger(p.activity_records)||p.activity_records<0||!Number.isSafeInteger(p.execution_records)||p.execution_records<0)continue;
-        const key=JSON.stringify([r.chain,p.pair_index,p.pair,p.collateral_index]);if(!groups.has(key))groups.set(key,{chain:r.chain,pair:p.pair,pair_index:p.pair_index,collateral_index:p.collateral_index,activity_records:0,execution_records:0,reference:0,valid:true,explicit:0,explicitValid:true});
-        const g=groups.get(key),v=num(p.reference_usd_exact);g.activity_records+=p.activity_records;g.execution_records+=p.execution_records;if(!models.includes(r.model)||v===null||v<0)g.valid=false;else g.reference+=v;
-        const explicit=num(p.explicit_usd_exact);if(explicitByRow.get(r)===null||explicit===null||explicit<0)g.explicitValid=false;else g.explicit+=explicit;
+    // Select a single comparable estimate model per network, prefer the fixed
+    // leveraged-size hypothesis, and never sum incompatible historical models.
+    const cohorts=new Map();
+    for(const [c,rs] of chosenByChain){
+        const estimates=rs.map(r=>estimateByRow.get(r)).filter(Boolean), fixed='size_times_leverage_times_collateral_price';
+        const model=estimates.some(e=>e.model===fixed)?fixed:rs.slice().sort((a,b)=>b.day.localeCompare(a.day)).map(r=>estimateByRow.get(r)).find(Boolean)?.model;
+        cohorts.set(c,{model,observed:rs.length,explicit:rs.filter(r=>explicitByRow.get(r)!==null).length,estimate:rs.filter(r=>model&&estimateByRow.get(r)?.model===model).length});
     }
-    const scopeRows=[...byChain].map(([chain,rs])=>({chain,observed:rs.length,referenceDays:rs.filter(r=>reference(r)!==null).length,explicitDays:rs.filter(r=>explicitByRow.get(r)!==null).length,model:new Set(rs.map(r=>r.model)).size===1?rs[0].model:null}));
-    const canReference=c=>{const rs=chosenByChain.get(c)||[];return rs.length>0&&models.includes(rs[0].model)&&rs.every(r=>r.model===rs[0].model&&reference(r)!==null);};
-    const canExplicit=c=>{const rs=chosenByChain.get(c)||[];return rs.length>0&&rs.every(r=>explicitByRow.get(r)!==null);};
-    const summary=table(['Network','Observed UTC days','Explicit USD days','Candidate USD days'],scopeRows,r=>[esc(chain(r.chain)),fmt(r.observed,0)+' / '+days,fmt(r.explicitDays,0)+' / '+days,fmt(r.referenceDays,0)+' / '+days]);
-    const daily=table(['day','Network','Activity records','Execution records','Provider-reconciled USD','USD reference · unverified'],[...rows].sort((a,b)=>b.day.localeCompare(a.day)||a.chain.localeCompare(b.chain)),r=>[esc(r.day),esc(chain(r.chain)),fmt(r.activity_records,0),fmt(r.execution_records,0),activityMoney(explicitByRow.get(r)),activityMoney(reference(r))]);
-    const markets=table(['Network','Market','Collateral index','Activity records','Execution records','Provider-reconciled USD','USD reference · unverified'],[...groups.values()].sort((a,b)=>b.execution_records-a.execution_records),r=>[esc(chain(r.chain)),esc(r.pair)+' <small>#'+esc(r.pair_index)+'</small>',fmt(r.collateral_index,0),fmt(r.activity_records,0),fmt(r.execution_records,0),activityMoney(r.explicitValid&&canExplicit(r.chain)?r.explicit:null),activityMoney(r.valid&&canReference(r.chain)?r.reference:null)]);
-    return panel('Daily market activity','Selected network and history lookback (maximum 90 days). Counts are observed backend records, not unique trades. Explicit USD is reconciled to the same rolling provider statistics, not an independent event audit. Candidate USD is unverified and is never added to official volume. Collateral indices are historical backend labels; current contract identity is not assumed. Missing days are not zero.',rows.length?summary+'<h3>Market &amp; collateral · observed-day subtotal</h3><div class="filters"><label for="dailyPairDay">day</label><select id="dailyPairDay">'+[['all','All observed days'],...dates.map(d=>[d,d])].map(([v,l])=>`<option value="${esc(v)}"${v===chosen?' selected':''}>${esc(l)}</option>`).join('')+'</select></div>'+markets+'<details><summary>Daily network history</summary>'+daily+'</details>':'<p class="empty">No completed daily buckets retained yet. Collect and publish Monitor v0.7.94 or later; older rolling aggregates cannot reconstruct daily market activity.</p>')+(arr(h.chains).length?'<details><summary>Latest collection diagnostics</summary>'+table(['Network','Status'],filtered(arr(h.chains)),r=>[esc(chain(r.chain)),esc(r.status)])+'</details>':'');
+    for(const r of chosenRows)for(const p of arr(r.rows)){
+        if(!p||typeof p.pair!=='string'||!Number.isSafeInteger(p.pair_index)||!Number.isSafeInteger(p.collateral_index)||!Number.isSafeInteger(p.activity_records)||p.activity_records<0||!Number.isSafeInteger(p.execution_records)||p.execution_records<0)continue;
+        const key=JSON.stringify([r.chain,p.pair_index,p.pair,p.collateral_index]);if(!groups.has(key))groups.set(key,{chain:r.chain,pair:p.pair,pair_index:p.pair_index,collateral_index:p.collateral_index,activity_records:0,execution_records:0,estimate:0,estimateRows:0,explicit:0,explicitRows:0});
+        const g=groups.get(key), e=estimateByRow.get(r);g.activity_records+=p.activity_records;g.execution_records+=p.execution_records;
+        if(e&&e.model===cohorts.get(r.chain).model){g.estimate+=num(p[e.field]);g.estimateRows++;}
+        if(explicitByRow.get(r)!==null){g.explicit+=num(p.explicit_usd_exact);g.explicitRows++;}
+    }
+    const scopeRows=[...byChain].map(([chain,rs])=>({chain,observed:rs.length,referenceDays:rs.filter(r=>estimateByRow.get(r)!==null).length,explicitDays:rs.filter(r=>explicitByRow.get(r)!==null).length,mismatchDays:rs.filter(r=>estimateByRow.get(r)?.gap!=null).length}));
+    const coverage=(value,n,total)=>activityValid(value)?activityMoney(value)+' <small>('+n+'/'+total+' observed days)</small>':'—';
+    const summary=table(['Network','Observed days','Explicit USD days','Estimated USD days','72h mismatch days'],scopeRows,r=>[esc(chain(r.chain)),fmt(r.observed,0)+' / '+days,fmt(r.explicitDays,0)+' / '+days,fmt(r.referenceDays,0)+' / '+days,fmt(r.mismatchDays,0)]);
+    const daily=table(['Day','Network','Activity records','Execution records','Provider-reconciled USD','USD estimate · unverified','Estimate model','Source 72h gap'],[...rows].sort((a,b)=>b.day.localeCompare(a.day)||a.chain.localeCompare(b.chain)),r=>{const e=estimateByRow.get(r);return [esc(r.day),esc(chain(r.chain)),fmt(r.activity_records,0),fmt(r.execution_records,0),activityMoney(explicitByRow.get(r)),activityMoney(e?.sum??null),esc(models[e?.model]||'—'),e?.gap!=null?esc(e.gap.toFixed(2)+'%'):e?'Aggregate match':'—'];});
+    const markets=table(['Network','Market','Collateral index','Activity records','Execution records','Provider-reconciled USD','USD estimate · unverified'],[...groups.values()].sort((a,b)=>b.execution_records-a.execution_records),r=>{const c=cohorts.get(r.chain);return [esc(chain(r.chain)),esc(r.pair)+' <small>#'+esc(r.pair_index)+'</small>',fmt(r.collateral_index,0),fmt(r.activity_records,0),fmt(r.execution_records,0),coverage(r.explicitRows?r.explicit:null,c.explicit,c.observed),coverage(r.estimateRows?r.estimate:null,c.estimate,c.observed)];});
+    const modelNote=[...cohorts].filter(([,c])=>c.model).map(([c,v])=>esc(chain(c))+': '+esc(models[v.model])).join(' · ');
+    return panel('Daily market activity','Selected network and history lookback (maximum 90 days). Counts are observed backend records, not unique trades. Explicit USD reconciles to the same rolling provider statistics, not an independent event audit. Unverified estimates may disagree with the provider and resize semantics are unresolved. Missing days are not zero; estimates are never added to official volume.',rows.length?summary+'<h3>Market &amp; collateral · observed-day subtotal</h3><div class="filters"><label for="dailyPairDay">Day</label><select id="dailyPairDay">'+[['all','All observed days'],...dates.map(d=>[d,d])].map(([v,l])=>`<option value="${esc(v)}"${v===chosen?' selected':''}>${esc(l)}</option>`).join('')+'</select></div><p class="sub">USD subtotals include only eligible observed days (coverage shown per network); counts include all selected observed days. Estimate models: '+(modelNote||'none available')+'. See daily network history for the source 72h discrepancy, not a daily error bound. Collateral indices are historical backend labels.</p>'+markets+'<details><summary>Daily network history</summary>'+daily+'</details>':'<p class="empty">No completed daily buckets retained yet. Collect and publish Monitor v0.7.94 or later; older rolling aggregates cannot reconstruct daily market activity.</p>')+(arr(h.chains).length?'<details><summary>Latest collection diagnostics</summary>'+table(['Network','Status'],filtered(arr(h.chains)),r=>[esc(chain(r.chain)),esc(r.status)])+'</details>':'');
 }
 // Secondary, explicitly scoped ticker ranks. Never feed into native volume or valuation totals.
 function providerPairVolumePanel(p=pairVolumePeriod, scope=selectedChain){

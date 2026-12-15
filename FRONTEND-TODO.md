@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.30: Daily market USD estimates include eligible observed days even when other days are count-only; show fixed-model mismatch estimates separately from provider-reconciled USD, per-network day coverage and source-window discrepancy. Never combine unlike estimate models or add estimates to official volume.
+
 - 8.28: Show retained Bitvavo-to-Binance deposit and separate onward GNS transfer legs, current deposit balance, archive coverage and source transactions. No inferred sale or combined route total.
 
 - 8.27: Separate confirmed-role wallet movements from unclassified external flows under the dated current role reference, and display reconciled mint-to-pin NFT collection-event fee bounds. Neither is verified expenditure or realized LP income.
