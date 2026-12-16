@@ -647,3 +647,5 @@
 - [x] v8.67: validated bounded LFJ bin depth, verified zero output reserves and zero within a completely observed price band; strict and historical comparisons unchanged.
 
 - [x] v8.68: Base POL position and pool Uniswap links, exact native collectible totals and fee bounds, validated price range details, snapshot marks and visible event coverage; missing evidence is never zero.
+
+- [x] v8.69: equal-quantity buy comparison using exact-output GNS quotes (100/1,000/10,000), returned CEX asks from Monitor 0.7.551+, existing pinned DEX simulations, explicit network and aggregate lowest observed priced cost, native units, complete-fill and freshness guards.
