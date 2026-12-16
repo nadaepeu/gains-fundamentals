@@ -162,7 +162,7 @@ def main():
                         page.locator('[data-timelock-view="active"]').click()
                         expect(page.get_by_role('heading', name='Active governance operations', exact=True)).to_be_visible(timeout=30000)
                     if section == 'network-benchmarks':
-                        expect(page.locator('#content')).to_contain_text('Experimental read-only network and venue measurements')
+                        expect(page.locator('#content')).to_contain_text('Experimental passive network measurements')
                         expect(page.locator('#networkExperimentPeriod')).to_have_value('1h')
                         page.locator('#networkExperimentPeriod').select_option('7d')
                         expect(page.locator('#networkExperimentPeriod')).to_have_value('7d')
@@ -176,6 +176,12 @@ def main():
                         page.locator('#networkExperimentChoice').select_option('base')
                         expect(page.locator('#networkExperimentMetric')).to_have_value('rpc_ms')
                         expect(page.locator('#content')).to_contain_text('Historical comparison · RPC read response')
+                        page.locator('#networkExperimentChoice').select_option('megaeth')
+                        page.locator('#networkExperimentMetric').select_option('mini_spacing_ms')
+                        expect(page.locator('#networkExperimentMetric')).to_have_value('mini_spacing_ms')
+                        expect(page.get_by_text('MegaETH · Mini-block source timestamp spacing', exact=True)).to_be_visible()
+                        page.locator('#networkExperimentChoice').select_option('base')
+                        expect(page.locator('#networkExperimentMetric')).to_have_value('rpc_ms')
                     if section == 'sources':
                         # The collection tab deliberately defers historical data.
                         # Wait for the requested view, not just the old page content.

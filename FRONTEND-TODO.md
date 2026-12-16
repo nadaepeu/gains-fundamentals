@@ -672,3 +672,7 @@
 - v8.81: dedicated benchmark route regression gate, historical reliability and HyperCore public-feed measurement charts.
 
 - v8.82: explicit benchmark control redraws bypass focused-input background-refresh deferral; retain automatic refresh protection and test cross-system metric transitions in Chromium.
+
+- v8.83: Dedicated active-order testnet evidence panel with independent acknowledgement and matched-account confirmation statistics and daily median charts. No mainnet inference or order submission from dashboard; other venue and account-tier adapters pending.
+
+- 8.84: MegaETH mini-block experiment summary and separate historical measurements and coverage. No comparisons with standard EVM or native venue read latency; missing legacy evidence remains unavailable.

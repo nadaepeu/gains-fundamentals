@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#network-benchmarks'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={observed_at:'2026-12-16T18:00:00Z',aggregates:{}}`);
+assert.match(run('networkBenchmarkPage()'),/Awaiting first manually executed testnet trial/);
+run(`data.aggregates.order_confirmation={schema:1,experiment:'hypercore-testnet-alo-ws-v1',venue:'hypercore',environment:'testnet',status:'observed',through:'2026-12-16T18:00:00Z',windows:{'1h':{attempted:2,completed:2,confirmed:1,rejected:0,filled:0,cleanup_pending:1,confirm_ms:{n:1,mean:42,median:42,p95:42},ack_ms:{n:2,mean:90,median:90,p95:110}}},daily:[{day:'2026-12-16T00:00:00Z',confirm_ms:{median:42},ack_ms:{median:90}}]}`);
+const html=run('networkBenchmarkPage()');assert.match(html,/HyperCore TESTNET/);assert.match(html,/42\.0 ms|42 ms/);assert.match(html,/110 ms/);assert.match(html,/Testnet daily median/);assert.match(html,/Lighter Standard \(free\)/);assert.match(html,/no mainnet orders/);
+run(`data.aggregates.order_confirmation.environment='mainnet'`);assert.match(run('networkBenchmarkPage()'),/Awaiting first manually executed testnet trial/);
+console.log('Active testnet panel, independent acknowledgement and confirmation, no mainnet mixing passed.');
