@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.51';
+const DASHBOARD_VERSION='8.52';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10494,10 +10494,10 @@ const ROUTE_REQUIRED_FIELDS={
 const TAB_REQUIRED_FIELDS={
     'treasury/liquidity':['gns_distribution','treasury_lp_history','pol_depth','expanded_pol_history'], 'treasury/fees':[], 'treasury/balances':['gns_distribution','expanded_custody_history'],
     'treasury/swaps':['gns_distribution','delisting_watch'], 'treasury/activity':['gns_distribution','delisting_watch'], 'treasury/previous-team':['gns_distribution','delisting_watch'],
-    'trading/settlements':['gns_distribution','position_risk','trader_pnl_periods'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
-    'trading/history':['gns_distribution','position_risk','market_history','free_volume_history','trader_pnl_periods'],
+    'trading/settlements':['gns_distribution','trader_pnl_periods'], 'trading/positions':['gns_distribution','position_risk'], 'trading/open-pnl':['gns_distribution','position_risk'],
+    'trading/history':['gns_distribution','market_history','free_volume_history','trader_pnl_periods'],
     'trading/overview':['gns_distribution','position_risk','market_history','free_volume_history','pair_volume_provider','trader_pnl_periods'],
-    'trading/financials':['gns_distribution','position_risk','market_history','free_volume_history','daily_pair_volume'],
+    'trading/financials':['gns_distribution','market_history','free_volume_history','daily_pair_volume'],
     'trading/coverage':['gns_distribution','position_risk','market_history','free_volume_history'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
     'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
@@ -10533,7 +10533,15 @@ function profileProjection(f,profile){
     if(['trading/financials','trading/history','trading/coverage'].includes(profile))return ['market_history','free_volume_history'].includes(f.key);
     return false;
 }
+// Legacy exposure calculations may need every anonymous position row. Only
+// defer that inventory when the same snapshot supplies per-chain summaries.
+function hasPositionExposureSummaries(core){
+    const ag=core?.aggregates, projected=arr(ag?._publication_parts?.fields).find(f=>f.scope==='aggregates'&&f.key==='gns_distribution'&&overviewProjection(f));
+    const rows=arr(ag?.gns_distribution?.trader_staking??projected?.overview_v1?.trader_staking),chains=arr(core?.chains);
+    return chains.length>0&&chains.every(c=>{const matches=rows.filter(r=>r?.chain===c.chain);return matches.length===1&&matches[0].open_pnl_estimate?.exposure_coverage!==undefined;});
+}
 function mayDeferMetrics(f,profile,core){
+    if(f.scope==='aggregates'&&f.key==='position_risk'&&['trading/overview','trading/coverage'].includes(profile)&&hasPositionExposureSummaries(core))return true;
     if(profileProjection(f,profile))return true;
     if(profile==='overview'&&OVERVIEW_UNUSED_FIELDS.has(f.scope+':'+f.key))return true;
     if(f.scope!=='aggregates')return false;

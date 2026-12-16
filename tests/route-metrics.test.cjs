@@ -23,6 +23,14 @@ const run=s=>vm.runInContext(s,ctx);
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"daily_pair_volume"},"trading/financials",{})'),false);
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"daily_pair_volume"},"trading/overview",{})'),true);
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"position_risk"},"trading/positions",{})'),false);
+ for(const profile of ['trading/settlements','trading/history','trading/financials'])assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'position_risk'},${JSON.stringify(profile)}, {})`),true);
+ ctx.exposureCore={chains:[{chain:'base'}],aggregates:{gns_distribution:{trader_staking:[{chain:'base',open_pnl_estimate:{exposure_coverage:{schema:1}}}]}}};
+ for(const profile of ['trading/overview','trading/coverage']){
+   assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'position_risk'},${JSON.stringify(profile)}, exposureCore)`),true);
+   assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'position_risk'},${JSON.stringify(profile)}, {})`),false);
+ }
+ assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"position_risk"},"trading/open-pnl",exposureCore)'),false);
+
  // A deferred but not materialized projection must trigger hydration.
  run('overviewMetricsOnly=true;acceptedDeferredFields=[settlementField];acceptedProjectionFields.clear()');
  assert.equal(run('routeMetricsReady("trading/overview")'),false);
