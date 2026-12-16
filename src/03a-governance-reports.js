@@ -6,7 +6,8 @@ function validateGovernanceReport(report){
     if(!entries.length||entries.some(([c,r])=>!Object.hasOwn(explorers,c)||!object(r)||['pending_changes','claims','treasury_outflows','errors'].some(k=>!Array.isArray(r[k]))||['pending_changes','claims','treasury_outflows'].some(k=>r[k].some(v=>!object(v)))||r.errors.some(e=>typeof e!=='string')))throw Error('Invalid audit chain data.');
     return report;
 }
-const auditAddr=(c,v)=>typeof v==='string'&&/^0x[0-9a-f]{40}$/i.test(v)?addressLink(c,v,v):'—';
+const auditAddr=(c,v)=>{if(typeof v!=='string'||!/^0x[0-9a-f]{40}$/i.test(v))return '—';const role=confirmedRecipientRole(v);return addressLink(c,v,role?role+' · '+v.slice(0,8)+'…'+v.slice(-4):v);};
+function receiptRecipientAttribution(v){const role=confirmedRecipientRole(v);return role?role+' · team-confirmed role (15 Dec 2026)':addressKey(v)===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':v?'Other recipient · ownership unverified':'Unattributed legacy receipt';}
 // Day-bucketed transfer evidence is independent of the latest interval report.
 let recentFundGovernance=null,dailyGovernance=null,dailyGovernanceMessage='',dailyMovementDay='all',dailyMovementGroup='day',dailyMovementFrom='',dailyMovementTo='',dailyMovementRequest=0,dailyMovementMonth='recent',dailyArchiveMonths=[], dailyLatestInterval=null;
 // A partitioned archive is a small descriptor plus ordered, independently hashed row groups.
@@ -297,7 +298,7 @@ function operationalRecipientGroups(rows,value){
     return [...groups.values()].sort((a,b)=>Number(b.priced>0)-Number(a.priced>0)||b.usd-a.usd||b.rows.length-a.rows.length||a.chain.localeCompare(b.chain)||a.receiver.localeCompare(b.receiver)||a.token.localeCompare(b.token));
 }
 function operationalRecipientAddress(g){
-    const a=g.receiver,label=g.alias?.alias||a.slice(0,8)+'…'+a.slice(-4);
+    const a=g.receiver,label=confirmedRecipientRole(a)||g.alias?.alias||a.slice(0,8)+'…'+a.slice(-4);
     return `<span class="flow-asset-contract">${explorers[g.chain]?link(explorers[g.chain]+'/address/'+a,label):esc(label)} <button type="button" class="copy-wallet-address" data-address="${esc(a)}" title="Copy recipient address" aria-label="Copy recipient address">⧉</button></span>`;
 }
 function operationalRecipientPanel(s,activePeriod){
@@ -305,7 +306,7 @@ function operationalRecipientPanel(s,activePeriod){
     if(!groups.length)return '<p class="sub">No retained supported external outflows for recipient review.</p>';
     const recipients=new Set(groups.map(g=>g.chain+'/'+g.receiver)),logs=groups.reduce((n,g)=>n+g.rows.length,0),priced=groups.reduce((n,g)=>n+g.priced,0);
     const visible=groups.slice(0,RECIPIENT_REVIEW_LIMIT);
-    return `<details class="holdings-detail" open><summary>Recipient review (${recipients.size})</summary><p class="sub">${fmt(priced,0)} / ${fmt(logs,0)} logs priced · ${visible.length} / ${groups.length} asset groups ${info('Ranked by retained day-mark USD subtotal; unpriced groups follow. Network-specific current registry labels do not establish historical ownership or payment purpose. No transfers here are verified expenses. This is a bounded review of the selected archive, not a complete recipient census.')}</p>`+
+    return `<details class="holdings-detail" open><summary>Recipient review (${recipients.size})</summary><p class="sub">${fmt(priced,0)} / ${fmt(logs,0)} logs priced · ${visible.length} / ${groups.length} asset groups ${info('Ranked by retained day-mark USD subtotal; unpriced groups follow. Current registry labels and team-confirmed address roles (15 December 2026) do not establish historical ownership or payment purpose. No transfers here are verified expenses. This is a bounded review of the selected archive, not a complete recipient census.')}</p>`+
         table(['Network','Recipient','Asset','Outflow','USD','Priced logs','Transactions','Purpose'],visible,g=>[esc(chain(g.chain)),operationalRecipientAddress(g),flowAssetCell(g),g.units===null?'—':vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',g.priced+' / '+g.rows.length,protocolFlowDrillButton(g,g.rows,g.units===null?()=>null:s.value,null,activePeriod,'recipient:'+g.receiver),'Unverified'])+
         (groups.length>visible.length?'<p class="sub">Additional groups remain in the asset transaction drill-downs. Narrow the date or network selection.</p>':'')+'</details>';
 }
@@ -427,7 +428,7 @@ function claimRolePairsPanel(){
 }
 function teamClaimRecipientsPanel(){
     const networks=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n), results=networks.map(n=>({network:n,rows:teamClaimRecipientEvidence(n)})), rows=results.flatMap(r=>r.rows||[]);
-    const label=r=>r.address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':r.address===null?'Unattributed legacy receipt':'Other recipient · ownership unverified';
+    const label=r=>receiptRecipientAttribution(r.address);
     const subtotal=(role,filter)=>{const a=rows.filter(r=>r.role===role&&filter(r));return a.length?signedWalletRawUnits(a.reduce((n,r)=>n+BigInt(r.dai_raw),0n).toString(),18):null;};
     const coverage=results.flatMap(({network,rows})=>['development','governance'].map(role=>{
         if(!rows)return {network,role,known:null,total:null,knownRaw:null,unknownRaw:null};
@@ -437,7 +438,7 @@ function teamClaimRecipientsPanel(){
         return {network,role,known:known.reduce((n,r)=>n+r.claims,0),total:legs.reduce((n,r)=>n+r.claims,0),knownRaw:amount(knownValue),unknownRaw:amount(unknownValue),valuePct:totalValue>0n?Number((knownValue*10000n+totalValue/2n)/totalValue)/100:null};
     }));
     const coverageTable=table(['Network','Fund role','Identified claims','Pending claims','Identified DAI','Unattributed DAI','DAI identified'],coverage,r=>[esc(chain(r.network)),esc(r.role),r.total===null?'—':fmt(r.known,0)+' / '+fmt(r.total,0),r.total===null?'—':fmt(r.total-r.known,0),vaultAmount(r.knownRaw,'DAI'),vaultAmount(r.unknownRaw,'DAI'),pct(r.valuePct)]);
-    return panel('Development and governance fund recipients','All retained matched claims by chain and recipient, where published. These are fund receipts, not verified salaries or personal compensation.',
+    return panel('Development and governance fund recipients','All retained matched claims by chain and recipient, where published. These are fund receipts, not verified salaries or personal compensation. Current team-confirmed roles do not establish the historical role at receipt time.',
         kpis(tokenKpi('Seb-associated development DAI',subtotal('development',r=>r.address===SEB_ASSOCIATED_ADDRESS),'Retained receipts only'),tokenKpi('Other identified development DAI',subtotal('development',r=>r.address!==null&&r.address!==SEB_ASSOCIATED_ADDRESS),'Not verified former-team compensation'),tokenKpi('Unattributed development DAI',subtotal('development',r=>r.address===null),'Legacy claims pending recipient recovery'))+
         '<h3>Recipient identification coverage</h3>'+coverageTable+'<p class="sub">Coverage applies only to retained matched claims; it does not establish full historical scan coverage or personal ownership. Pending claims lack recipient evidence, not necessarily funds. The hourly recipient recovery (monitor 0.7.494+) retries retained candidates; current progress is derived from these reconciled rows.</p>'+
         results.map(r=>'<p class="sub">'+esc(chain(r.network))+' · '+esc(r.rows?'Recipient summary reconciled':'Recipient summary unavailable or inconsistent')+'</p>').join('')+
@@ -479,7 +480,7 @@ function teamMonthlyReceiptPanel(){
     const sources=['polygon','arbitrum'].filter(n=>selectedChain==='all'||selectedChain===n).map(n=>({n,e:developmentFeeEvidence(n)}));
     const groups=sources.map(({n,e})=>({n,e,rows:teamMonthlyReceiptRows(e,n)}));
     const rows=groups.flatMap(g=>g.rows||[]).sort((a,b)=>b.month.localeCompare(a.month));
-    return panel('Monthly fund receipts by wallet','All retained claims when the monthly partition reconciles; otherwise older snapshots show published transaction details only. Not verified payroll. Missing months are not zero.',groups.map(({n,e,rows})=>'<p class="sub">'+esc(chain(n)+' · '+(e.error||rows===null?'Unavailable / invalid evidence':e.h.recipient_monthly!==undefined?'All retained claims · reconciled monthly partition':e.rows.length+' / '+e.h.retained_candidates+' retained claim details'))+'</p>').join('')+table(['Month','Network','Fund role','Recipient','Attribution','Claims','DAI'],rows,r=>[esc(r.month),esc(chain(r.network)),esc(r.role),r.wallet?addressLink(r.network,r.wallet,r.wallet):'—',esc(r.wallet===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':r.wallet?'Other recipient · ownership unverified':'Unattributed'),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.raw.toString(),18),'DAI')]));
+    return panel('Monthly fund receipts by wallet','All retained claims when the monthly partition reconciles; otherwise older snapshots show published transaction details only. Not verified payroll. Current team-confirmed address roles do not establish historical roles. Missing months are not zero.',groups.map(({n,e,rows})=>'<p class="sub">'+esc(chain(n)+' · '+(e.error||rows===null?'Unavailable / invalid evidence':e.h.recipient_monthly!==undefined?'All retained claims · reconciled monthly partition':e.rows.length+' / '+e.h.retained_candidates+' retained claim details'))+'</p>').join('')+table(['Month','Network','Fund role','Recipient','Attribution','Claims','DAI'],rows,r=>[esc(r.month),esc(chain(r.network)),esc(r.role),r.wallet?addressLink(r.network,r.wallet,r.wallet):'—',esc(receiptRecipientAttribution(r.wallet)),fmt(r.claims,0),vaultAmount(signedWalletRawUnits(r.raw.toString(),18),'DAI')]));
 }
 function developmentFeeCombinedPanel(){
     const sources=['polygon','arbitrum'].map(network=>({network,...developmentFeeEvidence(network)}));
@@ -660,7 +661,7 @@ function previousTeamWalletPanel(s){
         kpis(kpi('Seb · verified personal receipts','—','Personal payment purpose not verified'),kpi('Other former team · verified receipts','—','No verified individual attribution published'),kpi('Unattributed recipient wallets',fmt(wallets.size,0),'Distinct network / address in this selection'))+
         '<p class="sub">Historical development fund receipts above are fund-level claim evidence, not verified personal compensation. Newer claim records may identify recipients; older records may lack addresses. Seb-associated attribution is operator supplied. Do not classify these receipts as salaries without separate payment-purpose evidence.</p>'+
         '<details class="holdings-detail" open><summary>All observed external recipient wallets · '+wallets.size+' wallets / '+groups.length+' asset groups</summary><p class="sub">One row per network, recipient and token. Current registry labels are not historical ownership evidence. Recurring and one-off transfers are included; exchange-classified transfers are excluded. These rows overlap the compensation research below and must not be added to it.</p>'+
-        table(['Network','Recipient wallet','Registry label','Asset','Observed outflow','USD · priced subset','Logs','Recurrence'],groups,g=>[esc(chain(g.chain)),link(explorers[g.chain]+'/address/'+g.receiver,g.receiver),esc(g.alias?.alias||'Unattributed'),flowAssetCell(g),vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',fmt(g.rows.length,0),recurring.has(JSON.stringify([g.chain,g.receiver,g.token]))?'Recurring candidate':'Not established'])+'</details>');
+        table(['Network','Recipient wallet','Registry label','Asset','Observed outflow','USD · priced subset','Logs','Recurrence'],groups,g=>[esc(chain(g.chain)),link(explorers[g.chain]+'/address/'+g.receiver,g.receiver),esc(confirmedRecipientRole(g.receiver)||g.alias?.alias||'Unattributed'),flowAssetCell(g),vaultAmount(g.units),g.priced?usd(g.usd)+(g.priced<g.rows.length?' · partial':''):'—',fmt(g.rows.length,0),recurring.has(JSON.stringify([g.chain,g.receiver,g.token]))?'Recurring candidate':'Not established'])+'</details>');
 }
 // Public proposal terms and a community payroll estimate are context, not wallet accounting.
 function teamCompensationTermsPanel(){

@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/liquidity'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),h='0x'+'1'.repeat(64),tx='0x'+'2'.repeat(64),pool='0x'+'3'.repeat(40);
+ctx.pin={block:10,block_hash:h};ctx.positions=['7','8'].map(id=>({id,pool,status:'observed',start:1,end:10,totals:{IncreaseLiquidity:{gns:'3',usdc:'2'}}}));
+ctx.source={schema:1,transactions:2,counts:{matched:1,unmatched:0,unavailable:0,pending:1},omitted:0,rows:[{tx,block:5,block_hash:h,verified_at_block:10,verified_at_hash:h,status:'matched',proof:{schema:1,pool,ids:['7','8'],same_tx_collection:false,legs:[{token:'0xfb1aaba03c31ea98a3eec7591808acb1947ee7ac',added_raw:'3000000000000000000',direct_payment_raw:'3000000000000000000',matched_collection_raw:'0',possible_reuse_upper_raw:null},{token:'0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',added_raw:'2000000',direct_payment_raw:'2000000',matched_collection_raw:'0',possible_reuse_upper_raw:null}]}}]};
+const proof=ctx.source.rows[0].proof,leg=proof.legs[0];
+assert.equal(run('basePolDepositEvidence(source,positions,pin).rows[0].legs[0].added'),'3.000000000000000000');assert.equal(run('basePolDepositEvidence(source,positions,pin).rows[0].legs[0].upper'),null);
+leg.direct_payment_raw='2';assert.equal(run('basePolDepositEvidence(source,positions,pin)'),null);leg.direct_payment_raw=leg.added_raw;
+proof.same_tx_collection=true;leg.matched_collection_raw='4000000000000000000';leg.possible_reuse_upper_raw='1000000000000000000';proof.legs[1].possible_reuse_upper_raw='0';assert.equal(run('basePolDepositEvidence(source,positions,pin).rows[0].legs[0].upper'),'1.000000000000000000');
+leg.possible_reuse_upper_raw='3000000000000000001';assert.equal(run('basePolDepositEvidence(source,positions,pin)'),null);leg.possible_reuse_upper_raw='0';assert.equal(run('basePolDepositEvidence(source,positions,pin).rows[0].legs[0].upper'),'0.000000000000000000');
+proof.ids=['7','7'];assert.equal(run('basePolDepositEvidence(source,positions,pin)'),null);proof.ids=['7','8'];
+ctx.positions[0].end=4;assert.equal(run('basePolDepositEvidence(source,positions,pin)'),null);ctx.positions[0].end=10;
+ctx.source.rows[0].verified_at_hash='0x'+'4'.repeat(64);assert.equal(run('basePolDepositEvidence(source,positions,pin)'),null);ctx.source.rows[0].verified_at_hash=h;
+assert.equal(run('basePolDepositEvidence(null,positions,pin)'),null);
+console.log('Direct new principal, chronological upper bound, known NFT windows, pins and missing evidence validated.');

@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.76: Consistent confirmed current/historical governance, operating and liquidity wallet display labels in recipient review, historical claim attributions and audit links. Keep current-role evidence distinct from historical ownership and payment purpose; unknown wallets remain unverified.
+
 - 8.74: Base POL collection receipt coverage, per-transaction native wallet inflows/outflows, and receipt-backed closed fee-event subset with exact native amount validation. Requires explicit receipt recovery on Monitor 0.7.556+; closed subset 0.7.557+. No inferred reinvestment or lifetime income.
 
 - 8.59: Compare Arbitrum and Base modeled buy/sell depth in GNS across the same five price bands, with selected-band headlines, shared chart scales, coverage and gross USD quote subtotals. Preserve missing observations and lower bounds. No collector changes.
@@ -656,3 +658,5 @@
 - [x] v8.71: retired Base POL NFT coverage, verified native closed fee-event subtotal, burn explorer links and retained event totals; not wallet receipts.
 - [x] v8.72: wallet-wide Base POL stock and repositioning timeline across changing NFT cohorts, separate from fixed-cohort APR.
 - [x] v8.73: group validated recent current/retired POL manager logs by transaction, with native added/removed/collected amounts and BaseScan links; no inferred reinvestment.
+
+- v8.75: validate and display receipt-backed direct new Base POL principal payments and chronological same-transaction reuse upper bounds; no separate-transaction attribution or inferred lifetime profit.

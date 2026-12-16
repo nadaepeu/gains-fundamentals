@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/activity'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={observed_at:'2026-12-16T13:00:00Z',chains:[],aggregates:{}};
+run(`data=fixture; data.aggregates.wallet_role_confirmation={schema:1,confirmed_at:'2026-12-15T13:09:00+02:00',rows:Object.entries(confirmedWalletRoles).map(([address,[role,category]])=>({address,role,category,attribution:category==='unknown'?'unknown':'team_confirmed_role'}))};`);
+ctx.old='0xc66fbe50dd33c9aadd65707f7088d597c86fe00f';ctx.current='0x80fd0accc8da81b0852d2dca17b5ddab68f22253';ctx.unknown='0xad85e25576a4e4ae7423d9c0ee1eccf6c99a20d6';
+assert.equal(run('confirmedRecipientRole(old.toUpperCase())'),'Historical governance wallet');
+assert.match(run('receiptRecipientAttribution(current)'),/Current governance wallet.*team-confirmed role/);
+assert.match(run('receiptRecipientAttribution(old)'),/Historical governance wallet/);
+assert.match(run('auditAddr("arbitrum",old)'),/Historical governance wallet/);
+assert.match(run('operationalRecipientAddress({chain:"base",receiver:old,alias:{alias:"Generic recipient"}})'),/Historical governance wallet/);
+assert.equal(run('confirmedRecipientRole(unknown)'),null);
+assert.match(run('receiptRecipientAttribution(unknown)'),/ownership unverified/);
+assert.equal(run('receiptRecipientAttribution(null)'),'Unattributed legacy receipt');
+ctx.fixture.aggregates.wallet_role_confirmation.rows[0].role='Unverified replacement';
+assert.equal(run('confirmedRecipientRole(old)'),null);assert.doesNotMatch(run('auditAddr("arbitrum",old)'),/Historical governance wallet/);
+console.log('Confirmed address roles, current role timing, unknown wallets, audit links and recipient attribution passed.');
