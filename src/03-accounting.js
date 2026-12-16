@@ -1327,7 +1327,22 @@ function polCollectibleRaw(positions,token){
 }
 // The Safe archive is a fixed current NFT registry; match the Base wallet's
 // exact GNS/USDC NFT identity set and publication timestamp, not just its day.
-function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLpRows(d,period)){
+// Normalize the Base hourly archive independently of the Safe archive. Never
+// match timestamps across different slots, carry balances forward or use a
+// conflicting observation. The daily reader remains the legacy fallback.
+function polBaseHourlyRows(history,observed,period){
+    const step=3600000,end=Date.parse(observed),edge=Math.floor(end/step)*step,slots=period==='1d'?24:168,rows=new Map(),conflicts=new Set();
+    if(!Number.isFinite(end))return [];
+    for(const r of arr(history?.hourly_rows)){
+        const t=Date.parse(r?.observed_at),k=Date.parse(r?.hour);
+        if(!Number.isFinite(t)||t>end||!Number.isFinite(k)||k!==Math.floor(t/step)*step||k<edge-(slots-1)*step)continue;
+        const row={...r,day:new Date(k).toISOString()},old=rows.get(k);
+        if(!old||t>Date.parse(old.observed_at)){rows.set(k,row);conflicts.delete(k);}
+        else if(t===Date.parse(old.observed_at)&&JSON.stringify(old)!==JSON.stringify(row))conflicts.add(k);
+    }
+    return [...rows.entries()].filter(([k])=>!conflicts.has(k)).sort((a,b)=>a[0]-b[0]).map(([,r])=>r);
+}
+function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLpRows(d,period),hourly=false){
     const base=provisionalTreasuryEvidence(d),history=d?.aggregates?.provisional_treasury_history,confirmed=Date.parse(d?.aggregates?.wallet_role_confirmation?.confirmed_at);
     if(!liquidityWalletConfirmed(d)||!h||!base.lp||history?.schema!==1||history.chain!=='base'||history.address!==provisionalTreasuryAddress||history.attribution!=='pending_confirmation')return [];
     const current=provisionalPositionRows(d.aggregates.provisional_treasury?.lp_positions,base.lp.matched,base.lp.funded);
@@ -1335,7 +1350,8 @@ function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLp
     const key=p=>p.id+'/'+p.pool,cohort=current.map(key).sort().join('|');
     const safeIds=new Set(h.registry.filter(r=>r.chain==='base'&&addressKey(r.manager)===provisionalBaseManager).map(r=>String(BigInt(r.id))));
     if(current.some(r=>safeIds.has(r.id)))return [];
-    const safe=financialHistoryRows(h.rows,period,d.observed_at),extra=financialHistoryRows(history.days,period,d.observed_at),byDay=new Map(extra.map(r=>[r.day,r])),safeByDay=new Map(safe.map(r=>[r.day,r]));
+    const step=3600000,edge=Math.floor(Date.parse(d.observed_at)/step)*step,slots=period==='1d'?24:168;
+    const safe=hourly?arr(h.hourlyRows).filter(r=>Date.parse(r.day)>=edge-(slots-1)*step&&Date.parse(r.day)<=edge):financialHistoryRows(h.rows,period,d.observed_at),extra=hourly?polBaseHourlyRows(history,d.observed_at,period):financialHistoryRows(history.days,period,d.observed_at),byDay=new Map(extra.map(r=>[r.day,r])),safeByDay=new Map(safe.map(r=>[r.day,r]));
     const identity=r=>[r.chain,r.owner,r.manager,r.id,r.pool].join('/'),gns=h.registry.filter(r=>r.native_gns===true),gnsIds=new Set(gns.map(identity)),usdc=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC'),bridged=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC.e');
     const sumRaw=(r,items,decimals,field='principal')=>{const vals=items.map(x=>protocolGnsTradeRaw(r.assets?.[x.key]?.[field],decimals));return vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0n):null;};
     const add=(a,b,decimals)=>a===null||b===null?null:signedWalletRawUnits(a+b,decimals);
@@ -1355,20 +1371,20 @@ function combinedPolInventoryHistoryPanel(d=data,period=assetsPeriod){
 }
 // Net collectible-stock movement, not fees earned. Only adjacent matched dates
 // with complete token evidence; normalize by the actual elapsed observation time.
-function polCollectibleIntervals(rows){
+function polCollectibleIntervals(rows,cadence=86400000){
     const out=[];
     for(let i=1;i<rows.length;i++){
         const a=rows[i-1],b=rows[i],from=Date.parse(a.observed_at),to=Date.parse(b.observed_at);
-        if(!a.matched||!b.matched||Date.parse(b.day)-Date.parse(a.day)!==86400000||!Number.isFinite(from)||!Number.isFinite(to)||to<=from)continue;
+        if(!a.matched||!b.matched||Date.parse(b.day)-Date.parse(a.day)!==cadence||!Number.isFinite(from)||!Number.isFinite(to)||to<=from)continue;
         const v=[protocolGnsTradeRaw(a.gnsCollectible,18),protocolGnsTradeRaw(b.gnsCollectible,18),protocolGnsTradeRaw(a.nativeCollectible,6),protocolGnsTradeRaw(b.nativeCollectible,6)];
         if(v.some(n=>n===null))continue;
         out.push({a,b,elapsed:to-from,gns:v[1]-v[0],usdc:v[3]-v[2]});
     }
     return out;
 }
-function polCollectibleRate(rows){
+function polCollectibleRate(rows,cadence=86400000){
     let elapsed=0,gns=0n,usdc=0n,intervals=0,first=null,last=null;
-    for(const x of polCollectibleIntervals(rows)){
+    for(const x of polCollectibleIntervals(rows,cadence)){
         elapsed+=x.elapsed;gns+=x.gns;usdc+=x.usdc;intervals++;first??=x.a.observed_at;last=x.b.observed_at;
     }
     const rate=(v,d)=>elapsed?Number(signedWalletRawUnits(v,d))*86400000/elapsed:null;
@@ -1386,11 +1402,11 @@ function polCollectibleMarks(d=data){
 }
 // Simple annualized net stock growth, not fee APR or total investment return.
 // Use the SAME matched intervals for numerator and time-weighted average capital.
-function polCollectibleApr(rows,marks){
+function polCollectibleApr(rows,marks,cadence=86400000){
     const empty={apr:null,dailyUsd:null,avgPrincipal:null,hours:0,intervals:0};
     if(!marks||![marks.gns,marks.usdc].every(v=>Number.isFinite(v)&&v>0))return empty;
     let elapsed=0,capitalTime=0,change=0,intervals=0;
-    for(const x of polCollectibleIntervals(rows)){
+    for(const x of polCollectibleIntervals(rows,cadence)){
         const a=financialNonnegative(x.a.principalUsd),b=financialNonnegative(x.b.principalUsd);
         if(!(a>0)||!(b>0))continue;
         const delta=Number(signedWalletRawUnits(x.gns,18))*marks.gns+Number(signedWalletRawUnits(x.usdc,6))*marks.usdc;
@@ -1402,17 +1418,22 @@ function polCollectibleApr(rows,marks){
     return [avgPrincipal,dailyUsd,apr].every(Number.isFinite)?{apr,dailyUsd,avgPrincipal,hours:elapsed/3600000,intervals}:empty;
 }
 function polCollectiblesPanel(d=data,period=assetsPeriod){
-    const t=combinedPolTokenInventory(d),rows=combinedPolInventoryHistoryRows(d,period),r=polCollectibleRate(rows),marks=polCollectibleMarks(d),apr=polCollectibleApr(rows,marks);
+    const t=combinedPolTokenInventory(d),daily=combinedPolInventoryHistoryRows(d,period),short=['1d','7d'].includes(period),hourly=short?combinedPolInventoryHistoryRows(d,period,treasuryLpRows(d,period),true):[],dailyRate=polCollectibleRate(daily),hourlyRate=polCollectibleRate(hourly,3600000);
+    // A single recent hour must not displace a longer comparable daily history.
+    // Choose one cadence for the headline; never add overlapping intervals.
+    const useHourly=hourlyRate.intervals>0&&hourlyRate.hours>=dailyRate.hours,cadence=useHourly?3600000:86400000,rows=useHourly?hourly:daily,r=useHourly?hourlyRate:dailyRate,marks=polCollectibleMarks(d),apr=polCollectibleApr(rows,marks,cadence);
+    const source=useHourly?'Matched hourly observations':(short?'Daily fallback — insufficient comparable hourly coverage':'Matched daily observations');
     const aprCoverage=apr.intervals?fmt(apr.hours,2)+' observed hours · '+apr.intervals+'/'+r.intervals+' priced intervals'+(apr.hours<168?' · short history':''):'Requires comparable priced principal and token marks';
-    const coverage=r.intervals?fmt(r.hours,2)+' observed hours · '+r.intervals+' matched interval'+(r.intervals===1?'':'s'):'Requires two comparable daily observations';
+    const coverage=r.intervals?fmt(r.hours,2)+' observed hours · '+r.intervals+' matched interval'+(r.intervals===1?'':'s'):'Requires two comparable observations';
     const rate=(v,symbol)=>v===null?'—':(v>0?'+':v<0?'−':'')+fmt(Math.abs(v),2)+' '+symbol+'/day';
     const stock=(label,v,symbol)=>v===null?kpi(label,'—','Separate from principal'):kpi(label,fmt(v,2)+' '+symbol,'Separate from principal').replace('<div class="value','<div title="'+esc(v+' '+symbol)+'" class="value');
     const native=polUsdcText(t?.collectible??null),gns=t?.gnsCollectible==null?null:signedWalletRawUnits(t.gnsCollectible,18);
     return panel('POL collectibles','All configured core networks and confirmed Base liquidity wallet. Current collectible token balances and average net change per 24 hours in the selected history period.',
         kpis(stock('Collectible GNS',gns,'GNS'),stock('Collectible native USDC',native,'USDC'),kpi('Avg. net GNS collectibles / day',rate(r.gns,'GNS'),coverage),kpi('Avg. net USDC collectibles / day',rate(r.usdc,'USDC'),coverage),kpi('Net collectible APR (indicative)',pct(apr.apr),aprCoverage),kpi('Avg. net collectibles / day (USD)',usd(apr.dailyUsd),apr.intervals?'Average LP principal: '+usd(apr.avgPrincipal):aprCoverage))+
-        '<p class="sub">Collectible USDC.e (separate): '+vaultAmount(polUsdcText(t?.bridgedCollectible??null),'USDC.e')+'. '+(r.intervals?'Measured '+esc(dt(r.first))+' → '+esc(dt(r.last))+'. Only complete adjacent dates count; missing intervals are excluded. ':'')+'Net stock change may be negative after collections. Collectibles may include removed principal; this is not gross fee accrual, realized income or a forecast.</p>'+
+        '<p class="sub">Collectible USDC.e (separate): '+vaultAmount(polUsdcText(t?.bridgedCollectible??null),'USDC.e')+'. '+(r.intervals?'Measured '+esc(dt(r.first))+' → '+esc(dt(r.last))+'. Only complete adjacent '+(useHourly?'hours':'dates')+' count; missing intervals are excluded. ':'')+esc(source)+'. Net stock change may be negative after collections. Collectibles may include removed principal; this is not gross fee accrual, realized income or a forecast.</p>'+
         '<p class="sub">Indicative APR = annualized GNS + native USDC net token growth, valued at current Base snapshot marks, divided by elapsed-time-weighted average combined LP principal (historical USD marks, endpoint average). Excludes USDC.e and other collectible assets, price appreciation and compounding. Only matched intervals with positive priced principal at both ends count. '+(apr.intervals?'APR coverage: '+esc(aprCoverage)+'. '+(apr.hours<168?'Less than seven days of usable observations; the annualization is highly sensitive to short-term activity. ':''):'Missing marks or principal withhold APR; not zero. ')+'Not a fee yield or total LP return.</p>'+
-        (rows.length?researchDetails('treasury/pol-collectible-history','Historical collectible balances',()=>chartGroup(chart('Collectible GNS',rows,'gnsCollectible',compactAmountLabel),chart('Collectible native USDC',rows,'nativeCollectible',compactAmountLabel))+table(['Observation','GNS','Native USDC','USDC.e'],rows.slice().reverse(),r=>[esc(r.observed_at?dt(r.observed_at):r.day),vaultAmount(r.gnsCollectible),vaultAmount(r.nativeCollectible),vaultAmount(r.bridgedCollectible)])):'') );
+        (short&&!useHourly&&hourlyRate.intervals?'<p class="sub">Separate recent hourly evidence: '+esc(fmt(hourlyRate.hours,2)+' observed hours; '+rate(hourlyRate.gns,'GNS')+'; '+rate(hourlyRate.usdc,'USDC')+'. Not combined with the daily estimate.')+'</p>':'')+
+        (rows.length?researchDetails('treasury/pol-collectible-history','Historical collectible balances',()=>chartGroup(chart('Collectible GNS',rows,'gnsCollectible',compactAmountLabel,null,cadence),chart('Collectible native USDC',rows,'nativeCollectible',compactAmountLabel,null,cadence))+table(['Observation','GNS','Native USDC','USDC.e'],rows.slice().reverse(),r=>[esc(r.observed_at?dt(r.observed_at):useHourly?dt(r.day):r.day),vaultAmount(r.gnsCollectible),vaultAmount(r.nativeCollectible),vaultAmount(r.bridgedCollectible)])):'') );
 }
 function expandedPolPrincipalPanel(d=data){
     const r=combinedPolPrincipal(d);if(!r)return '';
@@ -1570,10 +1591,17 @@ function basePolPrincipalRows(d=data){
     if(g!==units(r.lp.gns,18)||u!==units(r.lp.usdc,6))return null;
     return out;
 }
+function basePolRangeCapital(rows,total){
+    const known=rows.map(r=>financialNonnegative(r.usd));
+    if(known.some(v=>v===null)||financialNonnegative(total)===null||Math.abs(known.reduce((a,b)=>a+b,0)-Number(total))>1e-8*Math.max(1,Number(total)))return null;
+    const value=k=>rows.reduce((n,r,i)=>n+(r.range_status===k?known[i]:0),0);
+    return {inRange:value('in_range'),outOfRange:value('out_of_range'),unknown:value('unknown'),empty:value('empty'),total:Number(total)};
+}
 function basePolPrincipalPanel(d=data){
     const rows=basePolPrincipalRows(d);if(rows===null)return '';
-    const count=k=>rows.filter(r=>r.range_status===k).length;
-    return panel('Base POL positions','Verified per-NFT deployed GNS/USDC principal. Breakdown of POL, not additional assets.',kpis(kpi('In range',fmt(count('in_range'),0)),kpi('Out of range',fmt(count('out_of_range'),0)),kpi('Empty',fmt(count('empty'),0)),kpi('Range unknown',fmt(count('unknown'),0)))+table(['NFT ID','Pool','GNS principal','USDC principal','Range'],rows,r=>[esc(r.id),assetContractCell('base',r.pool,r.pool),vaultAmount(r.gns,'GNS'),vaultAmount(r.usdc,'USDC'),esc(({in_range:'In range',out_of_range:'Out of range',empty:'Empty',unknown:'Unknown'})[r.range_status])])+'<p class="sub">Same-pin range status from the pool tick. Collectibles remain separate. Only the configured Base GNS/USDC inventory is covered here.</p>');
+    const count=k=>rows.filter(r=>r.range_status===k).length,base=provisionalTreasuryEvidence(d),capital=basePolRangeCapital(rows,base.lp?.usd),positions=provisionalPositionRows(d.aggregates.provisional_treasury.lp_positions,base.lp.matched,base.lp.funded),byId=new Map(arr(positions).map(p=>[p.id,p]));
+    const claim=(r,token,dec)=>{const v=byId.get(r.id)?.legs.find(t=>t.token===token)?.collectible;return v==null?'—':vaultAmount(signedWalletRawUnits(v,dec),dec===18?'GNS':'USDC');};
+    return panel('Base POL positions','Verified per-NFT deployed GNS/USDC principal. Breakdown of POL, not additional assets.',kpis(kpi('In range',fmt(count('in_range'),0)),kpi('Out of range',fmt(count('out_of_range'),0)),kpi('Empty',fmt(count('empty'),0)),kpi('Range unknown',fmt(count('unknown'),0)),dollarKpi('In-range principal',capital?.inRange??null,capital?pct(safeRatio(capital.inRange,capital.total,100))+' of deployed principal':'Requires reconciled per-NFT USD marks'),dollarKpi('Out-of-range principal',capital?.outOfRange??null,capital?pct(safeRatio(capital.outOfRange,capital.total,100))+' of deployed principal':'Requires reconciled per-NFT USD marks'))+table(['NFT ID','Pool','GNS principal','USDC principal','Principal USD','Collectible GNS','Collectible USDC','Range'],rows,r=>[esc(r.id),assetContractCell('base',r.pool,r.pool),vaultAmount(r.gns,'GNS'),vaultAmount(r.usdc,'USDC'),usd(capital?financialNonnegative(r.usd):null),claim(r,provisionalBaseGns,18),claim(r,provisionalBaseUsdc,6),esc(({in_range:'In range',out_of_range:'Out of range',empty:'Empty',unknown:'Unknown'})[r.range_status])])+'<p class="sub">Same-pin range status from the pool tick. Collectibles remain separate. Only the configured Base GNS/USDC inventory is covered here. '+(capital?'Unknown-range principal: '+usd(capital.unknown)+'.':'Per-NFT USD totals unavailable or not reconciled.')+'</p>');
 }
 function provisionalPositionPanel(r,d=data){
     if(!r.valid||!r.lp)return '';

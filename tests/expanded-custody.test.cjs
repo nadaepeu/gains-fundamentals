@@ -119,6 +119,19 @@ bh.positions[0].id='7';assert.equal(run('combinedPolInventoryHistoryRows(fixture
 ctx.h.rows[0].assets.u.principal=null;assert.equal(run('combinedPolInventoryHistoryRows(fixture,"30d",h)[0].native'),null);ctx.h.rows[0].assets.u.principal='5.000001';
 bh.observed_at=ctx.h.rows[0].observed_at='2026-12-15T10:00:00Z';assert.equal(run('combinedPolInventoryHistoryRows(fixture,"30d",h).length'),0);
 console.log('Combined POL history: exact timestamps, fixed NFT cohort, missing values and dated confirmation passed.');
+// Monitor v0.7.544 supplies matching hourly archives. Exact observation time
+// and fixed NFT identities remain required; mismatches cannot imply zero.
+const hourStamp='2026-12-15T12:00:00.000Z';
+ctx.h.hourlyRows=[{...ctx.h.rows[0],day:hourStamp,observed_at:stamp}];
+ctx.fixture.aggregates.provisional_treasury_history.hourly_rows=[{...bh,hour:hourStamp,observed_at:stamp}];
+assert.equal(run('combinedPolInventoryHistoryRows(fixture,"7d",h,true)[0].native'),'12.000004');
+ctx.fixture.aggregates.provisional_treasury_history.hourly_rows[0].observed_at='2026-12-15T12:00:01Z';
+assert.equal(run('combinedPolInventoryHistoryRows(fixture,"7d",h,true)[0].matched'),false);
+ctx.fixture.aggregates.provisional_treasury_history.hourly_rows[0].observed_at=stamp;
+ctx.fixture.aggregates.provisional_treasury_history.hourly_rows[0].positions[0].id='7';
+assert.equal(run('combinedPolInventoryHistoryRows(fixture,"7d",h,true)[0].matched'),false);
+ctx.fixture.aggregates.provisional_treasury_history.hourly_rows[0].positions[0].id='2';
+
 
 // Same-pin compact inventory: combine Base only for a unique validated pool.
 const pin=chains.find(p=>p.chain==='base');pin.utc=now;

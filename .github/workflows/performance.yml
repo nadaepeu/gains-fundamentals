@@ -17,7 +17,7 @@ jobs:
           node-version: '24'
       - name: Install browser
         run: |
-          python -m pip install playwright==1.51.0
+          python -m pip install -r scripts/browser-requirements.txt
           python -m playwright install --with-deps chromium
       - name: Verify release
         run: node scripts/build-app.cjs --check && node scripts/verify-release.cjs

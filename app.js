@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.59';
+const DASHBOARD_VERSION='8.64';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -1679,7 +1679,22 @@ function polCollectibleRaw(positions,token){
 }
 // The Safe archive is a fixed current NFT registry; match the Base wallet's
 // exact GNS/USDC NFT identity set and publication timestamp, not just its day.
-function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLpRows(d,period)){
+// Normalize the Base hourly archive independently of the Safe archive. Never
+// match timestamps across different slots, carry balances forward or use a
+// conflicting observation. The daily reader remains the legacy fallback.
+function polBaseHourlyRows(history,observed,period){
+    const step=3600000,end=Date.parse(observed),edge=Math.floor(end/step)*step,slots=period==='1d'?24:168,rows=new Map(),conflicts=new Set();
+    if(!Number.isFinite(end))return [];
+    for(const r of arr(history?.hourly_rows)){
+        const t=Date.parse(r?.observed_at),k=Date.parse(r?.hour);
+        if(!Number.isFinite(t)||t>end||!Number.isFinite(k)||k!==Math.floor(t/step)*step||k<edge-(slots-1)*step)continue;
+        const row={...r,day:new Date(k).toISOString()},old=rows.get(k);
+        if(!old||t>Date.parse(old.observed_at)){rows.set(k,row);conflicts.delete(k);}
+        else if(t===Date.parse(old.observed_at)&&JSON.stringify(old)!==JSON.stringify(row))conflicts.add(k);
+    }
+    return [...rows.entries()].filter(([k])=>!conflicts.has(k)).sort((a,b)=>a[0]-b[0]).map(([,r])=>r);
+}
+function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLpRows(d,period),hourly=false){
     const base=provisionalTreasuryEvidence(d),history=d?.aggregates?.provisional_treasury_history,confirmed=Date.parse(d?.aggregates?.wallet_role_confirmation?.confirmed_at);
     if(!liquidityWalletConfirmed(d)||!h||!base.lp||history?.schema!==1||history.chain!=='base'||history.address!==provisionalTreasuryAddress||history.attribution!=='pending_confirmation')return [];
     const current=provisionalPositionRows(d.aggregates.provisional_treasury?.lp_positions,base.lp.matched,base.lp.funded);
@@ -1687,7 +1702,8 @@ function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLp
     const key=p=>p.id+'/'+p.pool,cohort=current.map(key).sort().join('|');
     const safeIds=new Set(h.registry.filter(r=>r.chain==='base'&&addressKey(r.manager)===provisionalBaseManager).map(r=>String(BigInt(r.id))));
     if(current.some(r=>safeIds.has(r.id)))return [];
-    const safe=financialHistoryRows(h.rows,period,d.observed_at),extra=financialHistoryRows(history.days,period,d.observed_at),byDay=new Map(extra.map(r=>[r.day,r])),safeByDay=new Map(safe.map(r=>[r.day,r]));
+    const step=3600000,edge=Math.floor(Date.parse(d.observed_at)/step)*step,slots=period==='1d'?24:168;
+    const safe=hourly?arr(h.hourlyRows).filter(r=>Date.parse(r.day)>=edge-(slots-1)*step&&Date.parse(r.day)<=edge):financialHistoryRows(h.rows,period,d.observed_at),extra=hourly?polBaseHourlyRows(history,d.observed_at,period):financialHistoryRows(history.days,period,d.observed_at),byDay=new Map(extra.map(r=>[r.day,r])),safeByDay=new Map(safe.map(r=>[r.day,r]));
     const identity=r=>[r.chain,r.owner,r.manager,r.id,r.pool].join('/'),gns=h.registry.filter(r=>r.native_gns===true),gnsIds=new Set(gns.map(identity)),usdc=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC'),bridged=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC.e');
     const sumRaw=(r,items,decimals,field='principal')=>{const vals=items.map(x=>protocolGnsTradeRaw(r.assets?.[x.key]?.[field],decimals));return vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0n):null;};
     const add=(a,b,decimals)=>a===null||b===null?null:signedWalletRawUnits(a+b,decimals);
@@ -1707,20 +1723,20 @@ function combinedPolInventoryHistoryPanel(d=data,period=assetsPeriod){
 }
 // Net collectible-stock movement, not fees earned. Only adjacent matched dates
 // with complete token evidence; normalize by the actual elapsed observation time.
-function polCollectibleIntervals(rows){
+function polCollectibleIntervals(rows,cadence=86400000){
     const out=[];
     for(let i=1;i<rows.length;i++){
         const a=rows[i-1],b=rows[i],from=Date.parse(a.observed_at),to=Date.parse(b.observed_at);
-        if(!a.matched||!b.matched||Date.parse(b.day)-Date.parse(a.day)!==86400000||!Number.isFinite(from)||!Number.isFinite(to)||to<=from)continue;
+        if(!a.matched||!b.matched||Date.parse(b.day)-Date.parse(a.day)!==cadence||!Number.isFinite(from)||!Number.isFinite(to)||to<=from)continue;
         const v=[protocolGnsTradeRaw(a.gnsCollectible,18),protocolGnsTradeRaw(b.gnsCollectible,18),protocolGnsTradeRaw(a.nativeCollectible,6),protocolGnsTradeRaw(b.nativeCollectible,6)];
         if(v.some(n=>n===null))continue;
         out.push({a,b,elapsed:to-from,gns:v[1]-v[0],usdc:v[3]-v[2]});
     }
     return out;
 }
-function polCollectibleRate(rows){
+function polCollectibleRate(rows,cadence=86400000){
     let elapsed=0,gns=0n,usdc=0n,intervals=0,first=null,last=null;
-    for(const x of polCollectibleIntervals(rows)){
+    for(const x of polCollectibleIntervals(rows,cadence)){
         elapsed+=x.elapsed;gns+=x.gns;usdc+=x.usdc;intervals++;first??=x.a.observed_at;last=x.b.observed_at;
     }
     const rate=(v,d)=>elapsed?Number(signedWalletRawUnits(v,d))*86400000/elapsed:null;
@@ -1738,11 +1754,11 @@ function polCollectibleMarks(d=data){
 }
 // Simple annualized net stock growth, not fee APR or total investment return.
 // Use the SAME matched intervals for numerator and time-weighted average capital.
-function polCollectibleApr(rows,marks){
+function polCollectibleApr(rows,marks,cadence=86400000){
     const empty={apr:null,dailyUsd:null,avgPrincipal:null,hours:0,intervals:0};
     if(!marks||![marks.gns,marks.usdc].every(v=>Number.isFinite(v)&&v>0))return empty;
     let elapsed=0,capitalTime=0,change=0,intervals=0;
-    for(const x of polCollectibleIntervals(rows)){
+    for(const x of polCollectibleIntervals(rows,cadence)){
         const a=financialNonnegative(x.a.principalUsd),b=financialNonnegative(x.b.principalUsd);
         if(!(a>0)||!(b>0))continue;
         const delta=Number(signedWalletRawUnits(x.gns,18))*marks.gns+Number(signedWalletRawUnits(x.usdc,6))*marks.usdc;
@@ -1754,17 +1770,22 @@ function polCollectibleApr(rows,marks){
     return [avgPrincipal,dailyUsd,apr].every(Number.isFinite)?{apr,dailyUsd,avgPrincipal,hours:elapsed/3600000,intervals}:empty;
 }
 function polCollectiblesPanel(d=data,period=assetsPeriod){
-    const t=combinedPolTokenInventory(d),rows=combinedPolInventoryHistoryRows(d,period),r=polCollectibleRate(rows),marks=polCollectibleMarks(d),apr=polCollectibleApr(rows,marks);
+    const t=combinedPolTokenInventory(d),daily=combinedPolInventoryHistoryRows(d,period),short=['1d','7d'].includes(period),hourly=short?combinedPolInventoryHistoryRows(d,period,treasuryLpRows(d,period),true):[],dailyRate=polCollectibleRate(daily),hourlyRate=polCollectibleRate(hourly,3600000);
+    // A single recent hour must not displace a longer comparable daily history.
+    // Choose one cadence for the headline; never add overlapping intervals.
+    const useHourly=hourlyRate.intervals>0&&hourlyRate.hours>=dailyRate.hours,cadence=useHourly?3600000:86400000,rows=useHourly?hourly:daily,r=useHourly?hourlyRate:dailyRate,marks=polCollectibleMarks(d),apr=polCollectibleApr(rows,marks,cadence);
+    const source=useHourly?'Matched hourly observations':(short?'Daily fallback — insufficient comparable hourly coverage':'Matched daily observations');
     const aprCoverage=apr.intervals?fmt(apr.hours,2)+' observed hours · '+apr.intervals+'/'+r.intervals+' priced intervals'+(apr.hours<168?' · short history':''):'Requires comparable priced principal and token marks';
-    const coverage=r.intervals?fmt(r.hours,2)+' observed hours · '+r.intervals+' matched interval'+(r.intervals===1?'':'s'):'Requires two comparable daily observations';
+    const coverage=r.intervals?fmt(r.hours,2)+' observed hours · '+r.intervals+' matched interval'+(r.intervals===1?'':'s'):'Requires two comparable observations';
     const rate=(v,symbol)=>v===null?'—':(v>0?'+':v<0?'−':'')+fmt(Math.abs(v),2)+' '+symbol+'/day';
     const stock=(label,v,symbol)=>v===null?kpi(label,'—','Separate from principal'):kpi(label,fmt(v,2)+' '+symbol,'Separate from principal').replace('<div class="value','<div title="'+esc(v+' '+symbol)+'" class="value');
     const native=polUsdcText(t?.collectible??null),gns=t?.gnsCollectible==null?null:signedWalletRawUnits(t.gnsCollectible,18);
     return panel('POL collectibles','All configured core networks and confirmed Base liquidity wallet. Current collectible token balances and average net change per 24 hours in the selected history period.',
         kpis(stock('Collectible GNS',gns,'GNS'),stock('Collectible native USDC',native,'USDC'),kpi('Avg. net GNS collectibles / day',rate(r.gns,'GNS'),coverage),kpi('Avg. net USDC collectibles / day',rate(r.usdc,'USDC'),coverage),kpi('Net collectible APR (indicative)',pct(apr.apr),aprCoverage),kpi('Avg. net collectibles / day (USD)',usd(apr.dailyUsd),apr.intervals?'Average LP principal: '+usd(apr.avgPrincipal):aprCoverage))+
-        '<p class="sub">Collectible USDC.e (separate): '+vaultAmount(polUsdcText(t?.bridgedCollectible??null),'USDC.e')+'. '+(r.intervals?'Measured '+esc(dt(r.first))+' → '+esc(dt(r.last))+'. Only complete adjacent dates count; missing intervals are excluded. ':'')+'Net stock change may be negative after collections. Collectibles may include removed principal; this is not gross fee accrual, realized income or a forecast.</p>'+
+        '<p class="sub">Collectible USDC.e (separate): '+vaultAmount(polUsdcText(t?.bridgedCollectible??null),'USDC.e')+'. '+(r.intervals?'Measured '+esc(dt(r.first))+' → '+esc(dt(r.last))+'. Only complete adjacent '+(useHourly?'hours':'dates')+' count; missing intervals are excluded. ':'')+esc(source)+'. Net stock change may be negative after collections. Collectibles may include removed principal; this is not gross fee accrual, realized income or a forecast.</p>'+
         '<p class="sub">Indicative APR = annualized GNS + native USDC net token growth, valued at current Base snapshot marks, divided by elapsed-time-weighted average combined LP principal (historical USD marks, endpoint average). Excludes USDC.e and other collectible assets, price appreciation and compounding. Only matched intervals with positive priced principal at both ends count. '+(apr.intervals?'APR coverage: '+esc(aprCoverage)+'. '+(apr.hours<168?'Less than seven days of usable observations; the annualization is highly sensitive to short-term activity. ':''):'Missing marks or principal withhold APR; not zero. ')+'Not a fee yield or total LP return.</p>'+
-        (rows.length?researchDetails('treasury/pol-collectible-history','Historical collectible balances',()=>chartGroup(chart('Collectible GNS',rows,'gnsCollectible',compactAmountLabel),chart('Collectible native USDC',rows,'nativeCollectible',compactAmountLabel))+table(['Observation','GNS','Native USDC','USDC.e'],rows.slice().reverse(),r=>[esc(r.observed_at?dt(r.observed_at):r.day),vaultAmount(r.gnsCollectible),vaultAmount(r.nativeCollectible),vaultAmount(r.bridgedCollectible)])):'') );
+        (short&&!useHourly&&hourlyRate.intervals?'<p class="sub">Separate recent hourly evidence: '+esc(fmt(hourlyRate.hours,2)+' observed hours; '+rate(hourlyRate.gns,'GNS')+'; '+rate(hourlyRate.usdc,'USDC')+'. Not combined with the daily estimate.')+'</p>':'')+
+        (rows.length?researchDetails('treasury/pol-collectible-history','Historical collectible balances',()=>chartGroup(chart('Collectible GNS',rows,'gnsCollectible',compactAmountLabel,null,cadence),chart('Collectible native USDC',rows,'nativeCollectible',compactAmountLabel,null,cadence))+table(['Observation','GNS','Native USDC','USDC.e'],rows.slice().reverse(),r=>[esc(r.observed_at?dt(r.observed_at):useHourly?dt(r.day):r.day),vaultAmount(r.gnsCollectible),vaultAmount(r.nativeCollectible),vaultAmount(r.bridgedCollectible)])):'') );
 }
 function expandedPolPrincipalPanel(d=data){
     const r=combinedPolPrincipal(d);if(!r)return '';
@@ -1922,10 +1943,17 @@ function basePolPrincipalRows(d=data){
     if(g!==units(r.lp.gns,18)||u!==units(r.lp.usdc,6))return null;
     return out;
 }
+function basePolRangeCapital(rows,total){
+    const known=rows.map(r=>financialNonnegative(r.usd));
+    if(known.some(v=>v===null)||financialNonnegative(total)===null||Math.abs(known.reduce((a,b)=>a+b,0)-Number(total))>1e-8*Math.max(1,Number(total)))return null;
+    const value=k=>rows.reduce((n,r,i)=>n+(r.range_status===k?known[i]:0),0);
+    return {inRange:value('in_range'),outOfRange:value('out_of_range'),unknown:value('unknown'),empty:value('empty'),total:Number(total)};
+}
 function basePolPrincipalPanel(d=data){
     const rows=basePolPrincipalRows(d);if(rows===null)return '';
-    const count=k=>rows.filter(r=>r.range_status===k).length;
-    return panel('Base POL positions','Verified per-NFT deployed GNS/USDC principal. Breakdown of POL, not additional assets.',kpis(kpi('In range',fmt(count('in_range'),0)),kpi('Out of range',fmt(count('out_of_range'),0)),kpi('Empty',fmt(count('empty'),0)),kpi('Range unknown',fmt(count('unknown'),0)))+table(['NFT ID','Pool','GNS principal','USDC principal','Range'],rows,r=>[esc(r.id),assetContractCell('base',r.pool,r.pool),vaultAmount(r.gns,'GNS'),vaultAmount(r.usdc,'USDC'),esc(({in_range:'In range',out_of_range:'Out of range',empty:'Empty',unknown:'Unknown'})[r.range_status])])+'<p class="sub">Same-pin range status from the pool tick. Collectibles remain separate. Only the configured Base GNS/USDC inventory is covered here.</p>');
+    const count=k=>rows.filter(r=>r.range_status===k).length,base=provisionalTreasuryEvidence(d),capital=basePolRangeCapital(rows,base.lp?.usd),positions=provisionalPositionRows(d.aggregates.provisional_treasury.lp_positions,base.lp.matched,base.lp.funded),byId=new Map(arr(positions).map(p=>[p.id,p]));
+    const claim=(r,token,dec)=>{const v=byId.get(r.id)?.legs.find(t=>t.token===token)?.collectible;return v==null?'—':vaultAmount(signedWalletRawUnits(v,dec),dec===18?'GNS':'USDC');};
+    return panel('Base POL positions','Verified per-NFT deployed GNS/USDC principal. Breakdown of POL, not additional assets.',kpis(kpi('In range',fmt(count('in_range'),0)),kpi('Out of range',fmt(count('out_of_range'),0)),kpi('Empty',fmt(count('empty'),0)),kpi('Range unknown',fmt(count('unknown'),0)),dollarKpi('In-range principal',capital?.inRange??null,capital?pct(safeRatio(capital.inRange,capital.total,100))+' of deployed principal':'Requires reconciled per-NFT USD marks'),dollarKpi('Out-of-range principal',capital?.outOfRange??null,capital?pct(safeRatio(capital.outOfRange,capital.total,100))+' of deployed principal':'Requires reconciled per-NFT USD marks'))+table(['NFT ID','Pool','GNS principal','USDC principal','Principal USD','Collectible GNS','Collectible USDC','Range'],rows,r=>[esc(r.id),assetContractCell('base',r.pool,r.pool),vaultAmount(r.gns,'GNS'),vaultAmount(r.usdc,'USDC'),usd(capital?financialNonnegative(r.usd):null),claim(r,provisionalBaseGns,18),claim(r,provisionalBaseUsdc,6),esc(({in_range:'In range',out_of_range:'Out of range',empty:'Empty',unknown:'Unknown'})[r.range_status])])+'<p class="sub">Same-pin range status from the pool tick. Collectibles remain separate. Only the configured Base GNS/USDC inventory is covered here. '+(capital?'Unknown-range principal: '+usd(capital.unknown)+'.':'Per-NFT USD totals unavailable or not reconciled.')+'</p>');
 }
 function provisionalPositionPanel(r,d=data){
     if(!r.valid||!r.lp)return '';
@@ -4840,7 +4868,7 @@ if(treasuryView==='liquidity'){
     const confirmed=liquidityWalletConfirmed(),combined=expandedPolPrincipalPanel(),expandedDepth=expandedPolDepthMap(data,2,'sell',selectedChain)!==null;
     const safeInventory=()=>polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+researchDetails('treasury/pol-position-evidence','DEX positions, fee bounds & ranges',()=>panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions)));
     return heading+(confirmed?(combined||panel('POL health','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined principal unavailable. Safe-only figures are available in the reference below; missing Base evidence is not zero.</p>')):polHealthPanel())+
-        panel('POL history controls',confirmed?'Period applies to combined daily history; network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
+        panel('POL history controls',confirmed?'Period applies to combined daily history and short-period collectible rates (hourly when available); network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
         (confirmed?polCollectiblesPanel(data,assetsPeriod)+basePolPrincipalPanel(data)+combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
         (expandedDepth?expandedPolDepthPanel(data,selectedChain)+expandedPolHistoryPanel(data,selectedChain,assetsPeriod):confirmed?panel('POL contribution to market depth','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined depth attribution unavailable. See the Safe-only reference; missing Base attribution is not zero.</p>'):polDepthPanel(selectedChain,assetsPeriod))+
         (confirmed?researchDetails('treasury/base-pol-evidence','Base liquidity wallet · position and balance evidence',()=>provisionalTreasurySummary(audit().valuation?.effective_supply_gns??supply().sum_effective_chain_supply,true)):'')+
@@ -5201,7 +5229,7 @@ function dexAggregateInventoryPanel(split=false){
 // Frictionless price movement on a single measured concentrated-liquidity
 // curve. Integrate principal, not custody or raw liquidity across pools.
 // A positive-width zero-liquidity gap makes reaching the target unverified.
-function dexTargetDepth(r,targetUsd,side){
+function dexTargetDepth(r,targetUsd,side,{untilGap=false}={}){
     const fail=status=>({status,g:null,q:null,usd:null});
     const mark=dexQuoteMark(r),spot=num(r.spot_quote_per_gns),target=num(targetUsd),buy=side==='buy';
     if(!['buy','sell'].includes(side)||!(target>0))return fail('Invalid target');
@@ -5250,12 +5278,20 @@ function dexTargetDepth(r,targetUsd,side){
     }
     if(r.profile_kind!=='concentrated_ticks'||!dexFullRange(r))return fail('Full tick profile required');
     if(!r.block_hash||!Number.isInteger(r.block)||!(mark>0&&spot>0))return fail('Missing pin or USD mark');
-    const t=target/mark;if(!(t>0&&Number.isFinite(t)))return fail('Invalid target');
+    let t=target/mark;if(!(t>0&&Number.isFinite(t)))return fail('Invalid target');
     const bands=arr(r.bands).map(b=>({lo:num(b.lower_quote_per_gns),hi:num(b.upper_quote_per_gns),l:num(b.liquidity_raw),g:num(b.gns_in_band),q:num(b.quote_in_band)}));
     if(!bands.length||!bands.every((b,i)=>b.lo>0&&b.hi>b.lo&&b.l!==null&&b.l>=0&&b.g!==null&&b.g>=0&&b.q!==null&&b.q>=0&&(!i||Math.abs(b.lo/bands[i-1].hi-1)<1e-8)&&!(b.l===0&&(b.g>0||b.q>0))&&!(b.g>0&&b.hi<=spot)&&!(b.q>0&&b.lo>=spot)))return fail('Invalid tick profile');
     if(spot<bands[0].lo||spot>bands.at(-1).hi)return fail('Spot outside coverage');
     if(buy?t<=spot:t>=spot)return fail('Already at or beyond target');
     if(t<bands[0].lo||t>bands.at(-1).hi)return fail('Target outside coverage');
+    let partial=false;
+    // Optional diagnostic only: clip to the first positive-width empty band
+    // in the actual trade direction. Never bridge a gap or change strict depth.
+    if(untilGap){
+        const gaps=bands.filter(b=>b.l===0&&Math.min(b.hi,Math.max(spot,t))>Math.max(b.lo,Math.min(spot,t)));
+        if(gaps.length){t=buy?Math.max(spot,gaps[0].lo):Math.min(spot,gaps.at(-1).hi);partial=true;}
+        if(t===spot)return fail('Zero-liquidity gap at spot');
+    }
     let g=0,q=0;
     // Stable integral ratios for inverse-sqrt (GNS) and sqrt (quote).
     const ratio=(a,b,l,h,inverse)=>{const la=Math.log(a),lb=Math.log(b),ll=Math.log(l),lh=Math.log(h);const den=-Math.expm1((ll-lh)/2);return den>0?(inverse?Math.exp((ll-la)/2):Math.exp((lb-lh)/2))*(-Math.expm1((la-lb)/2))/den:NaN;};
@@ -5266,7 +5302,7 @@ function dexTargetDepth(r,targetUsd,side){
         else{if(!(b.q>0))return fail('Missing quote principal');const amount=b.q*ratio(lo,hi,b.lo,Math.min(b.hi,spot),false);q+=amount;g+=amount/mean;}
     }
     if(!(Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)&&g>0&&q>0))return fail('Invalid modeled amount');
-    return {status:'Modeled',g,q,usd:q*mark,spot:spot*mark};
+    return {status:partial?'Until first gap':'Modeled',g,q,usd:q*mark,spot:spot*mark,...(partial?{boundaryUsd:t*mark}:{})};
 }
 // Fee evidence comes from independently factory-verified quote records at the
 // exact profile pin. Dynamic fees are not extrapolated from current quotes.
@@ -5741,12 +5777,12 @@ function crossVenueDepthRows(books,profiles,start,end){
 function crossVenueDepthSummary(rows){
     return VENUE_DEPTH_BANDS.map(band=>{const result={band};for(const side of ['buy','sell'])for(const type of ['CEX','DEX']){const group=rows.filter(r=>r.type===type),values=group.map(r=>r.depth(band,side)).filter(r=>r&&Number.isFinite(r.g)&&r.g>=0);const usd=values.filter(r=>Number.isFinite(r.usd)&&r.usd>=0),quotes={};if(type==='CEX')for(const r of group){const x=r.depth(band,side),currency=r.source.quote_currency;if(x&&Number.isFinite(x.q)&&x.q>=0&&currency)quotes[currency]=(quotes[currency]||0)+x.q;}result[type+side]={quotes,gns:values.length?values.reduce((s,r)=>s+r.g,0):null,usd:usd.length?usd.reduce((s,r)=>s+r.usd,0):null,count:values.length,total:group.length,limited:values.filter(r=>['Bounded','Lower bound'].includes(r.status)).length,priced:usd.length};}return result;});
 }
-function crossVenueDepthChart(summary,side,only=null,groups=['CEX','DEX'],scope='Aggregated · four core chains'){
+function crossVenueDepthChart(summary,side,only=null,groups=['CEX','DEX'],scope='Aggregated · four core chains',ariaScope=false){
     const names=only?[only]:groups,max=Math.max(1,...summary.flatMap(r=>names.map(t=>r[t+side].gns??0))),base=144;
     const format=v=>v===null?'Unavailable':compactAmountLabel(v)+' GNS';
     const bars=summary.map((r,i)=>{const x=85+i*61+(only?11:0);return names.map((t,j)=>{const z=r[t+side],h=z.gns===null?0:z.gns/max*108,detail=t+' · '+r.band+'% · '+format(z.gns)+' · '+z.count+'/'+z.total+' '+(t==='CEX'?'books':'pools')+(z.limited?' · '+z.limited+' bounded':'');return z.gns===null?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">—</text>`:`<rect class="venue-depth-bar ${t.toLowerCase()}" x="${x+j*22}" y="${base-h}" width="18" height="${h}" tabindex="0" aria-label="${esc(detail)}" data-point="${esc(detail)}"><title>${esc(detail)}</title></rect>${z.gns===0?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">0</text>`:''}`;}).join('')+`<text class="chart-text" x="${x+(only?9:20)}" y="163" text-anchor="middle">${side==='buy'?'+':'−'}${r.band}%</text>`;}).join('');
     const title=(only?only+' · ':'')+(side==='buy'?'Buy GNS · ask depth':'Sell GNS · bid depth');
-    return `<div class="depth-target-chart"><h4>${title}</h4><p class="sub">${esc(scope)}</p><svg viewBox="0 0 400 180" role="img" aria-label="${title}${only?' · independent scale':', '+names.join(' versus ')}"><g class="chart-grid"><path d="M80 36H385M80 90H385M80 144H385"/></g><g class="chart-text"><text x="75" y="40" text-anchor="end">${esc(compactAmountLabel(max))}</text><text x="75" y="94" text-anchor="end">${esc(compactAmountLabel(max/2))}</text><text x="75" y="148" text-anchor="end">0</text></g>${bars}</svg></div>`;
+    return `<div class="depth-target-chart"><h4>${title}</h4><p class="sub">${esc(scope)}</p><svg viewBox="0 0 400 180" role="img" aria-label="${title}${only?' · independent scale':', '+names.join(' versus ')}${ariaScope?' · '+esc(scope):''}"><g class="chart-grid"><path d="M80 36H385M80 90H385M80 144H385"/></g><g class="chart-text"><text x="75" y="40" text-anchor="end">${esc(compactAmountLabel(max))}</text><text x="75" y="94" text-anchor="end">${esc(compactAmountLabel(max/2))}</text><text x="75" y="148" text-anchor="end">0</text></g>${bars}</svg></div>`;
 }
 // Experimental, fixed rubric v1. Do not renormalize weights for missing inputs.
 const GNS_LIQUIDITY_HEALTH_V1=Object.freeze({depthGns:50000,slippagePct:5,spreadPct:2,protocolSharePct:25,diversification:0.75});
@@ -8995,7 +9031,7 @@ function dexMarketPage(){
     `<div class="dex-workbench"><div class="dex-workbench-top">${selector('chainFilter',[['all','Four core chains'],...[...new Set([...arr(data.chains).map(r=>r.chain),...rows.map(r=>r.chain)])].map(c=>[c,chain(c)])],selectedChain)}<nav class="dex-workbench-nav" aria-label="DEX liquidity sections">${jump.map(([id,label])=>`<button type="button" data-dex-jump="${id}">${label}</button>`).join('')}</nav></div>`+
     `<div class="dex-market-summary">${spotActivitySummary(d,a().delisting_watch||{},selectedChain,'dex',rowsFor('dex'),price,four,true)}</div>`+
     section('dex-depth',(dexTargetDepthPanel()||panel('Modeled cumulative depth to target price','', '<p class="empty">No comparable pool price reference for target-depth estimates.</p>'))+researchDetails('dex/fixed-sell','Fixed-size sell comparison',()=>fixedSellComparisonPanel(d))+researchDetails('dex/cross-venue-depth','Cross-venue depth comparison',()=>crossVenueDepthPanel(arr(d.exchange_depth?.rows),dexPoolProfiles(),selectedChain==='all'?'Four core chains':chain(selectedChain)))+researchDetails('dex/depth-venues','Per-pool depth and coverage',()=>standardDepthPanel([],dexPoolProfiles())))+section('dex-aggregate',aggregate.inventory)+section('dex-pool',dexPoolLiquidity())+
-    section('dex-history',researchDetails('dex/workbench/dex-history','Historical liquidity comparison',()=>dexHistoricalLiquidityPanel()))+section('dex-events',researchDetails('dex/workbench/dex-events','Historical liquidity additions & removals',()=>dexLiquidityEventsPanel()))+section('dex-turnover',researchDetails('dex/workbench/dex-turnover','Historical swaps & volume',()=>dexSwapHistoryPanel()))+section('dex-fees',researchDetails('dex/workbench/dex-fees','Historical trading fees',()=>dexExplicitFeeHistoryPanel()))+section('dex-ownership',researchDetails('dex/ownership-evidence','Protocol-owned and third-party liquidity evidence',()=>dexOwnershipPanel()))+
+    section('dex-history',researchDetails('dex/workbench/dex-history','Historical liquidity comparison',()=>dexHistoricalLiquidityPanel()))+section('dex-events',researchDetails('dex/workbench/dex-events','Historical liquidity additions & removals',()=>dexLiquidityEventsPanel()))+section('dex-turnover',dexVolumeByNetworkPanel(d,a().delisting_watch||{},selectedChain,'dex')+researchDetails('dex/workbench/dex-turnover','Historical swaps & volume',()=>dexSwapHistoryPanel()))+section('dex-fees',researchDetails('dex/workbench/dex-fees','Historical trading fees',()=>dexExplicitFeeHistoryPanel()))+section('dex-ownership',researchDetails('dex/ownership-evidence','Protocol-owned and third-party liquidity evidence',()=>dexOwnershipPanel()))+
     section('dex-markets',panel('Decentralized exchanges','Market execution and listing evidence. Pool custody is separate from executable liquidity.',researchDetails('dex/custody-by-network','Pool custody by network',chainDex)+`<p class="sub"><a href="#treasury/liquidity">Protocol-owned liquidity positions →</a></p>`+
       researchDetails('dex/venue','Venue breakdown',()=>dexVenueValueTable(dexPoolProfiles()))+
       researchDetails('dex/participant-directory','Pool addresses grouped by venue',()=>participantWalletDirectory(d,data,'dex',selectedChain,price,four))+
@@ -9103,7 +9139,7 @@ function spotVenueContributions(rows,type,band){
 }
 function spotOverviewComparison(depth,rows=[]){
     const quotes=x=>Object.entries(x.quotes||{}).map(([k,v])=>vaultAmount(v,k)).join(' · ')||'—';
-    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'].flatMap(side=>[{side,quantity:true},{side,quantity:false}]),({side,quantity})=>{const c=depth['CEX'+side],d=depth['DEX'+side],band=(side==='buy'?' +':' −')+depth.band+'%';return quantity?[(side==='buy'?'GNS buy depth':'GNS sell depth')+band,vaultAmount(c.gns,'GNS'),vaultAmount(d.gns,'GNS')]:[(side==='buy'?'Buy cost':'Sale proceeds')+' ·'+band,quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band)+spotDexCoveragePanel(rows,depth.band)+researchDetails('distribution/spot-cex-contributions','Individual CEX contributions',()=>spotVenueContributions(rows,'CEX',depth.band))+researchDetails('distribution/spot-dex-contributions','Individual DEX pool contributions',()=>spotVenueContributions(rows,'DEX',depth.band)):''));
+    return panel('Spot liquidity comparison','CEX native quote amounts are not converted at assumed parity. DEX USD amounts are modeled; priced subset coverage is shown. Neither is a simultaneous route.',table(['Metric','CEX','DEX'],['buy','sell'].flatMap(side=>[{side,quantity:true},{side,quantity:false}]),({side,quantity})=>{const c=depth['CEX'+side],d=depth['DEX'+side],band=(side==='buy'?' +':' −')+depth.band+'%';return quantity?[(side==='buy'?'GNS buy depth':'GNS sell depth')+band,vaultAmount(c.gns,'GNS'),vaultAmount(d.gns,'GNS')]:[(side==='buy'?'Buy cost':'Sale proceeds')+' ·'+band,quotes(c),vaultDollar(d.usd)+' ('+d.priced+'/'+d.count+' priced)'];})+(rows.length?spotCoverageLine(rows,'CEX',depth.band)+researchDetails('distribution/spot-cex-contributions','Individual CEX contributions',()=>spotVenueContributions(rows,'CEX',depth.band)):''));
 }
 // Fixed latest-report cohorts prevent changing market coverage from appearing as turnover changes.
 // Rolling 24h snapshots are observations, never additive daily trading volume.
@@ -9225,12 +9261,46 @@ function cexCandleHistoryPanel(w,anchor,days){
     const amount=(x,unit)=>x===null?'—':compactAmountLabel(x)+' '+unit;
     return '<h3>Completed-day CEX candles</h3><p class="sub">Exchange-reported daily volumes, not rolling ticker samples. Calendar boundaries use UTC; missing candles are unavailable, including after delisting. Quote turnover is never estimated using closing prices. Bitvavo reports base volume only.</p>'+table(['Market','GNS volume dates','Quote volume dates','Latest completed day · GNS','Latest completed day · quote','Last attempt'],rows,r=>[esc(r.venue+' · '+r.pair),r.history.filter(d=>d.gns!==null).length+'/'+days,r.history.filter(d=>d.quote!==null).length+'/'+days,esc(amount(r.history.at(-1).gns,'GNS')),esc(amount(r.history.at(-1).quote,r.quote_currency)),esc(r.status||'not attempted')])+selector('cexCandleMarket',rows.map(r=>[r.venue,r.venue+' · '+r.pair]),m.venue)+chart(m.venue+' · daily GNS turnover',m.history,'gns',v=>amount(v,'GNS'))+(m.venue==='Bitvavo'?'':chart(m.venue+' · daily quote turnover',m.history,'quote',v=>amount(v,m.quote_currency)))+researchDetails('comparison/cex-candle-dates','Selected exchange daily candles',()=>table(['Date','GNS volume','Quote turnover'],[...m.history].reverse(),d=>[esc(d.day),esc(amount(d.gns,'GNS')),esc(amount(d.quote,m.quote_currency))]));
 }
+// Rolling provider reports, not the completed-day indexed Swap calendar.
+// A chain/address pair is the identity; identical duplicates count once and
+// conflicting amounts are unavailable. Registry-only pools remain in coverage.
+function dexVolumePoolRows(d,w,anchor,scope='all'){
+    const core=['arbitrum','base','polygon','megaeth'],key=r=>core.includes(r?.chain)&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null;
+    const end=Date.parse(anchor),t=Date.parse(w?.observed_at),valid=Number.isFinite(t)&&Number.isFinite(end)&&t<=end;
+    const raw=arr(w?.dex_volume_pools).filter(r=>key(r)),registry=arr(d?.rows).filter(r=>r.category==='dex'&&key(r)),ids=new Map();
+    for(const r of [...registry,...raw]){const k=key(r),old=ids.get(k)||{};ids.set(k,{...old,chain:r.chain,address:addressKey(r.address),venue:r.venue||r.name||old.venue||'DEX',pair:r.pair||old.pair||'GNS pool'});}
+    const fields=['reported_volume_24h_usd'],reports=new Map(uniqueSpotObservations(raw,key,fields).map(r=>[key(r),r])),reported=new Set(raw.map(key));
+    return [...ids.entries()].filter(([,r])=>scope==='all'||r.chain===scope).map(([k,r])=>{const report=reports.get(k),v=valid?num(report?.reported_volume_24h_usd):null,volume=Number.isFinite(v)&&v>=0?v:null;return {...r,volume,status:volume!==null?'Reported':!reported.has(k)?'No volume report':!valid?'Invalid observation time':!report?'Conflicting reports':'Volume unavailable'};}).sort((a,b)=>core.indexOf(a.chain)-core.indexOf(b.chain)||(b.volume??-1)-(a.volume??-1)||a.address.localeCompare(b.address));
+}
+function dexVolumeChainRows(pools,scope='all'){
+    const networks=scope==='all'?['arbitrum','base','polygon','megaeth']:[scope];
+    const summarize=(chain,rows,is_total=false)=>{const observed=observedSpotSum(rows,r=>r.volume);return {chain,is_total,expected:rows.length,read:observed.read,volume:Number.isFinite(observed.value)?observed.value:null};};
+    const groups=networks.map(c=>summarize(c,pools.filter(r=>r.chain===c)));
+    return scope==='all'?[...groups,summarize('Aggregated',pools,true)]:groups;
+}
+function dexVolumeByNetworkPanel(d,w,scope='all',detailKey='comparison'){
+    const pools=dexVolumePoolRows(d,w,data.observed_at,scope),groups=dexVolumeChainRows(pools,scope),total=groups.at(-1),coverage=(read,expected)=>expected?read+'/'+expected:'No identified pools',label=scope==='all'?'Aggregated · four core chains':chain(scope);
+    return panel('DEX volume by chain and pool · '+label,'Reported rolling 24h USD pool turnover. Provider observations, not indexed completed-day volume. Each chain/pool counted once; routed trades may repeat. Unknown volume is not zero.',kpis(kpi('Observed 24h DEX turnover',total?.volume===null||total?.volume===undefined?'—':compact(total.volume),label),kpi('Reporting pools',coverage(total?.read??0,total?.expected??0),'Identified registry and provider reports'))+table(['Network','Reported 24h volume (USD)','Pools reporting','Share of observed total'],groups,r=>[esc(r.is_total?'Aggregated · four core chains':chain(r.chain)),vaultDollar(r.volume),esc(coverage(r.read,r.expected)),pct(r.volume!==null&&total?.volume>0?100*r.volume/total.volume:null)])+researchDetails(detailKey+'/dex-volume-pools','Volume by individual pool · '+label,()=>table(['Chain / DEX / pair','Pool','Reported 24h volume (USD)','Share of network subtotal','Status'],pools,r=>{const g=groups.find(g=>g.chain===r.chain);return [esc(chain(r.chain)+' · '+r.venue+' · '+r.pair),addressLink(r.chain,r.address,r.address.slice(0,8)+'…'+r.address.slice(-4)),vaultDollar(r.volume),pct(r.volume!==null&&g?.volume>0?100*r.volume/g.volume:null),esc(r.status)];}))+'<p class="sub">Report snapshot: '+esc(dt(w?.observed_at))+' · Shares refer only to reported subtotals. A network without identified pools has unknown coverage.</p>');
+}
+// Freeze the latest report cohort separately on each network and the aggregate.
+// Do not sum rolling marks over dates or substitute a partial cohort total.
+function dexVolumeNetworkHistory(w,anchor,days){
+    const core=['arbitrum','base','polygon','megaeth'],key=r=>core.includes(r?.chain)&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null,marks=spotVolumeMarks(w,anchor,days);
+    if(!marks.length)return [];
+    return [...core,'all'].map(network=>{const raw=arr(w?.dex_volume_pools).filter(r=>key(r)&&(network==='all'||r.chain===network)),keys=new Set(raw.map(key)),expected=keys.size;
+        const history=marks.map(m=>{const rows=uniqueSpotObservations(arr(m.dex_volume_pools).filter(r=>keys.has(key(r))),key,['reported_volume_24h_usd']),v=observedSpotSum(rows,r=>r.reported_volume_24h_usd),subtotal=Number.isFinite(v.value)?v.value:null;return {day:m.day,observed_at:m.observed_at,read:v.read,subtotal,value:expected>0&&v.read===expected?subtotal:null};});return {network,expected,history};}).filter(r=>r.expected>0);
+}
+function dexVolumeNetworkHistoryPanel(w,anchor,days){
+    const series=dexVolumeNetworkHistory(w,anchor,days),name=r=>r.network==='all'?'Aggregated · four core chains':chain(r.network);
+    if(!series.length)return panel('Historical DEX volume by network','Rolling 24h reports; missing is not zero.','<p class="empty">No eligible current reporting cohort.</p>');
+    return panel('Historical DEX volume by network','Fixed latest report cohort per network and aggregate. Only complete cohort dates are plotted. Not the entire pool registry; rolling 24h observations are never summed across dates.',table(['Network','Latest reported subtotal','Reporting cohort','Complete dates'],series,r=>{const x=r.history.at(-1);return [esc(name(r)),vaultDollar(x?.subtotal),x?x.read+'/'+r.expected:'—',r.history.filter(d=>d.value!==null).length+'/'+r.history.length];})+chartGroup(...series.map(r=>chart(name(r)+' · rolling 24h DEX volume (USD)',r.history,'value',compact,'linear'))));
+}
 function spotVolumeHistoryPanel(w){
     const controls=selector('spotVolumePeriod',[['7','7 days'],['30','30 days'],['90','90 days'],['365','365 days']],spotVolumePeriod),series=spotVolumeHistory(w,data.observed_at,Number(spotVolumePeriod)),amount=(n,c)=>num(n)===null?'—':compactAmountLabel(n)+' '+c;
-    if(!series.length)return panel('Historical CEX vs DEX turnover','Rolling 24h reports; not summed across days.',controls+'<p class="empty">No eligible current volume reporting cohort.</p>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+cexCandleHistoryPanel(w,data.observed_at,Number(spotVolumePeriod)));
+    if(!series.length)return panel('Historical CEX vs DEX turnover','Rolling 24h reports; not summed across days.',controls+'<p class="empty">No eligible current volume reporting cohort.</p>'+dexVolumeNetworkHistoryPanel(w,data.observed_at,Number(spotVolumePeriod))+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+cexCandleHistoryPanel(w,data.observed_at,Number(spotVolumePeriod)));
     return panel('Historical CEX vs DEX turnover','Latest retained rolling 24h observation per date, last '+spotVolumePeriod+' calendar dates. Fixed latest-report cohort by currency or DEX pool; not the entire market.',
         controls+'<p class="sub">CEX quote currencies are not assumed to be USD. DEX reports may include routed trades more than once. No combined USD market share is calculated. Only fully observed cohort totals are plotted; missing readings are not zero.</p>'+table(['Series','Latest observation','Reporting coverage','Complete cohort dates','Complete amount','Observed subtotal'],series,r=>{const x=r.history.at(-1);return [esc(r.type+' · '+r.currency),esc(x?dt(x.observed_at):'—'),x?x.read+'/'+r.expected:'—',r.history.filter(d=>d.value!==null).length+'/'+r.history.length,esc(amount(x?.value,r.currency)),esc(amount(x?.subtotal,r.currency))];})+
-        chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+'<h3>Individual CEX pairs and DEX pools</h3>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+cexCandleHistoryPanel(w,data.observed_at,Number(spotVolumePeriod))+
+        chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+dexVolumeNetworkHistoryPanel(w,data.observed_at,Number(spotVolumePeriod))+'<h3>Individual CEX pairs and DEX pools</h3>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+cexCandleHistoryPanel(w,data.observed_at,Number(spotVolumePeriod))+
         researchDetails('comparison/volume-coverage','Historical volume reporting coverage',()=>table(['Date','Series','Markets / pools observed','Complete amount','Observed subtotal'],series.flatMap(r=>r.history.map(x=>({...x,type:r.type,currency:r.currency}))).sort((a,b)=>b.day.localeCompare(a.day)||a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)),r=>[esc(r.day.slice(0,10)),esc(r.type+' · '+r.currency),r.read+'/'+r.expected,esc(amount(r.value,r.currency)),esc(amount(r.subtotal,r.currency))])));
 }
 // Compare the same eligible DEX observations as the global market view, not
@@ -9259,14 +9329,56 @@ function dexNetworkDepthPanel(rows){
     const varying=names.some(name=>['buy','sell'].some(side=>new Set(summary.map(r=>r[name+side].count)).size>1));
     const legend='<div class="dex-chart-legend"><span><i class="venue-depth-key arbitrum"></i> Arbitrum</span><span><i class="venue-depth-key base"></i> Base</span></div>';
     const headlines=['buy','sell'].flatMap(side=>names.map(name=>{const x=selected[name+side];return tokenKpi(name+' '+side+' depth · '+(side==='buy'?'+':'−')+selected.band+'%',x.gns,coverage(x));}));
-    return panel('Arbitrum vs Base DEX liquidity depth','Fixed network comparison · each pool’s own spot price · gross modeled amounts before fees, gas and routing. Buy = GNS removed; sell = GNS absorbed. Only eligible priced pools included; missing is not zero.',kpis(...headlines)+legend+'<div class="depth-target-grid">'+['buy','sell'].map(side=>crossVenueDepthChart(summary,side,null,names,'Arbitrum vs Base · DEX only')).join('')+'</div>'+table(['Relative band','Arbitrum buy','Base buy','Base / Arb buy','Arbitrum sell','Base sell','Base / Arb sell'],summary,r=>['±'+r.band+'%',cell(r.Arbitrumbuy),cell(r.Basebuy),ratio(r.Arbitrumbuy,r.Basebuy),cell(r.Arbitrumsell),cell(r.Basesell),ratio(r.Arbitrumsell,r.Basesell)])+(varying?'<p class="sub"><strong>Coverage changes by band:</strong> fewer modeled pools can cause a smaller observed subtotal at a wider band. Do not interpret that as a decline in actual liquidity.</p>':'')+researchDetails('comparison/network-quote','Gross USD cost and proceeds by network',()=>table(['Band','Arbitrum buy cost','Base buy cost','Arbitrum sale proceeds','Base sale proceeds'],summary,r=>['±'+r.band+'%',...['buy','sell'].flatMap(side=>names.map(name=>{const x=r[name+side];return vaultDollar(x.usd)+'<div class="sub">'+x.priced+'/'+x.count+' priced</div>';}))]))+'<p class="sub">Shared scale within each direction. Ratios compare observed subtotals, not market-wide or executable liquidity. Liquidity Book lower bounds are incomplete. See the pool coverage breakdown above.</p>');
+    return panel('Arbitrum vs Base DEX liquidity depth','Fixed network comparison · each pool’s own spot price · gross modeled amounts before fees, gas and routing. Buy = GNS removed; sell = GNS absorbed. Only eligible priced pools included; missing is not zero.',kpis(...headlines)+legend+'<div class="depth-target-grid">'+['buy','sell'].map(side=>crossVenueDepthChart(summary,side,null,names,'Arbitrum vs Base · DEX only')).join('')+'</div>'+table(['Relative band','Arbitrum buy','Base buy','Base / Arb buy','Arbitrum sell','Base sell','Base / Arb sell'],summary,r=>['±'+r.band+'%',cell(r.Arbitrumbuy),cell(r.Basebuy),ratio(r.Arbitrumbuy,r.Basebuy),cell(r.Arbitrumsell),cell(r.Basesell),ratio(r.Arbitrumsell,r.Basesell)])+(varying?'<p class="sub"><strong>Coverage changes by band:</strong> fewer modeled pools can cause a smaller observed subtotal at a wider band. Do not interpret that as a decline in actual liquidity.</p>':'')+researchDetails('comparison/network-quote','Gross USD cost and proceeds by network',()=>table(['Band','Arbitrum buy cost','Base buy cost','Arbitrum sale proceeds','Base sale proceeds'],summary,r=>['±'+r.band+'%',...['buy','sell'].flatMap(side=>names.map(name=>{const x=r[name+side];return vaultDollar(x.usd)+'<div class="sub">'+x.priced+'/'+x.count+' priced</div>';}))]))+'<p class="sub">Shared scale within each direction. Ratios compare observed subtotals, not market-wide or executable liquidity. Liquidity Book lower bounds are incomplete. See the venue and pool coverage breakdown.</p>');
+}
+// Explain exact inclusion decisions for the selected relative band. A partial
+// movement to a gap is separate evidence, never added to strict graph totals.
+function dexDepthPoolEvidence(rows,band){
+    return rows.filter(r=>r.type==='DEX').map(r=>{
+        const p=r.source,mark=dexQuoteMark(p),spot=p.profile_kind==='constant_product'?num(p.total_reserve_quote)/num(p.total_reserve_gns):num(p.spot_quote_per_gns);
+        const side=s=>{
+            const full=r.depth(band,s);
+            if(full)return {status:full.status,full,partial:null};
+            if(r.duplicate||!r.fresh)return {status:r.duplicate?'Duplicate identity':'Stale or missing observation',full:null,partial:null};
+            if(!(mark>0))return {status:'Missing or stale quote USD mark',full:null,partial:null};
+            if(!(spot>0&&Number.isFinite(spot)))return {status:'Missing or invalid spot',full:null,partial:null};
+            const target=spot*mark*(1+(s==='buy'?1:-1)*band/100),strict=dexTargetDepth(p,target,s);
+            const clipped=strict.status==='Zero-liquidity gap'?dexTargetDepth(p,target,s,{untilGap:true}):null;
+            return {status:strict.status,full:null,partial:clipped?.status==='Until first gap'?clipped:null};
+        };
+        return {pool:p,buy:side('buy'),sell:side('sell')};
+    });
+}
+function dexDepthPoolEvidencePanel(rows,band){
+    const evidence=dexDepthPoolEvidence(rows,band),groups=new Map();
+    for(const r of evidence){const p=r.pool,venue=participantVenue({...p,category:'dex'}),k=JSON.stringify([p.chain,venue]),g=groups.get(k)||{chain:p.chain,venue,rows:[]};g.rows.push(r);groups.set(k,g);}
+    const subtotal=(g,s)=>{const a=g.rows.map(r=>r[s].full).filter(Boolean);return a.length?vaultAmount(a.reduce((n,r)=>n+r.g,0),'GNS')+'<div class="sub">'+a.length+'/'+g.rows.length+' pools</div>':'—<div class="sub">0/'+g.rows.length+' pools</div>';};
+    const cell=(x)=>x.full?vaultAmount(x.full.g,'GNS')+' · '+vaultDollar(x.full.usd)+'<div class="sub">'+esc(x.status)+'</div>':'—<div class="sub">'+esc(x.status)+'</div>'+(x.partial?'<div class="sub">Until first gap: '+vaultAmount(x.partial.g,'GNS')+' · '+vaultDollar(x.partial.usd)+' · boundary $'+esc(dexPriceText(x.partial.boundaryUsd))+'</div>':'');
+    return panel('DEX depth by venue and pool · ±'+band+'%','Aggregated · four core chains. Same local-spot band, freshness and identity rules as the depth graphs. Partial movement to a gap is diagnostic only and excluded from strict totals.',table(['Chain / DEX','Buy capacity','Sell capacity'],[...groups.values()].sort((a,b)=>a.chain.localeCompare(b.chain)||a.venue.localeCompare(b.venue)),g=>[esc(chain(g.chain)+' · '+g.venue),subtotal(g,'buy'),subtotal(g,'sell')])+researchDetails('comparison/depth-pool-evidence','Individual pool coverage and exclusion reasons',()=>table(['Chain / DEX / pair','Buy +'+band+'%','Sell −'+band+'%'],evidence,r=>[esc(chain(r.pool.chain)+' · '+(r.pool.venue||'DEX')+' · '+(r.pool.pair||r.pool.address))+' '+addressLink(r.pool.chain,r.pool.address,'Pool'),cell(r.buy),cell(r.sell)]))+'<p class="sub">A zero-liquidity gap prevents a verified continuous path to the target. Where possible we show modeled movement to its near boundary; this is not routed execution or proof of depth beyond the gap.</p>');
+}
+// A common USD target is distinct from a percentage move around each pool's
+// own spot. Retain the same observation freshness and duplicate exclusions.
+function dexCommonReferenceDepth(rows,reference){
+    const names=['Arbitrum','Base'],groups=names.map(n=>rows.filter(r=>r.type==='DEX'&&chain(r.source.chain)===n));
+    return VENUE_DEPTH_BANDS.map(band=>{const out={band};for(const side of ['buy','sell']){
+        const target=reference*(1+(side==='buy'?1:-1)*band/100);
+        out[side+'Target']=target;
+        groups.forEach((g,i)=>{const modeled=[],already=[];for(const r of g){if(r.duplicate||!r.fresh)continue;const d=dexTargetDepth(r.source,target,side);if(d.status==='Modeled')modeled.push({...d,pool:r.source});else if(d.status==='Already at or beyond target')already.push(r.source);}
+            out[names[i]+side]={gns:modeled.length?modeled.reduce((n,r)=>n+r.g,0):null,usd:modeled.length?modeled.reduce((n,r)=>n+r.usd,0):null,count:modeled.length,total:g.length,limited:modeled.filter(r=>r.pool.profile_kind==='liquidity_book').length,already:already.length};});
+    }return out;});
+}
+function dexCommonReferencePanel(rows,valuation=a().supply_audit?.valuation){
+    const mark=num(valuation?.price_usd),ts=num(valuation?.price_timestamp),start=Date.parse(data.observed_at),end=Date.parse(data.completed_at||data.observed_at);
+    if(!(mark>0&&ts!==null&&Number.isFinite(start)&&Number.isFinite(end)&&Math.abs(ts*1000-start)<=3600000&&ts*1000<=end))return panel('Common-reference DEX depth','Arbitrum vs Base · identical USD price targets.','<p class="empty">A contemporaneous GNS reference USD mark is unavailable.</p>');
+    const names=['Arbitrum','Base'],summary=dexCommonReferenceDepth(rows,mark),cell=x=>vaultAmount(x.gns,'GNS')+' · '+vaultDollar(x.usd)+'<div class="sub">'+x.count+'/'+x.total+' modeled · '+x.already+' already at/beyond target'+(x.limited?' · '+x.limited+' bounded':'')+'</div>';
+    return panel('Common-reference DEX depth','Arbitrum vs Base · identical USD price targets from the pinned-snapshot GNS reference, rather than a separate percentage of each pool’s spot.',kpis(kpi('GNS reference price','$'+dexPriceText(mark),dt(new Date(ts*1000).toISOString())))+'<p class="sub">Pool spots may differ from the reference. Pools already at or beyond a directional target require no movement to that target and are counted separately. Missing and gap-limited pools are excluded; discrete-bin lower bounds are marked. Before fees, gas or routing.</p><div class="depth-target-grid">'+['buy','sell'].map(side=>crossVenueDepthChart(summary,side,null,names,'Arbitrum vs Base · common GNS USD reference $'+dexPriceText(mark),true)).join('')+'</div>'+table(['Buy target USD','Arbitrum buy / cost','Base buy / cost','Sell target USD','Arbitrum sell / proceeds','Base sell / proceeds'],summary,r=>['$'+dexPriceText(r.buyTarget),cell(r.Arbitrumbuy),cell(r.Basebuy),'$'+dexPriceText(r.sellTarget),cell(r.Arbitrumsell),cell(r.Basesell)]));
 }
 function gnsSpotComparisonPage(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=spotOverviewRows(),depth=crossVenueDepthSummary(rows).find(r=>r.band===Number(spotOverviewBand));
     const books=arr(d.exchange_depth?.rows),profiles=dexPoolProfiles(rs=>dexScope(rs,'all'));
     return head('GNS markets','CEX vs DEX · Global observed CEX books and four core-chain DEX pools.')+distributionSectionTabs('comparison')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+
-        `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+dexNetworkDepthPanel(rows)+
+        `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+dexNetworkDepthPanel(rows)+dexDepthPoolEvidencePanel(rows,Number(spotOverviewBand))+researchDetails('comparison/common-reference','Arbitrum vs Base · common reference price depth',()=>dexCommonReferencePanel(rows))+dexVolumeByNetworkPanel(d,w)+
         crossVenueDepthPanel(books,profiles,'Four core chains',false)+fixedSellComparisonPanel(d)+selectedVenueHistoryPanel()+dexNetworkHistoricalDepthPanel(Number(spotOverviewBand))+spotVolumeHistoryPanel(w)+
         researchDetails('comparison/fixed-pool-history','Fixed-pool comparison · before Bitvavo and Binance delistings',()=>delistingImpactReport());
 }

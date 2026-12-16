@@ -628,3 +628,13 @@
 - v8.58: CEX vs DEX comparison shows buy and sell depth at the selected band, common-scale charts for both directions and matched historical absolute GNS capacities. No new RPCs or inferred quote-currency parity.
 
 - v8.59: Arbitrum vs Base DEX buy/sell comparison using the existing eligible pool observations; explicit network and aggregate scope on depth chart titles, coverage per price band, no additional RPCs.
+
+- v8.60: Show reported rolling 24h DEX volume by network and pool on Comparison and scoped DEX workbench; explicit missing/conflicting reports, fixed reporting-cohort historical charts for each network and the aggregate. Keep indexed completed-day Swap turnover separate.
+
+- v8.61: expose selected-band DEX venue/pool coverage and first-gap partial movement separately from strict depth.
+
+- v8.62: compare Arbitrum and Base strict DEX depth against identical absolute targets from the contemporaneous reference USD mark.
+
+- v8.63: pin supported Playwright in both CI jobs, check route URL and hydrated navigation, retain failure screenshot/state; ignore only cancelled HTTP response writes.
+
+- v8.64: match Safe and Base hourly collectible observations for 1d/7d, retain the longer daily coverage when hourly evidence is sparse, never overlap intervals, preserve signed changes, disclose coverage; show reconciled Base in/out-of-range capital and individual NFT collectibles.

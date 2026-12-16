@@ -2,6 +2,8 @@
 """Exercise the actual dashboard in Chromium, served locally with no external RPCs."""
 import functools
 import os
+import re
+import sys
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -12,6 +14,13 @@ ROOT = Path(os.getenv("GF_SITE_DIR") or Path(__file__).resolve().parents[1])
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
+
+    def copyfile(self, source, outputfile):
+        # Navigations can cancel a pending HTTP response. Other failures remain visible.
+        try:
+            super().copyfile(source, outputfile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 
 def main():
@@ -31,7 +40,8 @@ def main():
                 page.locator('#autoRefresh').click()
                 for section in ['treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources','overview']:
                     page.locator(f'#nav a[href="#{section}"]').click()
-                    expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#' + section)
+                    expect(page).to_have_url(re.compile(re.escape(origin + '/#' + section) + r'(?:$|[/?])'), timeout=60000)
+                    expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#' + section, timeout=60000)
                     assert page.locator('#content').inner_text().strip(), section
                     health = page.locator('#page-data-health')
                     indicator = page.locator('[data-page-health]')
@@ -166,9 +176,19 @@ def main():
                 expect(page.locator('#navToggle')).to_have_attribute('aria-expanded', 'true')
                 page.locator('#nav a[href="#supply"]').click()
                 expect(page.locator('#navToggle')).to_have_attribute('aria-expanded', 'false')
-                expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#supply')
+                expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#supply', timeout=60000)
                 assert not errors, '\n'.join(errors)
                 print('Chromium: all eleven routes, legacy scenarios, ranking scale toggle, theme and mobile navigation passed.')
+            except Exception:
+                # Preserve the state of the failing navigation rather than just the assertion.
+                if 'page' in locals():
+                    try:
+                        print('Browser failure URL:', page.url, file=sys.stderr)
+                        print('Browser failure state:', page.evaluate("""()=>({hash:location.hash,profile:typeof metricsProfile==='function'?metricsProfile():null,loading:typeof loading==='boolean'?loading:null,ready:typeof routeMetricsReady==='function'?routeMetricsReady(currentRoute()):null,notice:document.getElementById('notice')?.textContent,active:document.querySelector('#nav a[aria-current=page]')?.getAttribute('href')})"""), file=sys.stderr)
+                        page.screenshot(path='browser-smoke-failure.png',timeout=5000)
+                    except Exception as diagnostic_error:
+                        print('Browser diagnostic unavailable:', diagnostic_error, file=sys.stderr)
+                raise
             finally:
                 browser.close()
     finally:

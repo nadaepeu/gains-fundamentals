@@ -423,7 +423,7 @@ if(treasuryView==='liquidity'){
     const confirmed=liquidityWalletConfirmed(),combined=expandedPolPrincipalPanel(),expandedDepth=expandedPolDepthMap(data,2,'sell',selectedChain)!==null;
     const safeInventory=()=>polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+researchDetails('treasury/pol-position-evidence','DEX positions, fee bounds & ranges',()=>panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions)));
     return heading+(confirmed?(combined||panel('POL health','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined principal unavailable. Safe-only figures are available in the reference below; missing Base evidence is not zero.</p>')):polHealthPanel())+
-        panel('POL history controls',confirmed?'Period applies to combined daily history; network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
+        panel('POL history controls',confirmed?'Period applies to combined daily history and short-period collectible rates (hourly when available); network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
         (confirmed?polCollectiblesPanel(data,assetsPeriod)+basePolPrincipalPanel(data)+combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
         (expandedDepth?expandedPolDepthPanel(data,selectedChain)+expandedPolHistoryPanel(data,selectedChain,assetsPeriod):confirmed?panel('POL contribution to market depth','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined depth attribution unavailable. See the Safe-only reference; missing Base attribution is not zero.</p>'):polDepthPanel(selectedChain,assetsPeriod))+
         (confirmed?researchDetails('treasury/base-pol-evidence','Base liquidity wallet · position and balance evidence',()=>provisionalTreasurySummary(audit().valuation?.effective_supply_gns??supply().sum_effective_chain_supply,true)):'')+
@@ -784,7 +784,7 @@ function dexAggregateInventoryPanel(split=false){
 // Frictionless price movement on a single measured concentrated-liquidity
 // curve. Integrate principal, not custody or raw liquidity across pools.
 // A positive-width zero-liquidity gap makes reaching the target unverified.
-function dexTargetDepth(r,targetUsd,side){
+function dexTargetDepth(r,targetUsd,side,{untilGap=false}={}){
     const fail=status=>({status,g:null,q:null,usd:null});
     const mark=dexQuoteMark(r),spot=num(r.spot_quote_per_gns),target=num(targetUsd),buy=side==='buy';
     if(!['buy','sell'].includes(side)||!(target>0))return fail('Invalid target');
@@ -833,12 +833,20 @@ function dexTargetDepth(r,targetUsd,side){
     }
     if(r.profile_kind!=='concentrated_ticks'||!dexFullRange(r))return fail('Full tick profile required');
     if(!r.block_hash||!Number.isInteger(r.block)||!(mark>0&&spot>0))return fail('Missing pin or USD mark');
-    const t=target/mark;if(!(t>0&&Number.isFinite(t)))return fail('Invalid target');
+    let t=target/mark;if(!(t>0&&Number.isFinite(t)))return fail('Invalid target');
     const bands=arr(r.bands).map(b=>({lo:num(b.lower_quote_per_gns),hi:num(b.upper_quote_per_gns),l:num(b.liquidity_raw),g:num(b.gns_in_band),q:num(b.quote_in_band)}));
     if(!bands.length||!bands.every((b,i)=>b.lo>0&&b.hi>b.lo&&b.l!==null&&b.l>=0&&b.g!==null&&b.g>=0&&b.q!==null&&b.q>=0&&(!i||Math.abs(b.lo/bands[i-1].hi-1)<1e-8)&&!(b.l===0&&(b.g>0||b.q>0))&&!(b.g>0&&b.hi<=spot)&&!(b.q>0&&b.lo>=spot)))return fail('Invalid tick profile');
     if(spot<bands[0].lo||spot>bands.at(-1).hi)return fail('Spot outside coverage');
     if(buy?t<=spot:t>=spot)return fail('Already at or beyond target');
     if(t<bands[0].lo||t>bands.at(-1).hi)return fail('Target outside coverage');
+    let partial=false;
+    // Optional diagnostic only: clip to the first positive-width empty band
+    // in the actual trade direction. Never bridge a gap or change strict depth.
+    if(untilGap){
+        const gaps=bands.filter(b=>b.l===0&&Math.min(b.hi,Math.max(spot,t))>Math.max(b.lo,Math.min(spot,t)));
+        if(gaps.length){t=buy?Math.max(spot,gaps[0].lo):Math.min(spot,gaps.at(-1).hi);partial=true;}
+        if(t===spot)return fail('Zero-liquidity gap at spot');
+    }
     let g=0,q=0;
     // Stable integral ratios for inverse-sqrt (GNS) and sqrt (quote).
     const ratio=(a,b,l,h,inverse)=>{const la=Math.log(a),lb=Math.log(b),ll=Math.log(l),lh=Math.log(h);const den=-Math.expm1((ll-lh)/2);return den>0?(inverse?Math.exp((ll-la)/2):Math.exp((lb-lh)/2))*(-Math.expm1((la-lb)/2))/den:NaN;};
@@ -849,7 +857,7 @@ function dexTargetDepth(r,targetUsd,side){
         else{if(!(b.q>0))return fail('Missing quote principal');const amount=b.q*ratio(lo,hi,b.lo,Math.min(b.hi,spot),false);q+=amount;g+=amount/mean;}
     }
     if(!(Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)&&g>0&&q>0))return fail('Invalid modeled amount');
-    return {status:'Modeled',g,q,usd:q*mark,spot:spot*mark};
+    return {status:partial?'Until first gap':'Modeled',g,q,usd:q*mark,spot:spot*mark,...(partial?{boundaryUsd:t*mark}:{})};
 }
 // Fee evidence comes from independently factory-verified quote records at the
 // exact profile pin. Dynamic fees are not extrapolated from current quotes.
@@ -1324,12 +1332,12 @@ function crossVenueDepthRows(books,profiles,start,end){
 function crossVenueDepthSummary(rows){
     return VENUE_DEPTH_BANDS.map(band=>{const result={band};for(const side of ['buy','sell'])for(const type of ['CEX','DEX']){const group=rows.filter(r=>r.type===type),values=group.map(r=>r.depth(band,side)).filter(r=>r&&Number.isFinite(r.g)&&r.g>=0);const usd=values.filter(r=>Number.isFinite(r.usd)&&r.usd>=0),quotes={};if(type==='CEX')for(const r of group){const x=r.depth(band,side),currency=r.source.quote_currency;if(x&&Number.isFinite(x.q)&&x.q>=0&&currency)quotes[currency]=(quotes[currency]||0)+x.q;}result[type+side]={quotes,gns:values.length?values.reduce((s,r)=>s+r.g,0):null,usd:usd.length?usd.reduce((s,r)=>s+r.usd,0):null,count:values.length,total:group.length,limited:values.filter(r=>['Bounded','Lower bound'].includes(r.status)).length,priced:usd.length};}return result;});
 }
-function crossVenueDepthChart(summary,side,only=null,groups=['CEX','DEX'],scope='Aggregated · four core chains'){
+function crossVenueDepthChart(summary,side,only=null,groups=['CEX','DEX'],scope='Aggregated · four core chains',ariaScope=false){
     const names=only?[only]:groups,max=Math.max(1,...summary.flatMap(r=>names.map(t=>r[t+side].gns??0))),base=144;
     const format=v=>v===null?'Unavailable':compactAmountLabel(v)+' GNS';
     const bars=summary.map((r,i)=>{const x=85+i*61+(only?11:0);return names.map((t,j)=>{const z=r[t+side],h=z.gns===null?0:z.gns/max*108,detail=t+' · '+r.band+'% · '+format(z.gns)+' · '+z.count+'/'+z.total+' '+(t==='CEX'?'books':'pools')+(z.limited?' · '+z.limited+' bounded':'');return z.gns===null?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">—</text>`:`<rect class="venue-depth-bar ${t.toLowerCase()}" x="${x+j*22}" y="${base-h}" width="18" height="${h}" tabindex="0" aria-label="${esc(detail)}" data-point="${esc(detail)}"><title>${esc(detail)}</title></rect>${z.gns===0?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">0</text>`:''}`;}).join('')+`<text class="chart-text" x="${x+(only?9:20)}" y="163" text-anchor="middle">${side==='buy'?'+':'−'}${r.band}%</text>`;}).join('');
     const title=(only?only+' · ':'')+(side==='buy'?'Buy GNS · ask depth':'Sell GNS · bid depth');
-    return `<div class="depth-target-chart"><h4>${title}</h4><p class="sub">${esc(scope)}</p><svg viewBox="0 0 400 180" role="img" aria-label="${title}${only?' · independent scale':', '+names.join(' versus ')}"><g class="chart-grid"><path d="M80 36H385M80 90H385M80 144H385"/></g><g class="chart-text"><text x="75" y="40" text-anchor="end">${esc(compactAmountLabel(max))}</text><text x="75" y="94" text-anchor="end">${esc(compactAmountLabel(max/2))}</text><text x="75" y="148" text-anchor="end">0</text></g>${bars}</svg></div>`;
+    return `<div class="depth-target-chart"><h4>${title}</h4><p class="sub">${esc(scope)}</p><svg viewBox="0 0 400 180" role="img" aria-label="${title}${only?' · independent scale':', '+names.join(' versus ')}${ariaScope?' · '+esc(scope):''}"><g class="chart-grid"><path d="M80 36H385M80 90H385M80 144H385"/></g><g class="chart-text"><text x="75" y="40" text-anchor="end">${esc(compactAmountLabel(max))}</text><text x="75" y="94" text-anchor="end">${esc(compactAmountLabel(max/2))}</text><text x="75" y="148" text-anchor="end">0</text></g>${bars}</svg></div>`;
 }
 // Experimental, fixed rubric v1. Do not renormalize weights for missing inputs.
 const GNS_LIQUIDITY_HEALTH_V1=Object.freeze({depthGns:50000,slippagePct:5,spreadPct:2,protocolSharePct:25,diversification:0.75});

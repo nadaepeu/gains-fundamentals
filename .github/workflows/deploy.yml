@@ -116,7 +116,7 @@ jobs:
       - name: Install Chromium test runner
         run: |
           python --version
-          python -m pip install playwright==1.51.0
+          python -m pip install -r scripts/browser-requirements.txt
           python -m playwright install --with-deps chromium
       - name: Build the compact-only website for browser tests
         run: node scripts/prepare-pages.cjs _site

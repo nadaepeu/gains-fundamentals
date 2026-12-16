@@ -32,3 +32,21 @@ ctx.marks={gns:2,usdc:1};ctx.rows=[p0,p1];
 const aprHtml=run(`polCollectibleMarks=()=>marks; polCollectiblesPanel({},'30d')`);
 assert.match(aprHtml,/Net collectible APR \(indicative\)/);assert.match(aprHtml,/973\.33%/);assert.match(aprHtml,/\$40/);assert.match(aprHtml,/short history/);assert.match(aprHtml,/Not a fee yield or total LP return/);
 console.log('POL net collectible APR: weighted principal, signed and zero changes, missing prices/capital, coverage and short-history disclosure verified.');
+// Hourly intervals use actual elapsed time and never span missing slots.
+const h0={...p0,day:'2026-12-16T07:00:00.000Z',observed_at:'2026-12-16T07:00:01Z'},h1={...p1,day:'2026-12-16T08:00:00.000Z',observed_at:'2026-12-16T08:00:02Z'};
+ctx.rows=[h0,h1];const hr=JSON.parse(run('JSON.stringify(polCollectibleRate(rows,3600000))'));near(hr.hours,3601/3600);near(hr.gns,9*86400/3601);near(hr.usdc,-3*86400/3601);assert.equal(run('polCollectibleRate(rows).intervals'),0);
+near(run('polCollectibleApr(rows,marks,3600000).avgPrincipal'),1500);
+ctx.rows=[h0,{...h1,day:'2026-12-16T09:00:00Z',observed_at:'2026-12-16T09:00:02Z'}];assert.equal(run('polCollectibleRate(rows,3600000).intervals'),0);
+ctx.rows=[{hour:'2026-12-16T07:00:00+00:00',observed_at:h0.observed_at,lp_usd:'1000'},{hour:'2026-12-16T08:00:00Z',observed_at:h1.observed_at,lp_usd:'2000'}];
+assert.equal(run('polBaseHourlyRows({hourly_rows:rows},"2026-12-16T08:05:00Z","1d").length'),2);
+ctx.rows.push({...ctx.rows[0],lp_usd:'9999'});assert.equal(run('polBaseHourlyRows({hourly_rows:rows},"2026-12-16T08:05:00Z","1d").length'),1);
+ctx.rows.push({hour:'2026-12-16T07:00:00Z',observed_at:'2026-12-16T07:00:05Z',lp_usd:'1000'});assert.equal(run('polBaseHourlyRows({hourly_rows:rows},"2026-12-16T08:05:00Z","1d").length'),2);
+ctx.rows.push({hour:'2026-12-16T09:00:00Z',observed_at:'2026-12-16T09:00:01Z'});assert.equal(run('polBaseHourlyRows({hourly_rows:rows},"2026-12-16T08:05:00Z","1d").length'),2);
+ctx.positions=[{usd:'100',range_status:'in_range'},{usd:'200',range_status:'out_of_range'},{usd:'50',range_status:'unknown'}];assert.deepEqual(JSON.parse(run('JSON.stringify(basePolRangeCapital(positions,"350"))')),{inRange:100,outOfRange:200,unknown:50,empty:0,total:350});assert.equal(run('basePolRangeCapital(positions,"351")'),null);ctx.positions[0].usd=null;assert.equal(run('basePolRangeCapital(positions,"250")'),null);
+console.log('Hourly net collectible APR, duplicate conflicts, missing hours and reconciled range capital passed.');
+// Prefer the longer observed coverage, rather than a sparse recent hour.
+ctx.daily=[p0,p1];ctx.hourly=[h0,h1];
+let selected=run('treasuryLpRows=()=>null;combinedPolInventoryHistoryRows=(d,p,h,hour)=>hour?hourly:daily;polCollectiblesPanel({},"7d")');
+assert.match(selected,/Daily fallback — insufficient comparable hourly coverage/);assert.match(selected,/Separate recent hourly evidence/);
+ctx.daily=[];selected=run('polCollectiblesPanel({},"7d")');assert.match(selected,/Matched hourly observations/);assert.doesNotMatch(selected,/Daily fallback/);
+console.log('Headline cadence selection preserves the longest comparable coverage without overlapping intervals.');
