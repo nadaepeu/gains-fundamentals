@@ -618,3 +618,5 @@
 - [x] v8.54: Reuse the Gains-only financial projection on verified protocol-specific tabs; keep peer and market-audit data complete.
 
 - v8.55: POL shows separate collectible GNS/native USDC and USDC.e, with elapsed-time-weighted net collectible-stock change per day for matched post-confirmation observations; not realized fee income.
+
+- v8.56: Show indicative net collectible APR and USD/day using current token marks and elapsed-time-weighted historical principal on the same matched intervals; flag short coverage, withhold missing marks, and keep fee APR separate.
