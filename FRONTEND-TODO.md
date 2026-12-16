@@ -606,3 +606,5 @@
 - [x] v8.48: Bound logical browser text cache by conservative string size and report usage in Sources. Live deployment pending.
 
 - [x] v8.49: Defer unrelated research and governance archives on lightweight Sources tabs. Live deployment pending.
+
+- [x] v8.50: Allocate Base POL principal across verified pools from exact per-NFT evidence; keep legacy single-pool fallback. Live deployment pending.

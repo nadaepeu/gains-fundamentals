@@ -1468,6 +1468,18 @@ function provisionalPositionRows(rows,matched,funded){
 }
 // The per-NFT principal breakdown is optional on older publications. Verify
 // identity and exact token sums against the independently validated LP subtotal.
+// Decimal quantities may use scientific notation in Python's exact Decimal
+// serialization (for example 1E-18). Reject fractional raw units and bound work.
+function polPrincipalRawUnits(v,dec){
+    const m=typeof v==='string'&&v.length<=220?/^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d{1,3}))?$/.exec(v):null;
+    if(!m)return null;
+    const fraction=m[2]||'',shift=dec+Number(m[3]||0)-fraction.length;
+    if(!Number.isSafeInteger(shift)||Math.abs(shift)>256)return null;
+    let n=BigInt(m[1]+fraction);
+    if(shift>=0)n*=10n**BigInt(shift);
+    else{const divisor=10n**BigInt(-shift);if(n%divisor)return null;n/=divisor;}
+    return n<(1n<<256n)?n:null;
+}
 function basePolPrincipalRows(d=data){
     const r=provisionalTreasuryEvidence(d), w=d?.aggregates?.provisional_treasury, evidence=w?.lp_principal_positions;
     if(!liquidityWalletConfirmed(d)||!r.valid||!r.lp||evidence?.schema!==1||evidence.complete!==true)return null;
@@ -1475,7 +1487,7 @@ function basePolPrincipalRows(d=data){
     if(inventory===null||!Array.isArray(evidence.rows)||evidence.rows.length!==inventory.length)return null;
     const ids=new Map(inventory.map(p=>[p.id,p])), seen=new Set(),out=[];
     const uint=v=>typeof v==='string'&&/^\d{1,78}$/.test(v)&&BigInt(v)<(1n<<256n)?BigInt(v):null;
-    const units=(v,dec)=>{if(typeof v!=='string'||!/^\d{1,78}(?:\.\d{1,18})?$/.test(v))return null;const [i,f='']=v.split('.');return f.length<=dec?BigInt(i)*10n**BigInt(dec)+BigInt(f.padEnd(dec,'0')||'0'):null;};
+    const units=polPrincipalRawUnits;
     let g=0n,u=0n;
     for(const p of evidence.rows){
         const prior=ids.get(p?.id),gns=uint(p?.gns_raw),usdc=uint(p?.usdc_raw);

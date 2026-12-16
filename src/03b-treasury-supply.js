@@ -929,23 +929,38 @@ function dexCustomTargetPanel(profiles,observed,custody){
     return `<div class="dex-custom-target">${controls}<p class="sub">${title} to ${esc('$'+dexPriceText(target))} · ${esc(fmt((target/ref-1)*100,2))}% vs reference · modeled subset, not an executable quote.</p>${kpis(tokenKpi(side==='buy'?'GNS acquired':'GNS sold',d.g,d.modeled+'/'+d.total+' pools modeled'),dollarKpi(side==='buy'?'Quote capital deposited':'Quote capital received',d.usd,'Gross USD, before fees'),kpi('Known custody modeled',c.share===null?'—':pct(c.share),d.already+' pools already beyond target'))}${researchDetails('dex/custom-target-pools','Per-pool amounts & exclusions',()=>table(['Pool','GNS units','Quote units','Asset','Quote USD','Status'],d.rows,r=>[esc(chain(r.pool.chain)+' · '+(r.pool.venue||'DEX')+' · '+(r.pool.pair||r.pool.address)),vaultAmount(r.g),vaultAmount(r.q),esc(dexQuoteAsset(r.pool)),vaultDollar(r.usd),esc(r.status)]))}${researchDetails('dex/custom-target-fees','Fee-inclusive estimate · fixed-fee subset',()=>dexTargetFeeDetails(d,target,side))}</div>`;
 }
 // Ownership attribution is a same-pin principal comparison, not pool custody.
-// Only allocate the aggregate Base principal when every funded NFT belongs to one pool.
-// A multi-pool wallet needs per-pool principal evidence; never allocate by NFT count.
-function basePolPoolPrincipal(d=data){
+// Legacy aggregates can be allocated only to a single pool. New exact per-NFT
+// evidence supports multiple pools; never allocate by NFT count.
+function basePolPoolPrincipals(d=data){
     if(!liquidityWalletConfirmed(d))return null;
     const base=provisionalTreasuryEvidence(d),combined=combinedPolPrincipal(d),group=combined?.e.lp.find(r=>r.chain==='base'&&r.role==='Protocol-owned liquidity wallet');
     if(!base.lp||!base.lp.funded||!group||group.gns===null||group.usd===null||Number(base.lp.gns)!==group.gns||base.lp.usd===null||Number(base.lp.usd)!==group.usd||d.aggregates.confirmed_custody.issues?.length!==0)return null;
     const positions=provisionalPositionRows(d.aggregates.provisional_treasury.lp_positions,base.lp.matched,base.lp.funded);
     if(!positions||positions.some(p=>arr(d.dex_positions).some(q=>q.chain==='base'&&addressKey(q.manager)===provisionalBaseManager&&/^\d+$/.test(String(q.id))&&BigInt(q.id)===BigInt(p.id))))return null;
     const pools=new Set(positions.filter(p=>BigInt(p.liquidity)>0n).map(p=>p.pool));
+    const pin=arr(d.chains).find(p=>p.chain==='base'), stamp={block:pin.block,hash:pin.block_hash,timestamp:Date.parse(pin.utc)/1000};
+    // New evidence is validated against every NFT identity and exact aggregate
+    // raw units. Never fall back to guessed allocation for malformed evidence.
+    if(d.aggregates.provisional_treasury.lp_principal_positions!=null){
+        const rows=basePolPrincipalRows(d);if(rows===null)return null;
+        const grouped=new Map();
+        for(const p of rows){
+            if(BigInt(p.liquidity_raw)===0n)continue;
+            const group=grouped.get(p.pool)||{g:0n,u:0n,count:0};
+            group.g+=BigInt(p.gns_raw);group.u+=BigInt(p.usdc_raw);group.count++;grouped.set(p.pool,group);
+        }
+        if(grouped.size!==pools.size)return null;
+        return [...grouped].map(([pool,v])=>({pool,gns:Number(v.g)/1e18,quote:Number(v.u)/1e6,count:v.count,...stamp}));
+    }
     if(pools.size!==1)return null;
-    const pin=arr(d.chains).find(p=>p.chain==='base');
-    return {pool:[...pools][0],gns:Number(base.lp.gns),quote:Number(base.lp.usdc),count:base.lp.funded,block:pin.block,hash:pin.block_hash,timestamp:Date.parse(pin.utc)/1000};
+    return [{pool:[...pools][0],gns:Number(base.lp.gns),quote:Number(base.lp.usdc),count:base.lp.funded,...stamp}];
 }
+// Compatibility helper for the legacy single-pool reference.
+function basePolPoolPrincipal(d=data){const rows=basePolPoolPrincipals(d);return rows?.length===1?rows[0]:null;}
 function dexOwnershipRows(profiles,models=dexInventoryAggregate(profiles,'full').pools,includeBase=false){
     const pins=new Map(arr(data.chains).map(r=>[r.chain,r])),positions=arr(data.dex_positions),ids=new Map();
     for(const p of positions){const k=p.chain+'/'+addressKey(p.manager)+'/'+String(p.id);ids.set(k,(ids.get(k)||0)+1);}
-    const base=includeBase?basePolPoolPrincipal():null, poolCounts=new Map();
+    const basePools=new Map((includeBase?basePolPoolPrincipals():null)?.map(p=>[p.pool,p])||[]), poolCounts=new Map();
     for(const r of models){const k=r.chain+'/'+addressKey(r.address);poolCounts.set(k,(poolCounts.get(k)||0)+1);}
     return models.filter(r=>(r.full||r.reserve)&&poolCounts.get(r.chain+'/'+addressKey(r.address))===1).map(r=>{
         const pin=pins.get(r.chain),gns=addressKey(r.gns_token),quote=addressKey(r.quote_token),pool=addressKey(r.address),matched=positions.filter(p=>p.chain===r.chain&&addressKey(p.pool)===pool);
@@ -955,6 +970,7 @@ function dexOwnershipRows(profiles,models=dexInventoryAggregate(profiles,'full')
             pg+=gv;pq+=qv;ok++;
         }
         const within=(g,q)=>Number.isFinite(r.g)&&Number.isFinite(r.q)&&g<=r.g+Math.max(1e-8,r.g*1e-9)&&q<=r.q+Math.max(1e-8,r.q*1e-9);
+        const base=basePools.get(pool);
         const baseMatched=!!(base&&r.chain==='base'&&pool===base.pool&&gns===provisionalBaseGns&&quote===provisionalBaseUsdc&&same&&r.block===base.block&&r.block_hash===base.hash&&num(r.timestamp)===base.timestamp&&Number.isFinite(base.timestamp)&&r.full&&ok===matched.length&&within(pg+base.gns,pq+base.quote));
         if(baseMatched){pg+=base.gns;pq+=base.quote;ok+=base.count;}
         const expected=matched.length+(baseMatched?base.count:0),valid=ok>0&&ok===expected&&within(pg,pq);
