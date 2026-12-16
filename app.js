@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.54';
+const DASHBOARD_VERSION='8.55';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -1667,8 +1667,15 @@ function combinedPolTokenInventory(d=data){
     const baseUsdc=baseValid&&!overlap?polUsdcRaw(base.lp.usdc):null;
     const baseClaims=positions!==null&&!overlap?positions.flatMap(p=>p.legs.filter(t=>t.token===provisionalBaseUsdc)):null;
     const claim=baseClaims&&baseClaims.every(t=>t.collectible!==null)?baseClaims.reduce((a,t)=>a+t.collectible,0n):null;
+    const baseGnsClaim=positions!==null&&!overlap?polCollectibleRaw(positions,provisionalBaseGns):null;
+    const safeGns=g.rows.map(({position:p})=>{const c=pins.find(c=>c.chain===p.chain),t=p.tokens.find(t=>addressKey(t.token)===addressKey(c?.token));return t?protocolGnsTradeRaw(t.collectible,18):0n;});
+    const safeGnsClaim=safeComplete&&g.claimsComplete&&safeGns.every(v=>v!==null)?safeGns.reduce((a,b)=>a+b,0n):null;
     const add=(a,b)=>a===null||b===null?null:a+b;
-    return {native:add(safeAmount(u.native,'principal','reads'),baseUsdc),bridged:safeAmount(u.bridged,'principal','reads'),collectible:add(safeAmount(u.native,'collectible','claimReads'),claim),safeComplete,baseComplete:baseUsdc!==null};
+    return {native:add(safeAmount(u.native,'principal','reads'),baseUsdc),bridged:safeAmount(u.bridged,'principal','reads'),collectible:add(safeAmount(u.native,'collectible','claimReads'),claim),gnsCollectible:add(safeGnsClaim,baseGnsClaim),bridgedCollectible:safeAmount(u.bridged,'collectible','claimReads'),safeComplete,baseComplete:baseUsdc!==null};
+}
+function polCollectibleRaw(positions,token){
+    const values=positions.map(p=>p.legs.find(t=>t.token===token)?.collectible??null);
+    return values.every(v=>v!==null)?values.reduce((a,b)=>a+b,0n):null;
 }
 // The Safe archive is a fixed current NFT registry; match the Base wallet's
 // exact GNS/USDC NFT identity set and publication timestamp, not just its day.
@@ -1682,14 +1689,14 @@ function combinedPolInventoryHistoryRows(d=data,period=assetsPeriod,h=treasuryLp
     if(current.some(r=>safeIds.has(r.id)))return [];
     const safe=financialHistoryRows(h.rows,period,d.observed_at),extra=financialHistoryRows(history.days,period,d.observed_at),byDay=new Map(extra.map(r=>[r.day,r])),safeByDay=new Map(safe.map(r=>[r.day,r]));
     const identity=r=>[r.chain,r.owner,r.manager,r.id,r.pool].join('/'),gns=h.registry.filter(r=>r.native_gns===true),gnsIds=new Set(gns.map(identity)),usdc=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC'),bridged=h.registry.filter(r=>gnsIds.has(identity(r))&&POL_USDC_CONTRACTS[r.chain]?.[addressKey(r.token)]==='USDC.e');
-    const sumRaw=(r,items,decimals)=>{const vals=items.map(x=>protocolGnsTradeRaw(r.assets?.[x.key]?.principal,decimals));return vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0n):null;};
+    const sumRaw=(r,items,decimals,field='principal')=>{const vals=items.map(x=>protocolGnsTradeRaw(r.assets?.[x.key]?.[field],decimals));return vals.every(v=>v!==null)?vals.reduce((a,b)=>a+b,0n):null;};
     const add=(a,b,decimals)=>a===null||b===null?null:signedWalletRawUnits(a+b,decimals);
     return [...new Set([...safe,...extra].filter(r=>Date.parse(r.observed_at)>=confirmed).map(r=>r.day))].sort().map(day=>{
-        const a=safeByDay.get(day),b=byDay.get(day),gap={day,gns:null,native:null,bridged:null,matched:false};
+        const a=safeByDay.get(day),b=byDay.get(day),gap={day,gns:null,native:null,bridged:null,gnsCollectible:null,nativeCollectible:null,bridgedCollectible:null,observed_at:null,matched:false};
         if(!a||!b||Date.parse(a.observed_at)!==Date.parse(b.observed_at)||Date.parse(a.observed_at)<confirmed||!Number.isSafeInteger(b.block)||b.block<=0||!/^0x[0-9a-f]{64}$/i.test(b.block_hash||'')||!Number.isSafeInteger(b.nft_count)||b.nft_count<0||b.nft_count>20||b.matched_count>b.nft_count)return gap;
         const pos=provisionalPositionRows(b.positions,b.matched_count,b.funded_count),bg=protocolGnsTradeRaw(b.lp_gns,18),bu=protocolGnsTradeRaw(b.lp_usdc,6);
         if(!pos||pos.map(key).sort().join('|')!==cohort||bg===null||bu===null||b.funded_count===0&&(bg!==0n||bu!==0n))return gap;
-        return {day,gns:add(sumRaw(a,gns,18),bg,18),native:add(sumRaw(a,usdc,6),bu,6),bridged:add(sumRaw(a,bridged,6),0n,6),matched:true};
+        return {day,gns:add(sumRaw(a,gns,18),bg,18),native:add(sumRaw(a,usdc,6),bu,6),bridged:add(sumRaw(a,bridged,6),0n,6),gnsCollectible:add(sumRaw(a,gns,18,'collectible'),polCollectibleRaw(pos,provisionalBaseGns),18),nativeCollectible:add(sumRaw(a,usdc,6,'collectible'),polCollectibleRaw(pos,provisionalBaseUsdc),6),bridgedCollectible:add(sumRaw(a,bridged,6,'collectible'),0n,6),observed_at:a.observed_at,matched:true};
     });
 }
 function combinedPolInventoryHistoryPanel(d=data,period=assetsPeriod){
@@ -1697,10 +1704,35 @@ function combinedPolInventoryHistoryPanel(d=data,period=assetsPeriod){
     return panel('Historical POL token inventory','All configured core networks · matched Safe and Base GNS-pair NFT cohorts after role confirmation. Daily observations only; network filter applies to depth and reference details, not these combined totals.',
         '<p class="sub">'+known.length+'/'+rows.length+' retained dates with complete combined principal. Missing timestamps, changed NFT cohorts and unavailable amounts are gaps, not zeros. Stock changes are not deposits or withdrawals.</p>'+(rows.length?chartGroup(chart('Combined GNS LP principal',rows,'gns',compactAmountLabel),chart('Combined native USDC LP principal',rows,'native',compactAmountLabel),chart('USDC.e LP principal',rows,'bridged',compactAmountLabel))+researchDetails('treasury/combined-token-history-rows','Daily combined token principal',()=>table(['Date','GNS','Native USDC','USDC.e','Evidence'],rows.slice().reverse(),r=>[esc(r.day),vaultAmount(r.gns),vaultAmount(r.native),vaultAmount(r.bridged),r.matched?'Matched cohort':'Missing / changed cohort'])):'<p class="sub">Awaiting comparable post-confirmation Safe and Base archive observations. Earlier Safe history remains in reference details.</p>'));
 }
+// Net collectible-stock movement, not fees earned. Only adjacent matched dates
+// with complete token evidence; normalize by the actual elapsed observation time.
+function polCollectibleRate(rows){
+    let elapsed=0,gns=0n,usdc=0n,intervals=0,first=null,last=null;
+    for(let i=1;i<rows.length;i++){
+        const a=rows[i-1],b=rows[i],from=Date.parse(a.observed_at),to=Date.parse(b.observed_at);
+        if(!a.matched||!b.matched||Date.parse(b.day)-Date.parse(a.day)!==86400000||!Number.isFinite(from)||!Number.isFinite(to)||to<=from)continue;
+        const v=[protocolGnsTradeRaw(a.gnsCollectible,18),protocolGnsTradeRaw(b.gnsCollectible,18),protocolGnsTradeRaw(a.nativeCollectible,6),protocolGnsTradeRaw(b.nativeCollectible,6)];
+        if(v.some(n=>n===null))continue;
+        elapsed+=to-from;gns+=v[1]-v[0];usdc+=v[3]-v[2];intervals++;first??=a.observed_at;last=b.observed_at;
+    }
+    const rate=(v,d)=>elapsed?Number(signedWalletRawUnits(v,d))*86400000/elapsed:null;
+    return {gns:rate(gns,18),usdc:rate(usdc,6),hours:elapsed/3600000,intervals,first,last};
+}
+function polCollectiblesPanel(d=data,period=assetsPeriod){
+    const t=combinedPolTokenInventory(d),rows=combinedPolInventoryHistoryRows(d,period),r=polCollectibleRate(rows);
+    const coverage=r.intervals?fmt(r.hours,2)+' observed hours · '+r.intervals+' matched interval'+(r.intervals===1?'':'s'):'Requires two comparable daily observations';
+    const rate=(v,symbol)=>v===null?'—':(v>0?'+':v<0?'−':'')+fmt(Math.abs(v),2)+' '+symbol+'/day';
+    const stock=(label,v,symbol)=>v===null?kpi(label,'—','Separate from principal'):kpi(label,fmt(v,2)+' '+symbol,'Separate from principal').replace('<div class="value','<div title="'+esc(v+' '+symbol)+'" class="value');
+    const native=polUsdcText(t?.collectible??null),gns=t?.gnsCollectible==null?null:signedWalletRawUnits(t.gnsCollectible,18);
+    return panel('POL collectibles','All configured core networks and confirmed Base liquidity wallet. Current collectible token balances and average net change per 24 hours in the selected history period.',
+        kpis(stock('Collectible GNS',gns,'GNS'),stock('Collectible native USDC',native,'USDC'),kpi('Avg. net GNS collectibles / day',rate(r.gns,'GNS'),coverage),kpi('Avg. net USDC collectibles / day',rate(r.usdc,'USDC'),coverage))+
+        '<p class="sub">Collectible USDC.e (separate): '+vaultAmount(polUsdcText(t?.bridgedCollectible??null),'USDC.e')+'. '+(r.intervals?'Measured '+esc(dt(r.first))+' → '+esc(dt(r.last))+'. Only complete adjacent dates count; missing intervals are excluded. ':'')+'Net stock change may be negative after collections. Collectibles may include removed principal; this is not gross fee accrual, realized income or a forecast.</p>'+
+        (rows.length?researchDetails('treasury/pol-collectible-history','Historical collectible balances',()=>chartGroup(chart('Collectible GNS',rows,'gnsCollectible',compactAmountLabel),chart('Collectible native USDC',rows,'nativeCollectible',compactAmountLabel))+table(['Observation','GNS','Native USDC','USDC.e'],rows.slice().reverse(),r=>[esc(r.observed_at?dt(r.observed_at):r.day),vaultAmount(r.gnsCollectible),vaultAmount(r.nativeCollectible),vaultAmount(r.bridgedCollectible)])):'') );
+}
 function expandedPolPrincipalPanel(d=data){
     const r=combinedPolPrincipal(d);if(!r)return '';
     const {e,gns}=r, tokens=combinedPolTokenInventory(d), ownership=d===data?overviewDexOwnership(true):null;
-    return panel('POL health','Configured DAO Safe NFTs and team-confirmed Base GNS/USDC liquidity wallet. Principal and collectible USDC shown separately; excludes unverified positions; any ownership ratio uses the modeled DEX subset only.',kpis(dollarKpi(e.lpComplete?'Combined identified principal':'Priced LP principal subtotal',e.principal,`${e.lp.filter(r=>r.usd!==null).length}/5 network / wallet groups`),tokenKpi('GNS principal',gns,'Combined configured LP groups'),tokenKpi('Native USDC principal',polUsdcText(tokens?.native??null),'Combined GNS pairs · recognized contracts'),tokenKpi('USDC.e principal',polUsdcText(tokens?.bridged??null),'Recognized bridged GNS pairs'),tokenKpi('Collectible native USDC',polUsdcText(tokens?.collectible??null),'Separate from principal · combined GNS pairs'),...(ownership?.baseMatched?[kpi('POL share of modeled DEX GNS',pct(ownership.gnsOwnership.minimum),ownership.modeled+'/'+(ownership.candidates??'—')+' candidate pools modeled')]:[]))+table(['Network','Wallet role','GNS principal','USD principal'],e.lp,r=>[esc(chain(r.chain)),esc(r.role),vaultAmount(r.gns,'GNS'),usd(r.usd)])+'<p class="sub">The Base liquidity wallet is included once in POL. The dated combined scope does not rewrite previous Safe-only inventory or market-depth history. Direct wallet balances are not deployed LP principal.</p>');
+    return panel('POL health','Configured DAO Safe NFTs and team-confirmed Base GNS/USDC liquidity wallet. Principal and collectible balances shown separately; excludes unverified positions; any ownership ratio uses the modeled DEX subset only.',kpis(dollarKpi(e.lpComplete?'Combined identified principal':'Priced LP principal subtotal',e.principal,`${e.lp.filter(r=>r.usd!==null).length}/5 network / wallet groups`),tokenKpi('GNS principal',gns,'Combined configured LP groups'),tokenKpi('Native USDC principal',polUsdcText(tokens?.native??null),'Combined GNS pairs · recognized contracts'),tokenKpi('USDC.e principal',polUsdcText(tokens?.bridged??null),'Recognized bridged GNS pairs'),...(ownership?.baseMatched?[kpi('POL share of modeled DEX GNS',pct(ownership.gnsOwnership.minimum),ownership.modeled+'/'+(ownership.candidates??'—')+' candidate pools modeled')]:[]))+table(['Network','Wallet role','GNS principal','USD principal'],e.lp,r=>[esc(chain(r.chain)),esc(r.role),vaultAmount(r.gns,'GNS'),usd(r.usd)])+'<p class="sub">The Base liquidity wallet is included once in POL. The dated combined scope does not rewrite previous Safe-only inventory or market-depth history. Direct wallet balances are not deployed LP principal.</p>');
 }
 function expandedCustodyPanel(d=data){
     const e=expandedCustodyEvidence(d);if(!e)return walletRoleEvidence(d).length?panel('Expanded protocol custody','Dated configured-token inventory.','<p class="sub">Awaiting validated expanded custody observations.</p>'):'';
@@ -4772,7 +4804,7 @@ if(treasuryView==='liquidity'){
     const safeInventory=()=>polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+researchDetails('treasury/pol-position-evidence','DEX positions, fee bounds & ranges',()=>panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions)));
     return heading+(confirmed?(combined||panel('POL health','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined principal unavailable. Safe-only figures are available in the reference below; missing Base evidence is not zero.</p>')):polHealthPanel())+
         panel('POL history controls',confirmed?'Period applies to combined daily history; network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
-        (confirmed?basePolPrincipalPanel(data)+combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
+        (confirmed?polCollectiblesPanel(data,assetsPeriod)+basePolPrincipalPanel(data)+combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
         (expandedDepth?expandedPolDepthPanel(data,selectedChain)+expandedPolHistoryPanel(data,selectedChain,assetsPeriod):confirmed?panel('POL contribution to market depth','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined depth attribution unavailable. See the Safe-only reference; missing Base attribution is not zero.</p>'):polDepthPanel(selectedChain,assetsPeriod))+
         (confirmed?researchDetails('treasury/base-pol-evidence','Base liquidity wallet · position and balance evidence',()=>provisionalTreasurySummary(audit().valuation?.effective_supply_gns??supply().sum_effective_chain_supply,true)):'')+
         researchDetails('treasury/gns-liquidity','Treasury GNS deployment & holdings evidence',()=>treasuryGnsLiquidityPanel())+

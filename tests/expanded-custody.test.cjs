@@ -99,6 +99,7 @@ ctx.fixture.dex_positions=[{chain:'base',owner:safe,manager,id:'1',block:10,pool
 ctx.fixture.aggregates.provisional_treasury={schema:1,chain:'base',address:wallet,attribution:'pending_confirmation',block:10,block_hash,lp_manager:'0x03a520b32c04bf3beef7beb72e919cf822ed34f1',lp_nft_count:'1',lp_principal:{complete:true,observed:1,matched:1,funded:1,gns:'3',usdc:'7.000003',usd:'7'},lp_positions:[{id:'2',pool,liquidity_raw:'10',legs:[{token:usdc,stored_raw:'0',collectible_raw:'2000003',fee_lower_raw:'2000003',fee_upper_raw:'2000003'},{token:gns,stored_raw:'0',collectible_raw:'0',fee_lower_raw:'0',fee_upper_raw:'0'}]}]};
 assert.equal(run('combinedPolTokenInventory().native'),12000004n);
 assert.equal(run('combinedPolTokenInventory().collectible'),3000005n);
+assert.equal(run('combinedPolTokenInventory().gnsCollectible'),0n);
 assert.equal(run('combinedPolTokenInventory().bridged'),0n);
 ctx.fixture.dex_positions[0].tokens[1].principal=null;assert.equal(run('combinedPolTokenInventory().native'),null);ctx.fixture.dex_positions[0].tokens[1].principal='5.000001';
 ctx.fixture.aggregates.provisional_treasury.lp_principal.gns='4';assert.equal(run('combinedPolTokenInventory().native'),null);ctx.fixture.aggregates.provisional_treasury.lp_principal.gns='3';
@@ -109,10 +110,10 @@ console.log('Combined POL USDC: exact sums, separate collectibles, unknown evide
 // The two retained archives must agree on exact publication time and NFT cohort.
 chains[0].dex_managers[0].complete=true;
 ctx.fixture.aggregates.provisional_treasury.lp_positions[0].legs[0].collectible_raw='2000003';
-ctx.h={registry:[{chain:'base',owner:safe,manager,id:'1',pool,key:'g',token:gns,native_gns:true},{chain:'base',owner:safe,manager,id:'1',pool,key:'u',token:usdc,native_gns:false}],rows:[{day:'2026-12-15',observed_at:stamp,assets:{g:{principal:'2.000000000000000001'},u:{principal:'5.000001'}}}]};
+ctx.h={registry:[{chain:'base',owner:safe,manager,id:'1',pool,key:'g',token:gns,native_gns:true},{chain:'base',owner:safe,manager,id:'1',pool,key:'u',token:usdc,native_gns:false}],rows:[{day:'2026-12-15',observed_at:stamp,assets:{g:{principal:'2.000000000000000001',collectible:'1'},u:{principal:'5.000001',collectible:'2'}}}]};
 const bh={day:'2026-12-15',observed_at:stamp,block:10,block_hash,nft_count:1,funded_count:1,matched_count:1,lp_gns:'3',lp_usdc:'7.000003',positions:structuredClone(ctx.fixture.aggregates.provisional_treasury.lp_positions)};
 ctx.fixture.aggregates.provisional_treasury_history={schema:1,chain:'base',address:wallet,attribution:'pending_confirmation',days:[bh]};
-assert.deepEqual(JSON.parse(run('JSON.stringify(combinedPolInventoryHistoryRows(fixture,"30d",h))')),[{day:'2026-12-15',gns:'5.000000000000000001',native:'12.000004',bridged:'0.000000',matched:true}]);
+assert.deepEqual(JSON.parse(run('JSON.stringify(combinedPolInventoryHistoryRows(fixture,"30d",h))')),[{day:'2026-12-15',gns:'5.000000000000000001',native:'12.000004',bridged:'0.000000',gnsCollectible:'1.000000000000000000',nativeCollectible:'4.000003',bridgedCollectible:'0.000000',observed_at:stamp,matched:true}]);
 bh.observed_at='2026-12-15T12:01:00Z';assert.equal(run('combinedPolInventoryHistoryRows(fixture,"30d",h)[0].gns'),null);bh.observed_at=stamp;
 bh.positions[0].id='7';assert.equal(run('combinedPolInventoryHistoryRows(fixture,"30d",h)[0].native'),null);bh.positions[0].id='2';
 ctx.h.rows[0].assets.u.principal=null;assert.equal(run('combinedPolInventoryHistoryRows(fixture,"30d",h)[0].native'),null);ctx.h.rows[0].assets.u.principal='5.000001';

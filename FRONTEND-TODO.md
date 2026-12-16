@@ -616,3 +616,5 @@
 - [x] v8.53: Release obsolete reconstructed metrics text on snapshot acceptance and local JSON import; keep verified fragments and current-snapshot reuse. Browser heap measurements pending.
 
 - [x] v8.54: Reuse the Gains-only financial projection on verified protocol-specific tabs; keep peer and market-audit data complete.
+
+- v8.55: POL shows separate collectible GNS/native USDC and USDC.e, with elapsed-time-weighted net collectible-stock change per day for matched post-confirmation observations; not realized fee income.
