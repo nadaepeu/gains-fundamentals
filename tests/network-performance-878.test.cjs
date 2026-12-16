@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources/performance'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+ctx.fixture={observed_at:'2026-12-16T13:00:00Z',aggregates:{},legacy_tokens:[]};run('data=fixture');
+assert.match(run('networkExperimentPanel()'),/MegaETH/);assert.match(run('networkExperimentPanel()'),/Lighter Standard \(free\)/);assert.match(run('networkExperimentPanel()'),/Adapter pending/);assert.match(run('networkExperimentPanel()'),/Awaiting first successful/);
+run(`data.aggregates.network_performance={schema:1,experiment:'passive-network-read-v1',interval_seconds:300,block_span:128,chains:Object.keys(networkExperimentNames),through:'2026-12-16T13:00:00Z',windows:{'24h':[{chain:'megaeth',attempted:2,rpc_ms:{n:1,mean:42,median:42,p95:42}}]},latest:[{chain:'megaeth',status:'observed'}],hourly:[],daily:[],recent:[]}`);
+assert.match(run('networkExperimentPanel()'),/1 \/ 2 \/ 288/);assert.match(run('networkExperimentPanel()'),/42 ms/);assert.equal(run('networkExperimentValue(null)'),null);assert.equal(run('networkExperimentValue("0")'),null);
+assert.match(run(`receiptRecipientAttribution('0xad85e25576a4e4ae7423d9c0ee1eccf6c99a20d6')`),/distribution contract/);assert.match(run(`receiptRecipientAttribution('0xd39a38bd2d2d552f3908ff698a5530aa397fb92d')`),/Deprecated development fund/);assert.equal(run(`confirmedRecipientRole('0xd39a38bd2d2d552f3908ff698a5530aa397fb92d')`),null);
+console.log('Network experiment coverage, missing values, separate wallet evidence passed.');
