@@ -2020,6 +2020,42 @@ function basePolDepositPanel(d,h){
         table(['Transaction','Block','NFT IDs','Receipt status','Asset','Verified new principal','Same-tx collections','Possible reuse upper bound'],r.rows.flatMap(x=>x.legs.length?x.legs.map(m=>({...m,...x})): [{...x}]),x=>[link('https://basescan.org/tx/'+x.tx,'View transaction'),fmt(x.block,0),x.ids.map(basePolUniswapNftLink).join(' · ')||'—',esc(x.status),esc(x.symbol||'—'),vaultAmount(x.added,x.symbol||''),vaultAmount(x.collected,x.symbol||''),vaultAmount(x.upper,x.symbol||'')]);
 }
 
+// Verify native-unit funding envelope against validated receipt counts and previews.
+function basePolRedeploymentEvidence(source,collections,deposits,pin){
+    if(!collections||!deposits||!pin||source?.schema!==1||source.block!==pin.block||source.block_hash!==pin.block_hash)return null;
+    const cm=collections.counts.matched,dm=deposits.counts.matched,shared=source.shared_matched_transactions;
+    if(source.collection_candidates!==collections.transactions||source.deposit_candidates!==deposits.transactions||source.collection_matched!==cm||source.deposit_matched!==dm||!Number.isSafeInteger(shared)||shared<0||shared>Math.min(cm,dm)||!Array.isArray(source.legs)||source.legs.length!==2)return null;
+    const cr=collections.rows.filter(r=>r.status==='matched'),dr=deposits.rows.filter(r=>r.status==='matched');
+    const visibleShared=cr.filter(r=>dr.some(x=>x.tx===r.tx)).length;
+    if(shared<visibleShared||(!collections.omitted&&!deposits.omitted&&shared!==visibleShared))return null;
+    const specs=[['0xfb1aaba03c31ea98a3eec7591808acb1947ee7ac','GNS',18],['0x833589fcd6edb6e08f4c7c32d4f71b54bda02913','USDC',6]],legs=[];
+    const raw=v=>typeof v==='string'&&/^\d{1,100}$/.test(v)?BigInt(v):null;
+    for(const [token,symbol,dec] of specs){
+        const l=source.legs.find(x=>x?.token===token);if(!l)return null;
+        const keys=['collected_raw','deposited_raw','earlier_block_scenario_raw','including_same_block_upper_raw'],v=keys.map(k=>raw(l[k])),required=[cm>0,dm>0,cm>0&&dm>0,cm>0&&dm>0];
+        if(v.some((n,i)=>required[i]?n===null:l[keys[i]]!==null))return null;
+        if(required[2]&&(v[2]>v[3]||v[3]>v[0]||v[3]>v[1]))return null;
+        const flow=new Map();let ci=0n,di=0n;
+        for(const [rows,key,side] of [[cr,'matched',0],[dr,'added',1]])for(const row of rows){
+            const n=polPrincipalRawUnits(row.legs.find(x=>x.symbol===symbol)?.[key],dec);if(n===null)return null;
+            const f=flow.get(row.block)||[0n,0n];f[side]+=n;flow.set(row.block,f);if(side===0)ci+=n;else di+=n;
+        }
+        if(cm&&(v[0]<ci||(!collections.omitted&&v[0]!==ci))||dm&&(v[1]<di||(!deposits.omitted&&v[1]!==di)))return null;
+        let strict=0n,relaxed=0n,a=0n,b=0n;
+        for(const [,f] of [...flow.entries()].sort((x,y)=>x[0]-y[0])){const [incoming,paid]=f;let used=a<paid?a:paid;strict+=used;a+=incoming-used;b+=incoming;used=b<paid?b:paid;relaxed+=used;b-=used;}
+        if(required[2]&&(v[2]<strict||v[3]<relaxed||(!collections.omitted&&!deposits.omitted&&(v[2]!==strict||v[3]!==relaxed))))return null;
+        legs.push({symbol,collected:v[0]===null?null:signedWalletRawUnits(v[0],dec),deposited:v[1]===null?null:signedWalletRawUnits(v[1],dec),earlier:v[2]===null?null:signedWalletRawUnits(v[2],dec),upper:v[3]===null?null:signedWalletRawUnits(v[3],dec)});
+    }
+    return {legs,cm,dm,shared,collectionCandidates:collections.transactions,depositCandidates:deposits.transactions};
+}
+function basePolRedeploymentPanel(d,h){
+    const events=d?.aggregates?.provisional_treasury_events,pin=arr(d?.chains).find(c=>c.chain==='base'),current=provisionalEventEvidence(provisionalTreasuryEvidence(d),d),collections=basePolReceiptEvidence(events?.collection_receipts,h,pin),deposits=current?basePolDepositEvidence(events?.deposit_receipts,current.rows.concat(h.rows),pin):null,r=basePolRedeploymentEvidence(events?.redeployment,collections,deposits,pin);
+    if(!r)return '<p class="sub">Chronological funding evidence unavailable. Requires Monitor 0.7.559+ and collection/deposit receipt recovery. Missing evidence is not zero.</p>';
+    return kpis(kpi('Matched collections',fmt(r.cm,0),fmt(r.collectionCandidates,0)+' retained candidates'),kpi('Matched new-mint payments',fmt(r.dm,0),fmt(r.depositCandidates,0)+' retained candidates'),kpi('Shared transactions',fmt(r.shared,0)))+
+        table(['Asset','Matched collections','Verified new principal','Earlier-block scenario max','Same-block-inclusive upper bound'],r.legs,x=>[esc(x.symbol),vaultAmount(x.collected,x.symbol),vaultAmount(x.deposited,x.symbol),vaultAmount(x.earlier,x.symbol),vaultAmount(x.upper,x.symbol)])+
+        '<p class="sub">Maximum possible reuse within the matched receipt subset, not actual reinvestment. Earlier-block scenario excludes same-block collections; the relaxed upper bound assumes all collections within each block precede deposits. Actual reused amount may be zero. Opening balances, unrelated spending, missing receipts and indirect transfers are unresolved. Collections include removed principal. Includes same-transaction overlap; never add the separate same-transaction subtotal.</p>';
+}
+
 function basePolRetiredPanel(d=data){
     const h=basePolRetiredEvidence(d);if(!h)return panel('Previous Base POL positions','Historical wallet NFT coverage','<p class="sub">Retired NFT evidence unavailable. Requires Monitor 0.7.553 or newer and a complete current inventory. Unknown is not zero.</p>');
     const coverage=h.reconciled+'/'+h.expected+' retired IDs reconciled';
@@ -2028,7 +2064,7 @@ function basePolRetiredPanel(d=data){
         '<p class="sub">Native fee-event subtotal only for verified mint-to-burn lifecycles: Collect − DecreaseLiquidity. Not wallet receipts, USD realized income, or complete lifetime POL earnings. Current collectibles are separate. Missing lifecycles are excluded, not zero.</p>'+
         table(['NFT ID / Uniswap','Observed absent by block','Forward lag','Lifecycle','GNS fees','USDC fees','Burn transaction'],h.rows,p=>[basePolUniswapNftLink(p.id),fmt(p.absent_block,0),p.status==='observed'?fmt(p.lag_blocks,0):'—',p.fee?'Mint-to-burn reconciled':esc(p.status==='observed'?'Unreconciled':p.status),vaultAmount(p.fee?.gns,'GNS'),vaultAmount(p.fee?.usdc,'USDC'),p.fee?link('https://basescan.org/tx/'+p.fee.burn_tx,'View burn'):'—'])+
         (h.omitted?'<p class="sub">'+esc(fmt(h.omitted,0))+' older retired IDs omitted; subtotal is incomplete.</p>':'')+
-        researchDetails('treasury/base-retired-flow','Retired position event amounts',()=>table(['NFT ID','Event','GNS','USDC','Logs'],h.rows.filter(p=>p.status==='observed').flatMap(p=>['IncreaseLiquidity','DecreaseLiquidity','Collect'].map(k=>({id:p.id,kind:k,...p.totals[k]}))),p=>[basePolUniswapNftLink(p.id),esc(p.kind),vaultAmount(p.gns,'GNS'),vaultAmount(p.usdc,'USDC'),fmt(p.count,0)])+'<p class="sub">Amounts are from each retained NFT block interval. They are not verified wallet transfers or a reinvestment ledger.</p>')+researchDetails('treasury/base-pol-rebalance-transactions','Recent current &amp; retired NFT transactions',()=>basePolTransactionPanel(d,h))+researchDetails('treasury/base-pol-collection-receipts','Collection receipts &amp; wallet movements',()=>basePolReceiptPanel(d,h))+researchDetails('treasury/base-pol-deposit-receipts','New position payments &amp; possible reuse',()=>basePolDepositPanel(d,h)));
+        researchDetails('treasury/base-retired-flow','Retired position event amounts',()=>table(['NFT ID','Event','GNS','USDC','Logs'],h.rows.filter(p=>p.status==='observed').flatMap(p=>['IncreaseLiquidity','DecreaseLiquidity','Collect'].map(k=>({id:p.id,kind:k,...p.totals[k]}))),p=>[basePolUniswapNftLink(p.id),esc(p.kind),vaultAmount(p.gns,'GNS'),vaultAmount(p.usdc,'USDC'),fmt(p.count,0)])+'<p class="sub">Amounts are from each retained NFT block interval. They are not verified wallet transfers or a reinvestment ledger.</p>')+researchDetails('treasury/base-pol-rebalance-transactions','Recent current &amp; retired NFT transactions',()=>basePolTransactionPanel(d,h))+researchDetails('treasury/base-pol-collection-receipts','Collection receipts &amp; wallet movements',()=>basePolReceiptPanel(d,h))+researchDetails('treasury/base-pol-deposit-receipts','New position payments &amp; possible reuse',()=>basePolDepositPanel(d,h))+researchDetails('treasury/base-pol-redeployment','Chronological funding evidence',()=>basePolRedeploymentPanel(d,h)));
 }
 function provisionalEventPanel(r,d=data){
     if(!r.valid||!r.lp)return '';

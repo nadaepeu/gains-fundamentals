@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.77: Native chronological funding evidence for matched Base POL collection and direct mint payment receipts. Exact-unit validation, separate earlier-block scenario and same-block-inclusive maximum, receipt coverage and explicit unknowns. No proven reinvestment or added fee income.
+
 - 8.76: Consistent confirmed current/historical governance, operating and liquidity wallet display labels in recipient review, historical claim attributions and audit links. Keep current-role evidence distinct from historical ownership and payment purpose; unknown wallets remain unverified.
 
 - 8.74: Base POL collection receipt coverage, per-transaction native wallet inflows/outflows, and receipt-backed closed fee-event subset with exact native amount validation. Requires explicit receipt recovery on Monitor 0.7.556+; closed subset 0.7.557+. No inferred reinvestment or lifetime income.
