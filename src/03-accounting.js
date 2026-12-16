@@ -1466,6 +1466,34 @@ function provisionalPositionRows(rows,matched,funded){
     }
     return active===funded?out:null;
 }
+// The per-NFT principal breakdown is optional on older publications. Verify
+// identity and exact token sums against the independently validated LP subtotal.
+function basePolPrincipalRows(d=data){
+    const r=provisionalTreasuryEvidence(d), w=d?.aggregates?.provisional_treasury, evidence=w?.lp_principal_positions;
+    if(!liquidityWalletConfirmed(d)||!r.valid||!r.lp||evidence?.schema!==1||evidence.complete!==true)return null;
+    const inventory=provisionalPositionRows(w.lp_positions,r.lp.matched,r.lp.funded);
+    if(inventory===null||!Array.isArray(evidence.rows)||evidence.rows.length!==inventory.length)return null;
+    const ids=new Map(inventory.map(p=>[p.id,p])), seen=new Set(),out=[];
+    const uint=v=>typeof v==='string'&&/^\d{1,78}$/.test(v)&&BigInt(v)<(1n<<256n)?BigInt(v):null;
+    const units=(v,dec)=>{if(typeof v!=='string'||!/^\d{1,78}(?:\.\d{1,18})?$/.test(v))return null;const [i,f='']=v.split('.');return f.length<=dec?BigInt(i)*10n**BigInt(dec)+BigInt(f.padEnd(dec,'0')||'0'):null;};
+    let g=0n,u=0n;
+    for(const p of evidence.rows){
+        const prior=ids.get(p?.id),gns=uint(p?.gns_raw),usdc=uint(p?.usdc_raw);
+        if(!prior||seen.has(p.id)||prior.pool!==p.pool||prior.liquidity!==p.liquidity_raw||gns===null||usdc===null||gns!==units(p.gns,18)||usdc!==units(p.usdc,6)||(prior.liquidity==='0'&&(gns!==0n||usdc!==0n)))return null;
+        let status='unknown';const b=p.price_range;
+        if(prior.liquidity==='0')status='empty';
+        else if(b&&[b.tick_lower,b.tick_upper,b.current_tick].every(t=>Number.isSafeInteger(t)&&Math.abs(t)<=887272)&&b.tick_lower<b.tick_upper)status=b.tick_lower<=b.current_tick&&b.current_tick<b.tick_upper?'in_range':'out_of_range';
+        if(status!==p.range_status)return null;
+        seen.add(p.id);g+=gns;u+=usdc;out.push({...p,range_status:status});
+    }
+    if(g!==units(r.lp.gns,18)||u!==units(r.lp.usdc,6))return null;
+    return out;
+}
+function basePolPrincipalPanel(d=data){
+    const rows=basePolPrincipalRows(d);if(rows===null)return '';
+    const count=k=>rows.filter(r=>r.range_status===k).length;
+    return panel('Base POL positions','Verified per-NFT deployed GNS/USDC principal. Breakdown of POL, not additional assets.',kpis(kpi('In range',fmt(count('in_range'),0)),kpi('Out of range',fmt(count('out_of_range'),0)),kpi('Empty',fmt(count('empty'),0)),kpi('Range unknown',fmt(count('unknown'),0)))+table(['NFT ID','Pool','GNS principal','USDC principal','Range'],rows,r=>[esc(r.id),assetContractCell('base',r.pool,r.pool),vaultAmount(r.gns,'GNS'),vaultAmount(r.usdc,'USDC'),esc(({in_range:'In range',out_of_range:'Out of range',empty:'Empty',unknown:'Unknown'})[r.range_status])])+'<p class="sub">Same-pin range status from the pool tick. Collectibles remain separate. Only the configured Base GNS/USDC inventory is covered here.</p>');
+}
 function provisionalPositionPanel(r,d=data){
     if(!r.valid||!r.lp)return '';
     const rows=provisionalPositionRows(d?.aggregates?.provisional_treasury?.lp_positions,r.lp.matched,r.lp.funded);

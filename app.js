@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.46';
+const DASHBOARD_VERSION='8.47';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -1817,6 +1817,34 @@ function provisionalPositionRows(rows,matched,funded){
         out.push({id:String(id),pool,liquidity:String(liquidity),legs});
     }
     return active===funded?out:null;
+}
+// The per-NFT principal breakdown is optional on older publications. Verify
+// identity and exact token sums against the independently validated LP subtotal.
+function basePolPrincipalRows(d=data){
+    const r=provisionalTreasuryEvidence(d), w=d?.aggregates?.provisional_treasury, evidence=w?.lp_principal_positions;
+    if(!liquidityWalletConfirmed(d)||!r.valid||!r.lp||evidence?.schema!==1||evidence.complete!==true)return null;
+    const inventory=provisionalPositionRows(w.lp_positions,r.lp.matched,r.lp.funded);
+    if(inventory===null||!Array.isArray(evidence.rows)||evidence.rows.length!==inventory.length)return null;
+    const ids=new Map(inventory.map(p=>[p.id,p])), seen=new Set(),out=[];
+    const uint=v=>typeof v==='string'&&/^\d{1,78}$/.test(v)&&BigInt(v)<(1n<<256n)?BigInt(v):null;
+    const units=(v,dec)=>{if(typeof v!=='string'||!/^\d{1,78}(?:\.\d{1,18})?$/.test(v))return null;const [i,f='']=v.split('.');return f.length<=dec?BigInt(i)*10n**BigInt(dec)+BigInt(f.padEnd(dec,'0')||'0'):null;};
+    let g=0n,u=0n;
+    for(const p of evidence.rows){
+        const prior=ids.get(p?.id),gns=uint(p?.gns_raw),usdc=uint(p?.usdc_raw);
+        if(!prior||seen.has(p.id)||prior.pool!==p.pool||prior.liquidity!==p.liquidity_raw||gns===null||usdc===null||gns!==units(p.gns,18)||usdc!==units(p.usdc,6)||(prior.liquidity==='0'&&(gns!==0n||usdc!==0n)))return null;
+        let status='unknown';const b=p.price_range;
+        if(prior.liquidity==='0')status='empty';
+        else if(b&&[b.tick_lower,b.tick_upper,b.current_tick].every(t=>Number.isSafeInteger(t)&&Math.abs(t)<=887272)&&b.tick_lower<b.tick_upper)status=b.tick_lower<=b.current_tick&&b.current_tick<b.tick_upper?'in_range':'out_of_range';
+        if(status!==p.range_status)return null;
+        seen.add(p.id);g+=gns;u+=usdc;out.push({...p,range_status:status});
+    }
+    if(g!==units(r.lp.gns,18)||u!==units(r.lp.usdc,6))return null;
+    return out;
+}
+function basePolPrincipalPanel(d=data){
+    const rows=basePolPrincipalRows(d);if(rows===null)return '';
+    const count=k=>rows.filter(r=>r.range_status===k).length;
+    return panel('Base POL positions','Verified per-NFT deployed GNS/USDC principal. Breakdown of POL, not additional assets.',kpis(kpi('In range',fmt(count('in_range'),0)),kpi('Out of range',fmt(count('out_of_range'),0)),kpi('Empty',fmt(count('empty'),0)),kpi('Range unknown',fmt(count('unknown'),0)))+table(['NFT ID','Pool','GNS principal','USDC principal','Range'],rows,r=>[esc(r.id),assetContractCell('base',r.pool,r.pool),vaultAmount(r.gns,'GNS'),vaultAmount(r.usdc,'USDC'),esc(({in_range:'In range',out_of_range:'Out of range',empty:'Empty',unknown:'Unknown'})[r.range_status])])+'<p class="sub">Same-pin range status from the pool tick. Collectibles remain separate. Only the configured Base GNS/USDC inventory is covered here.</p>');
 }
 function provisionalPositionPanel(r,d=data){
     if(!r.valid||!r.lp)return '';
@@ -4732,7 +4760,7 @@ if(treasuryView==='liquidity'){
     const safeInventory=()=>polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+researchDetails('treasury/pol-position-evidence','DEX positions, fee bounds & ranges',()=>panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions)));
     return heading+(confirmed?(combined||panel('POL health','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined principal unavailable. Safe-only figures are available in the reference below; missing Base evidence is not zero.</p>')):polHealthPanel())+
         panel('POL history controls',confirmed?'Period applies to combined daily history; network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
-        (confirmed?combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
+        (confirmed?basePolPrincipalPanel(data)+combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
         (expandedDepth?expandedPolDepthPanel(data,selectedChain)+expandedPolHistoryPanel(data,selectedChain,assetsPeriod):confirmed?panel('POL contribution to market depth','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined depth attribution unavailable. See the Safe-only reference; missing Base attribution is not zero.</p>'):polDepthPanel(selectedChain,assetsPeriod))+
         (confirmed?researchDetails('treasury/base-pol-evidence','Base liquidity wallet · position and balance evidence',()=>provisionalTreasurySummary(audit().valuation?.effective_supply_gns??supply().sum_effective_chain_supply,true)):'')+
         researchDetails('treasury/gns-liquidity','Treasury GNS deployment & holdings evidence',()=>treasuryGnsLiquidityPanel())+
