@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.74: Base POL collection receipt coverage, per-transaction native wallet inflows/outflows, and receipt-backed closed fee-event subset with exact native amount validation. Requires explicit receipt recovery on Monitor 0.7.556+; closed subset 0.7.557+. No inferred reinvestment or lifetime income.
+
 - 8.59: Compare Arbitrum and Base modeled buy/sell depth in GNS across the same five price bands, with selected-band headlines, shared chart scales, coverage and gross USD quote subtotals. Preserve missing observations and lower bounds. No collector changes.
 
 - 8.42: Disclose bounded newest-first vault transfer previews and retained index counts; daily flow totals, independent event samples and reconciliation remain unchanged. Production validation pending.

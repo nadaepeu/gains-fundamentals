@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/liquidity'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);const h='0x'+'1'.repeat(64),tx='0x'+'2'.repeat(64),owner=run('provisionalTreasuryAddress');
+ctx.pin={block:10,block_hash:h};ctx.retired={rows:[{id:'7',fee:{gns:'2',usdc:'3'}}],expected:2};
+const leg=(token)=>({token,owner,inflow_raw:'5',outflow_raw:'2',matched_direct_collection_inflow_raw:'4',net_raw:'3',net_less_matched_collection_raw:'-1'});
+ctx.source={schema:1,transactions:2,counts:{matched:1,unmatched:0,unavailable:0,other_recipient:0,pending:1},omitted:0,rows:[{tx,block:5,block_hash:h,verified_at_block:10,verified_at_hash:h,status:'matched',movements:[leg('0xfb1aaba03c31ea98a3eec7591808acb1947ee7ac'),leg('0x833589fcd6edb6e08f4c7c32d4f71b54bda02913')]}],closed_fee_subtotal:{ids:['7'],reconciled:1,expected:2,complete:false,gns:'2',usdc:'3'}};
+assert.equal(run('basePolReceiptEvidence(source,retired,pin).closed.reconciled'),1);assert.equal(run('basePolReceiptEvidence(source,retired,pin).rows[0].legs[0].matched'),'0.000000000000000004');
+ctx.source.rows[0].movements[0].net_raw='4';assert.equal(run('basePolReceiptEvidence(source,retired,pin)'),null);ctx.source.rows[0].movements[0].net_raw='3';
+ctx.source.closed_fee_subtotal.gns='2.000000000000000001';assert.equal(run('basePolReceiptEvidence(source,retired,pin)'),null);ctx.source.closed_fee_subtotal.gns='2';
+ctx.source.rows[0].verified_at_hash='0x'+'3'.repeat(64);assert.equal(run('basePolReceiptEvidence(source,retired,pin)'),null);ctx.source.rows[0].verified_at_hash=h;
+ctx.source.counts.pending=0;assert.equal(run('basePolReceiptEvidence(source,retired,pin)'),null);ctx.source.counts.pending=1;
+assert.equal(run('basePolReceiptEvidence(null,retired,pin)'),null);
+console.log('Receipt coverage, exact movements, missing evidence, pin and closed subtotal validation passed.');
