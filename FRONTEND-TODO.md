@@ -638,3 +638,5 @@
 - v8.63: pin supported Playwright in both CI jobs, check route URL and hydrated navigation, retain failure screenshot/state; ignore only cancelled HTTP response writes.
 
 - v8.64: match Safe and Base hourly collectible observations for 1d/7d, retain the longer daily coverage when hourly evidence is sparse, never overlap intervals, preserve signed changes, disclose coverage; show reconciled Base in/out-of-range capital and individual NFT collectibles.
+
+- v8.65: per-NFT Base POL net and event-adjusted APR with reconciled archive principal, strict event coverage, native signed changes, historical in-range capital and explicit gaps.
