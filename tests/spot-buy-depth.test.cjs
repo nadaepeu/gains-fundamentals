@@ -11,6 +11,7 @@ run(`(()=>{
  check(depth.CEXbuy.gns===50&&depth.CEXsell.gns===100,'distinct sides');
  check(html.includes('CEX buy depth · +5%')&&html.includes('DEX buy depth · +5%')&&html.includes('CEX sell depth · −5%'),'selected band');
  check(html.includes('aria-label="Buy GNS · ask depth, CEX versus DEX"')&&html.includes('aria-label="Sell GNS · bid depth, CEX versus DEX"'),'both shared charts');
+ check(html.includes('DEX: Aggregated · four core chains; CEX: global books'),'aggregate scope shown');
  check(spotOverviewComparison(depth).includes('GNS buy depth +5%'),'explicit native quantity');
  check(crossVenueDepthSummary(crossVenueDepthRows([{...book,observed_at:'2026-12-15T00:00Z'}],[],Date.parse(stamp),Date.parse(data.completed_at))).find(r=>r.band===5).CEXbuy.gns===null,'stale book not zero');
  check(!/NaN|Infinity|>undefined</.test(html),'safe render');

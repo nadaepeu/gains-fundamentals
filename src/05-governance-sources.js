@@ -1722,13 +1722,41 @@ function spotVolumeHistoryPanel(w){
         chartGroup(...series.map(r=>chart(r.type+' · rolling 24h volume ('+r.currency+')',r.history,'value',v=>amount(v,r.currency))))+'<h3>Individual CEX pairs and DEX pools</h3>'+individualSpotVolumePanel(w,data.observed_at,Number(spotVolumePeriod))+cexCandleHistoryPanel(w,data.observed_at,Number(spotVolumePeriod))+
         researchDetails('comparison/volume-coverage','Historical volume reporting coverage',()=>table(['Date','Series','Markets / pools observed','Complete amount','Observed subtotal'],series.flatMap(r=>r.history.map(x=>({...x,type:r.type,currency:r.currency}))).sort((a,b)=>b.day.localeCompare(a.day)||a.type.localeCompare(b.type)||a.currency.localeCompare(b.currency)),r=>[esc(r.day.slice(0,10)),esc(r.type+' · '+r.currency),r.read+'/'+r.expected,esc(amount(r.value,r.currency)),esc(amount(r.subtotal,r.currency))])));
 }
+// Compare the same eligible DEX observations as the global market view, not
+// custody balances. The network scope is fixed even if the global chain filter changes.
+function dexNetworkDepthSummary(rows){
+    const networks=['arbitrum','base'], groups=networks.map(network=>crossVenueDepthSummary(rows.filter(r=>r.type==='DEX'&&r.source.chain===network)));
+    return VENUE_DEPTH_BANDS.map((band,i)=>({band,...Object.fromEntries(networks.flatMap((network,j)=>['buy','sell'].map(side=>[chain(network)+side,groups[j][i]['DEX'+side]])))}));
+}
+// Compare retained DEX observations without requiring a matching CEX book.
+// A fixed endpoint cohort per network and side prevents changing pool coverage
+// from being mistaken for a historical change in depth.
+function dexNetworkHistoricalDepth(days,band,cutoff){
+    const names=['arbitrum','base'],marks=days.map(d=>{const t=Date.parse(d.observed_at),pools=new Map(),seen=new Set();for(const p of arr(d.pools)){if(!names.includes(p.chain))continue;const k=dexHistoryPoolKey(p);if(!k)continue;if(seen.has(k)){pools.delete(k);continue;}seen.add(k);const pt=num(p.timestamp);if(!Number.isFinite(t)||t>cutoff||!Number.isSafeInteger(p.block)||p.block<1||!/^0x[0-9a-f]{64}$/i.test(p.block_hash||'')||pt===null||Math.abs(pt*1000-t)>3600000||pt*1000>cutoff)continue;pools.set(k,p);}return {day:d.day,pools};});
+    const value=(p,side)=>{const r=p?.depth?.[band]?.[side],g=num(r?.gns),q=num(r?.quote_usd);return g!==null&&q!==null&&g>=0&&q>=0?g:null;};
+    return ['buy','sell'].map(side=>{const valid=(m,k)=>value(m.pools.get(k),side)!==null,keysFor=(m,n)=>[...m.pools.keys()].filter(k=>m.pools.get(k).chain===n&&valid(m,k)),candidates=marks.filter(m=>names.every(n=>keysFor(m,n).length)),first=candidates[0],last=candidates.at(-1),keys=Object.fromEntries(names.map(n=>[n,first&&last?keysFor(first,n).filter(k=>valid(last,k)):[]]));const history=marks.map(m=>{const row={day:m.day};for(const n of names)row[n]=keys[n].length&&keys[n].every(k=>valid(m,k))?keys[n].reduce((sum,k)=>sum+value(m.pools.get(k),side),0):null;if(names.some(n=>row[n]===null))for(const n of names)row[n]=null;return row;});return {side,keys,history};});
+}
+function dexNetworkHistoricalDepthPanel(band){
+    const end=Date.parse(data.observed_at),cutoff=Date.parse(data.completed_at||data.observed_at),days=venueHistoryWindow(dexHistoryDays(),end,venueHistoryPeriod),names=['arbitrum','base'],series=dexNetworkHistoricalDepth(days,band,cutoff),paired=r=>r.history.filter(x=>names.every(n=>x[n]!==null));
+    return panel('Historical Arbitrum vs Base DEX depth','Selected price band and the historical period selector above. Fixed endpoint pool cohorts; both networks must have comparable depth on a date. Missing values are gaps, not zero. Lower bounds remain incomplete.',table(['Side','Arbitrum / Base pools','Paired dates','Latest paired day','Arbitrum GNS','Base GNS'],series,r=>{const pts=paired(r),x=pts.at(-1);return [esc(r.side+' '+(r.side==='buy'?'+':'−')+band+'%'),r.keys.arbitrum.length+' / '+r.keys.base.length,pts.length+' / '+days.length,esc(x?.day||'—'),vaultAmount(x?.arbitrum),vaultAmount(x?.base)];})+chartGroup(...series.flatMap(r=>{const pts=paired(r);if(!pts.length)return [];const max=Math.ceil(Math.max(1,...pts.flatMap(x=>names.map(n=>x[n]))));return names.map(n=>chart(chain(n)+' · '+r.side+' '+(r.side==='buy'?'+':'−')+band+'% · GNS',r.history,n,compactAmountLabel,'linear',86400000,false,Number.isSafeInteger(max)?max:null));})));
+}
+function dexNetworkDepthPanel(rows){
+    const summary=dexNetworkDepthSummary(rows),names=['Arbitrum','Base'],selected=summary.find(r=>r.band===Number(spotOverviewBand))||summary.find(r=>r.band===2);
+    const coverage=x=>x.count+'/'+x.total+' pools'+(x.limited?' · '+x.limited+' bounded':'');
+    const cell=x=>vaultAmount(x.gns,'GNS')+'<div class="sub">'+esc(coverage(x))+'</div>';
+    const ratio=(a,b)=>a.gns>0&&Number.isFinite(b.gns)?fmt(b.gns/a.gns,2)+'×':'—';
+    const varying=names.some(name=>['buy','sell'].some(side=>new Set(summary.map(r=>r[name+side].count)).size>1));
+    const legend='<div class="dex-chart-legend"><span><i class="venue-depth-key arbitrum"></i> Arbitrum</span><span><i class="venue-depth-key base"></i> Base</span></div>';
+    const headlines=['buy','sell'].flatMap(side=>names.map(name=>{const x=selected[name+side];return tokenKpi(name+' '+side+' depth · '+(side==='buy'?'+':'−')+selected.band+'%',x.gns,coverage(x));}));
+    return panel('Arbitrum vs Base DEX liquidity depth','Fixed network comparison · each pool’s own spot price · gross modeled amounts before fees, gas and routing. Buy = GNS removed; sell = GNS absorbed. Only eligible priced pools included; missing is not zero.',kpis(...headlines)+legend+'<div class="depth-target-grid">'+['buy','sell'].map(side=>crossVenueDepthChart(summary,side,null,names,'Arbitrum vs Base · DEX only')).join('')+'</div>'+table(['Relative band','Arbitrum buy','Base buy','Base / Arb buy','Arbitrum sell','Base sell','Base / Arb sell'],summary,r=>['±'+r.band+'%',cell(r.Arbitrumbuy),cell(r.Basebuy),ratio(r.Arbitrumbuy,r.Basebuy),cell(r.Arbitrumsell),cell(r.Basesell),ratio(r.Arbitrumsell,r.Basesell)])+(varying?'<p class="sub"><strong>Coverage changes by band:</strong> fewer modeled pools can cause a smaller observed subtotal at a wider band. Do not interpret that as a decline in actual liquidity.</p>':'')+researchDetails('comparison/network-quote','Gross USD cost and proceeds by network',()=>table(['Band','Arbitrum buy cost','Base buy cost','Arbitrum sale proceeds','Base sale proceeds'],summary,r=>['±'+r.band+'%',...['buy','sell'].flatMap(side=>names.map(name=>{const x=r[name+side];return vaultDollar(x.usd)+'<div class="sub">'+x.priced+'/'+x.count+' priced</div>';}))]))+'<p class="sub">Shared scale within each direction. Ratios compare observed subtotals, not market-wide or executable liquidity. Liquidity Book lower bounds are incomplete. See the pool coverage breakdown above.</p>');
+}
 function gnsSpotComparisonPage(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=spotOverviewRows(),depth=crossVenueDepthSummary(rows).find(r=>r.band===Number(spotOverviewBand));
     const books=arr(d.exchange_depth?.rows),profiles=dexPoolProfiles(rs=>dexScope(rs,'all'));
     return head('GNS markets','CEX vs DEX · Global observed CEX books and four core-chain DEX pools.')+distributionSectionTabs('comparison')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+
-        `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+
-        crossVenueDepthPanel(books,profiles,'Four core chains',false)+fixedSellComparisonPanel(d)+selectedVenueHistoryPanel()+spotVolumeHistoryPanel(w)+
+        `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+dexNetworkDepthPanel(rows)+
+        crossVenueDepthPanel(books,profiles,'Four core chains',false)+fixedSellComparisonPanel(d)+selectedVenueHistoryPanel()+dexNetworkHistoricalDepthPanel(Number(spotOverviewBand))+spotVolumeHistoryPanel(w)+
         researchDetails('comparison/fixed-pool-history','Fixed-pool comparison · before Bitvavo and Binance delistings',()=>delistingImpactReport());
 }
 function gnsSpotMarketsOverview(){

@@ -1,5 +1,7 @@
 # Fundamentals frontend backlog
 
+- 8.59: Compare Arbitrum and Base modeled buy/sell depth in GNS across the same five price bands, with selected-band headlines, shared chart scales, coverage and gross USD quote subtotals. Preserve missing observations and lower bounds. No collector changes.
+
 - 8.42: Disclose bounded newest-first vault transfer previews and retained index counts; daily flow totals, independent event samples and reconciliation remain unchanged. Production validation pending.
 
 - 8.41: Disclose local archive scope and status for compacted delisting intraday stock detail. Preserve daily turnover charts and hourly venue-flow calculations; no historical interpolation or inferred zero. Production deployment validation pending.
@@ -624,3 +626,5 @@
 - v8.57: Historical coverage loads its required evidence independently of unrelated Sources research; browser smoke waits for the selected tab and verifies both coverage headings.
 
 - v8.58: CEX vs DEX comparison shows buy and sell depth at the selected band, common-scale charts for both directions and matched historical absolute GNS capacities. No new RPCs or inferred quote-currency parity.
+
+- v8.59: Arbitrum vs Base DEX buy/sell comparison using the existing eligible pool observations; explicit network and aggregate scope on depth chart titles, coverage per price band, no additional RPCs.
