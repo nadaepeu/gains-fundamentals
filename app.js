@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.53';
+const DASHBOARD_VERSION='8.54';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10535,7 +10535,11 @@ function overviewProjection(f){
 // that consume the exact subset may use it; specialist tabs hydrate full fields.
 function profileProjection(f,profile){
     if(profile==='overview')return overviewProjection(f);
-    if(!overviewProjection(f)||f.scope!=='aggregates')return false;
+    if(!overviewProjection(f))return false;
+    // These protocol-specific views only consume the Gains row. Peer comparison
+    // remains on the full root financials path (including Sources market audit).
+    if(f.scope==='root')return f.key==='financials'&&['trading/overview','trading/financials','trading/history','trading/coverage','trading/positions','trading/open-pnl','trading/settlements','treasury/liquidity','distribution/staking','distribution/hourly'].includes(profile);
+    if(f.scope!=='aggregates')return false;
     if(profile==='treasury/liquidity')return f.key==='gns_distribution';
     if(profile==='trading/overview')return ['gns_distribution','market_history','free_volume_history','trader_pnl_periods'].includes(f.key);
     if(['trading/financials','trading/history','trading/coverage'].includes(profile))return ['market_history','free_volume_history'].includes(f.key);

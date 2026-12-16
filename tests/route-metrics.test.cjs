@@ -31,6 +31,13 @@ const run=s=>vm.runInContext(s,ctx);
  }
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"position_risk"},"trading/open-pnl",exposureCore)'),false);
 
+ // Protocol-only financial projections never replace peer comparison inputs.
+ ctx.gainsFinancialField={scope:'root',key:'financials',overview_v1:[{protocol:'gains-network'}]};
+ for(const profile of ['trading/overview','trading/financials','trading/history','trading/coverage','trading/positions','trading/open-pnl','trading/settlements','treasury/liquidity','distribution/staking','distribution/hourly']){
+   assert.equal(run(`profileProjection(gainsFinancialField,${JSON.stringify(profile)})`),true,profile);
+   assert.equal(run(`mayDeferMetrics({scope:'root',key:'financials'},${JSON.stringify(profile)}, {})`),false,'legacy '+profile);
+ }
+ for(const profile of ['markets','sources','sources/markets','distribution/comparison'])assert.equal(run(`profileProjection(gainsFinancialField,${JSON.stringify(profile)})`),false,profile);
  // A deferred but not materialized projection must trigger hydration.
  run('overviewMetricsOnly=true;acceptedDeferredFields=[settlementField];acceptedProjectionFields.clear()');
  assert.equal(run('routeMetricsReady("trading/overview")'),false);
