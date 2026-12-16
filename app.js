@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.52';
+const DASHBOARD_VERSION='8.53';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10470,6 +10470,14 @@ function rawObjectFields(text){
 }
 const rawObjectText=fields=>'{'+[...fields].map(([k,v])=>JSON.stringify(k)+':'+v).join(',')+'}';
 let splitMetricsCache=null,overviewMetricsCache=null;
+// A complete download can retain a large reconstructed JSON string. Once a
+// different snapshot is accepted it cannot be reused for pinned navigation.
+// Keep content-addressed verified parts; discard only obsolete assembled text.
+function pruneMetricsReconstructionCaches(core){
+    if(splitMetricsCache&&splitMetricsCache.core!==core)splitMetricsCache=null;
+    if(overviewMetricsCache&&overviewMetricsCache.core!==core)overviewMetricsCache=null;
+}
+
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
@@ -10645,7 +10653,7 @@ function acceptMetrics(raw,allowOlder=false,allowOverview=false){
     const parsed=JSON.parse(raw),spec=parsed?.aggregates?._publication_parts;
     // Only the verified page loader may supply an incomplete publication.
     if(spec&&allowOverview){if(!Array.isArray(spec.fields)||!spec.fields.length||!spec.fields.every(f=>mayDeferMetrics(f,allowOverview,parsed)))throw Error('Unexpected deferred metrics');delete parsed.aggregates._publication_parts;}
-    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;acceptedMetricsCore=metricsCoreFor(raw,allowOverview);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];acceptedProjectionFields=new Set(acceptedDeferredFields.filter(f=>profileProjection(f,allowOverview)).map(f=>f.scope+':'+f.key));overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
+    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;acceptedMetricsCore=metricsCoreFor(raw,allowOverview);pruneMetricsReconstructionCaches(acceptedMetricsCore);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];acceptedProjectionFields=new Set(acceptedDeferredFields.filter(f=>profileProjection(f,allowOverview)).map(f=>f.scope+':'+f.key));overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
 async function checkUpdates(){
     if(checking||loading||local||document.hidden)return;checking=true;const generation=sourceGeneration;
     try{await readPublicationManifest();if(local||loading||generation!==sourceGeneration)return;const route=currentRoute(),profile=metricsProfile(route);const [code,metrics]=await Promise.allSettled([freshText('version.json'),readCompleteMetrics(true,profile)]);if(local||loading||generation!==sourceGeneration||profile!==metricsProfile())return;lastChecked=new Date().toISOString();
@@ -10756,7 +10764,7 @@ const themeNames=['dark','light','synthwave'],themeStorageKey='gf-theme-v3';let 
 function setTheme(name){currentTheme=themeNames.includes(name)?name:'dark';document.documentElement.style.colorScheme=currentTheme==='light'?'light':'dark';document.body.classList.remove('synthwave','dark');if(currentTheme!=='light')document.body.classList.add(currentTheme);$('theme').textContent=({synthwave:'Synthwave',dark:'Dark',light:'Light'})[currentTheme];$('theme').setAttribute('aria-label','Theme: '+currentTheme+'. Click to change');}
 try{setTheme(localStorage.getItem(themeStorageKey)||'dark')}catch{setTheme('dark')}
 $('theme').onclick=()=>{setTheme(themeNames[(themeNames.indexOf(currentTheme)+1)%themeNames.length]);try{localStorage.setItem(themeStorageKey,currentTheme)}catch{}};
-$('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const candidate=validate(JSON.parse(await f.text()));++sourceGeneration;++governanceRequest;++dailyMovementRequest;data=candidate;overviewMetricsOnly=false;acceptedDeferredFields=[];acceptedMetricsCore=null;overviewCoreText=null;overviewMetricsCache=null;local=true;pendingRender=false;pendingData=false;pendingCode=false;advertisedVersion=null;codeUpdateWarning='';refreshFeedback='';showUpdate();versionLabel();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);$('download').href=objectUrl;notice('Viewing local JSON. Automatic refresh is disabled until Refresh is pressed.');render()}catch(err){notice(err.message)}e.target.value=''};
+$('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const candidate=validate(JSON.parse(await f.text()));++sourceGeneration;++governanceRequest;++dailyMovementRequest;data=candidate;overviewMetricsOnly=false;acceptedDeferredFields=[];acceptedMetricsCore=null;overviewCoreText=null;pruneMetricsReconstructionCaches(null);loadedMetricsText=null;acceptedProjectionFields.clear();local=true;pendingRender=false;pendingData=false;pendingCode=false;advertisedVersion=null;codeUpdateWarning='';refreshFeedback='';showUpdate();versionLabel();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);$('download').href=objectUrl;notice('Viewing local JSON. Automatic refresh is disabled until Refresh is pressed.');render()}catch(err){notice(err.message)}e.target.value=''};
 window.addEventListener('hashchange',event=>{if(event.oldURL&&event.newURL&&event.oldURL===event.newURL)return;restoreViewHash();requestRouteMetrics();render();window.scrollTo(0,0);if(focusPageOnNavigation){focusPageOnNavigation=false;$('content').focus({preventScroll:true});}});setInterval(checkUpdates,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkUpdates();}});setInterval(updateStatus,60000);setInterval(maybeRefreshLiveVaults,30000);cleanDashboardLocation();restoreViewHash();showUpdate();load();
 
 document.addEventListener('click',e=>{const b=e.target.closest?.('button[data-flow-drill]');if(b)openProtocolFlowDrill(b.dataset.flowDrill);});

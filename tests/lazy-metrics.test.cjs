@@ -53,5 +53,16 @@ const run=s=>vm.runInContext(s,ctx);
  const bad={schema:1,aggregates:{_publication_parts:{schema:1,fields:[{scope:'aggregates',key:'timelocks',parts:[{file:'../bad.json',bytes:5,sha256:'a'.repeat(64)}]}]}}};ctx.bad=bad;run('freshText=async()=>JSON.stringify(bad)');await assert.rejects(run('readCompleteMetrics(false,true)'),/Invalid metrics part/);
  // A corrupt deferred fragment must not turn a partial snapshot into a full one.
  const payload=JSON.stringify('{"value":900719925474099312345}'),part={file:'metrics-part-0001.json',bytes:Buffer.byteLength(payload),sha256:createHash('sha256').update(payload).digest('hex')};ctx.core={schema:1,aggregates:{_publication_parts:{schema:1,fields:[{scope:'aggregates',key:'timelocks',parts:[part]}]}}};ctx.payload=payload;run('freshText=async f=>f===\'metrics.json\'?JSON.stringify(core):payload.replace(\'345\',\'346\')');assert.ok(JSON.parse(await run('readCompleteMetrics(false,true)')).aggregates._publication_parts);await assert.rejects(run('readCompleteMetrics(false,false)'),/checksum mismatch/);
+ // Superseded reconstructed snapshots must not remain in memory. Keep the
+ // same-generation cache and independently verified fragments reusable.
+ run('splitMetricsCache={core:"old",full:"old full"};overviewMetricsCache={core:"new",full:"new partial"};rememberMetricsPart("verified","piece",7);pruneMetricsReconstructionCaches("new")');
+ assert.equal(run('splitMetricsCache'),null);
+ assert.equal(run('overviewMetricsCache.full'),'new partial');
+ assert.equal(run('verifiedMetricsParts.has("verified")'),true);
+ run('splitMetricsCache={core:"new",full:"new full"};pruneMetricsReconstructionCaches("new")');
+ assert.equal(run('splitMetricsCache.full'),'new full');
+ run('pruneMetricsReconstructionCaches(null)');
+ assert.equal(run('splitMetricsCache'),null);assert.equal(run('overviewMetricsCache'),null);
+ assert.equal(run('verifiedMetricsParts.has("verified")'),true);
  console.log('Lazy metrics: Overview equality, verified fragment reuse, full reconstruction, deferred descriptor validation and corruption rejection passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

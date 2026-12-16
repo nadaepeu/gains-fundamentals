@@ -612,3 +612,5 @@
 - [x] v8.51: Reuse the verified current DEX inventory projection on POL; fetch full distribution on specialist routes. Live deployment pending.
 
 - [x] v8.52: Defer full position inventory on settlement, history and financial tabs; use same-snapshot exposure summaries on Trading overview and coverage when present. Legacy fallbacks retained. Live measurement pending.
+
+- [x] v8.53: Release obsolete reconstructed metrics text on snapshot acceptance and local JSON import; keep verified fragments and current-snapshot reuse. Browser heap measurements pending.
