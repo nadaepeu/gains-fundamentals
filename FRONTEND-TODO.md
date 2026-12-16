@@ -622,3 +622,5 @@
 - v8.56: Show indicative net collectible APR and USD/day using current token marks and elapsed-time-weighted historical principal on the same matched intervals; flag short coverage, withhold missing marks, and keep fee APR separate.
 
 - v8.57: Historical coverage loads its required evidence independently of unrelated Sources research; browser smoke waits for the selected tab and verifies both coverage headings.
+
+- v8.58: CEX vs DEX comparison shows buy and sell depth at the selected band, common-scale charts for both directions and matched historical absolute GNS capacities. No new RPCs or inferred quote-currency parity.

@@ -78,6 +78,8 @@ def main():
                         expect(page.get_by_role('heading', name='Spot liquidity comparison', exact=True)).to_have_count(0)
                         page.locator('[data-distribution-view="comparison"]').click()
                         expect(page.get_by_role('heading', name='Spot liquidity comparison', exact=True)).to_be_visible()
+                        expect(page.get_by_role('img', name='Buy GNS · ask depth, CEX versus DEX', exact=True)).to_be_visible(timeout=60000)
+                        expect(page.get_by_role('img', name='Sell GNS · bid depth, CEX versus DEX', exact=True)).to_be_visible(timeout=60000)
                         expect(page.get_by_role('heading', name='Historical CEX vs DEX turnover', exact=True)).to_be_visible()
                         expect(page.locator('#spotVolumePeriod')).to_be_visible()
                         page.locator('#spotVolumePeriod').select_option('7')
