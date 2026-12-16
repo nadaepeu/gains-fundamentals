@@ -645,3 +645,5 @@
 - v8.66: Verified empty tick/bin profiles and constant-product reserves below 0.01 GNS are excluded from the current network comparison candidate denominator; stale, unsupported, or incomplete profiles remain unresolved. No monitor pool removal. Historical and CEX comparisons remain strict.
 
 - [x] v8.67: validated bounded LFJ bin depth, verified zero output reserves and zero within a completely observed price band; strict and historical comparisons unchanged.
+
+- [x] v8.68: Base POL position and pool Uniswap links, exact native collectible totals and fee bounds, validated price range details, snapshot marks and visible event coverage; missing evidence is never zero.
