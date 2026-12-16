@@ -64,6 +64,10 @@ const run=s=>vm.runInContext(s,ctx);
    run('data=tabData');assert.equal(run('renderPage(route)'),expected,profile);
    run('selectedChain="arbitrum";data=fullData');const chainExpected=run('renderPage(route)');run('data=tabData');assert.equal(run('renderPage(route)'),chainExpected,profile+'/arbitrum');
  }
+ // The POL tab needs only the validated current inventory projection, not the full distribution history.
+ assert.equal(run('profileProjection({scope:"aggregates",key:"gns_distribution",overview_v1:{dex_principal_inventory:{}}},"treasury/liquidity")'),true);
+ assert.equal(run('profileProjection({scope:"aggregates",key:"gns_distribution",overview_v1:{}},"treasury/liquidity")'),false);
+ assert.equal(run('profileProjection({scope:"aggregates",key:"gns_distribution",overview_v1:{dex_principal_inventory:{}}},"distribution/dex")'),false);
  // Lightweight Sources tabs must not require unrelated governance archives.
  for(const view of ['collection','methods','wallets','markets']){ctx.view=view;run('setViewState("sources",view)');assert.equal(run('routeNeedsArchive("sources")'),false);}
  for(const view of ['history','monitoring','governance']){ctx.view=view;run('setViewState("sources",view)');assert.equal(run('routeNeedsArchive("sources")'),true);}

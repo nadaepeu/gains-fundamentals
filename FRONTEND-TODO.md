@@ -608,3 +608,5 @@
 - [x] v8.49: Defer unrelated research and governance archives on lightweight Sources tabs. Live deployment pending.
 
 - [x] v8.50: Allocate Base POL principal across verified pools from exact per-NFT evidence; keep legacy single-pool fallback. Live deployment pending.
+
+- [x] v8.51: Reuse the verified current DEX inventory projection on POL; fetch full distribution on specialist routes. Live deployment pending.

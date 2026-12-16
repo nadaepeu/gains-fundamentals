@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.50';
+const DASHBOARD_VERSION='8.51';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10528,6 +10528,7 @@ function overviewProjection(f){
 function profileProjection(f,profile){
     if(profile==='overview')return overviewProjection(f);
     if(!overviewProjection(f)||f.scope!=='aggregates')return false;
+    if(profile==='treasury/liquidity')return f.key==='gns_distribution';
     if(profile==='trading/overview')return ['gns_distribution','market_history','free_volume_history','trader_pnl_periods'].includes(f.key);
     if(['trading/financials','trading/history','trading/coverage'].includes(profile))return ['market_history','free_volume_history'].includes(f.key);
     return false;

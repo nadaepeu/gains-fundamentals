@@ -598,6 +598,7 @@ function overviewProjection(f){
 function profileProjection(f,profile){
     if(profile==='overview')return overviewProjection(f);
     if(!overviewProjection(f)||f.scope!=='aggregates')return false;
+    if(profile==='treasury/liquidity')return f.key==='gns_distribution';
     if(profile==='trading/overview')return ['gns_distribution','market_history','free_volume_history','trader_pnl_periods'].includes(f.key);
     if(['trading/financials','trading/history','trading/coverage'].includes(profile))return ['market_history','free_volume_history'].includes(f.key);
     return false;
