@@ -571,6 +571,7 @@ const TAB_REQUIRED_FIELDS={
     'trading/coverage':['gns_distribution','position_risk','market_history','free_volume_history'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
     'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
+    'sources/collection':[], 'sources/methods':[], 'sources/wallets':[], 'sources/markets':[],
     'distribution/all':['gns_distribution','delisting_watch'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
     'distribution/cex':['gns_distribution','delisting_watch','dex_liquidity_history'], 'distribution/staking':['gns_distribution'],
     'distribution/hourly':['gns_distribution'], 'distribution/vault':['gns_distribution','vault_coverage_history','vault_hourly_coverage'],
@@ -615,7 +616,7 @@ function mayDeferMetrics(f,profile,core){
 let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedProjectionFields=new Set();
 function metricsCoreFor(raw,profile){const cache=profile?overviewMetricsCache:splitMetricsCache;return cache?.full===raw?cache.core:raw;}
 function routeMetricsReady(route){if(route===currentRoute())route=metricsProfile(route);return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(!profileProjection(f,route)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
-const routeNeedsArchive=route=>route==='news'||route==='sources'||route==='treasury'&&['fees','activity','previous-team','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
+const routeNeedsArchive=route=>route==='news'||route==='sources'&&!['collection','methods','wallets','markets'].includes(sourceView)||route==='treasury'&&['fees','activity','previous-team','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
 const routeNeedsSwaps=route=>route==='treasury'&&treasuryView==='swaps'&&swapHistoryMode==='recent';
 function requestRouteMetrics(){if(!data||local||loading)return;if(!routeMetricsReady(currentRoute())||routeNeedsArchive(currentRoute())&&(!dailyGovernance||!governanceReport)||routeNeedsSwaps(currentRoute())&&!swapRecentArchive)void load(false,false,currentRoute());}
 

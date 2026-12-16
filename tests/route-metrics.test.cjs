@@ -64,6 +64,9 @@ const run=s=>vm.runInContext(s,ctx);
    run('data=tabData');assert.equal(run('renderPage(route)'),expected,profile);
    run('selectedChain="arbitrum";data=fullData');const chainExpected=run('renderPage(route)');run('data=tabData');assert.equal(run('renderPage(route)'),chainExpected,profile+'/arbitrum');
  }
+ // Lightweight Sources tabs must not require unrelated governance archives.
+ for(const view of ['collection','methods','wallets','markets']){ctx.view=view;run('setViewState("sources",view)');assert.equal(run('routeNeedsArchive("sources")'),false);}
+ for(const view of ['history','monitoring','governance']){ctx.view=view;run('setViewState("sources",view)');assert.equal(run('routeNeedsArchive("sources")'),true);}
  // The browser-only lazy renderer must not run a closed evidence callback.
  run('data=fullData;selectedChain="all";uiPrefs.clear();let researchCalls=0;let testResearch=()=>{researchCalls++;return "<p>Evidence</p>"};lazyResearchActive=true');
  assert.match(run('researchDetails("test/key","Evidence",testResearch)'),/data-lazy-research="test\/key"/);
