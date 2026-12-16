@@ -664,3 +664,5 @@
 - v8.75: validate and display receipt-backed direct new Base POL principal payments and chronological same-transaction reuse upper bounds; no separate-transaction attribution or inferred lifetime profit.
 
 - 8.78: Sources / Network performance experimental methodology, five-minute local samples with hourly publication, separate EVM vs native public API histories and coverage; MegaETH included, ATLAS and active account tests explicitly pending. Historical development-fund screenshot-derived labels separate from team confirmation and custody totals; separate governance and development receipt headlines.
+
+- v8.79: historical development fund balances and downstream Polygon DAI recipient/monthly ledger, internal flows separated from onward transfers. No individual compensation inference.

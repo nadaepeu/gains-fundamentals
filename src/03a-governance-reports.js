@@ -627,7 +627,40 @@ function ocTeamFundingPanel(report,flows=[],include=()=>true){
 
 // Keep protocol funding, individual compensation and unattributed recipients separate.
 const SEB_ASSOCIATED_ADDRESS='0x211999e5ee74af3e8dacbcd5c4e608cd7d8086fa';
-function teamWalletName(address){return address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':'Other configured wallet · attribution unverified';}
+function developmentFundFlowEvidence(d=data){
+    const e=d?.aggregates?.development_fund_flows, funds=Object.keys(historicalDevelopmentLabels), pin=arr(d?.chains).find(r=>r.chain==='polygon'), c=e?.coverage;
+    const validRaw=v=>typeof v==='string'&&/^\d{1,100}$/.test(v), count=v=>Number.isSafeInteger(v)&&v>=0;
+    if(e?.schema!==1||e.chain!=='polygon'||e.token!=='0x8f3cf7ad23cd3cadbd9735aff958023239c6a063'||e.status!=='observed'||!Array.isArray(e.funds)||e.funds.length!==2||new Set(e.funds).size!==2||e.funds.some(x=>!funds.includes(x))||!pin||!c||![c.start,c.end,c.pin,c.reviewed_blocks,c.remaining_blocks].every(count)||c.start<1||c.end<c.start||c.end>c.pin||c.pin>pin.block||c.reviewed_blocks!==c.end-c.start+1||c.remaining_blocks!==c.pin-c.end||c.at_pin!==(c.end===c.pin))return null;
+    if(!Array.isArray(e.fund_totals)||e.fund_totals.length!==2||!Array.isArray(e.recipients)||e.recipients.length>2000||!Array.isArray(e.monthly)||e.monthly.length>2000||!Array.isArray(e.transactions)||e.transactions.length>100||![e.transfer_count,e.omitted_recipients,e.omitted_monthly,e.omitted_transactions].every(count)||e.transactions.length+e.omitted_transactions!==e.transfer_count)return null;
+    const totals=new Map(), recipients=new Map(), perFund=new Map(), monthly=new Map(), seenMonth=new Set();
+    for(const r of e.fund_totals){if(!funds.includes(r?.address)||totals.has(r.address)||!['in_raw','out_raw','internal_in_raw','internal_out_raw','external_out_raw'].every(k=>validRaw(r[k]))||BigInt(r.internal_in_raw)>BigInt(r.in_raw)||BigInt(r.internal_out_raw)+BigInt(r.external_out_raw)!==BigInt(r.out_raw))return null;totals.set(r.address,r);}
+    if(e.fund_totals.reduce((n,r)=>n+BigInt(r.internal_in_raw)-BigInt(r.internal_out_raw),0n)!==0n)return null;
+    const validGroup=r=>funds.includes(r?.fund)&&addressKey(r.recipient)===r.recipient&&!funds.includes(r.recipient)&&validRaw(r.dai_raw)&&count(r.transfers)&&r.transfers>0&&r.transfers<=e.transfer_count;
+    for(const r of e.recipients){if(!validGroup(r))return null;const k=r.fund+'/'+r.recipient;if(recipients.has(k))return null;recipients.set(k,r);perFund.set(r.fund,(perFund.get(r.fund)||0n)+BigInt(r.dai_raw));}
+    for(const [a,t] of totals){const n=perFund.get(a)||0n;if(n>BigInt(t.external_out_raw)||(!e.omitted_recipients&&n!==BigInt(t.external_out_raw)))return null;}
+    for(const r of e.monthly){if(!validGroup(r)||typeof r.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month))return null;const k=r.fund+'/'+r.recipient,m=r.month+'/'+k;if(seenMonth.has(m))return null;seenMonth.add(m);if(!recipients.has(k)&&!e.omitted_recipients)return null;const n=monthly.get(k)||[0n,0];n[0]+=BigInt(r.dai_raw);n[1]+=r.transfers;monthly.set(k,n);}
+    for(const [k,r] of recipients){const n=monthly.get(k)||[0n,0];if(n[0]>BigInt(r.dai_raw)||n[1]>r.transfers||(!e.omitted_monthly&&(n[0]!==BigInt(r.dai_raw)||n[1]!==r.transfers)))return null;}
+    const txSeen=new Set();for(const r of e.transactions){const k=r.transaction+'/'+r.log_index;if(!/^0x[0-9a-f]{64}$/.test(r.transaction||'')||txSeen.has(k)||!count(r.log_index)||!count(r.block)||r.block<c.start||r.block>c.end||!count(r.timestamp)||addressKey(r.sender)!==r.sender||addressKey(r.receiver)!==r.receiver||(!funds.includes(r.sender)&&!funds.includes(r.receiver))||r.internal!==(funds.includes(r.sender)&&funds.includes(r.receiver))||!validRaw(r.dai_raw))return null;txSeen.add(k);}
+    return e;
+}
+function developmentFundFlowPanel(){
+    if(selectedChain!=='all'&&selectedChain!=='polygon')return '';
+    const e=developmentFundFlowEvidence(), heading='Historical development fund · downstream DAI';
+    if(!e)return panel(heading,'Polygon · separate from original development and governance fee claims.',callout('Downstream transfer ledger not yet available or unreconciled. Run backfill_development_fund_flows.sh; missing history is not zero.'));
+    const raw=v=>vaultAmount(signedWalletRawUnits(v,18),'DAI'), name=v=>historicalDevelopmentRole(v)||confirmedRecipientRole(v)|| (v===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':'Observed recipient · ownership unverified'), addr=v=>addressLink('polygon',v,v), sum=k=>e.fund_totals.reduce((n,r)=>n+BigInt(r[k]),0n).toString();
+    const groups=new Map();for(const r of e.recipients){const g=groups.get(r.recipient)||{address:r.recipient,raw:0n,transfers:0,funds:new Set(),months:new Set()};g.raw+=BigInt(r.dai_raw);g.transfers+=r.transfers;g.funds.add(r.fund);groups.set(r.recipient,g);}
+    for(const r of e.monthly)groups.get(r.recipient)?.months.add(r.month);
+    const rows=[...groups.values()].sort((a,b)=>a.raw>b.raw?-1:a.raw<b.raw?1:0);
+    return panel(heading,'Indexed Polygon DAI movement through the two historical development funds. Not a salary ledger; transfers can reuse the same original development fees.',
+        kpis(tokenKpi('DAI received',signedWalletRawUnits(sum('in_raw'),18),'Includes inter-fund inflows'),tokenKpi('Onward DAI outside these funds',signedWalletRawUnits(sum('external_out_raw'),18),'Not necessarily external to protocol'),tokenKpi('Internal fund movements',signedWalletRawUnits(sum('internal_out_raw'),18),'Counted once; excluded from onward total'))+
+        '<p class="sub">Reviewed blocks '+fmt(e.coverage.start,0)+'–'+fmt(e.coverage.end,0)+' · '+fmt(e.coverage.reviewed_blocks,0)+' reviewed · '+fmt(e.coverage.remaining_blocks,0)+' remaining to publication pin. '+(e.coverage.at_pin?'At pin.':'Partial history; totals may increase.')+'</p>'+
+        table(['Fund','DAI in','DAI out','Internal out','Onward DAI'],e.fund_totals,r=>[addr(r.address)+'<br>'+esc(name(r.address)),raw(r.in_raw),raw(r.out_raw),raw(r.internal_out_raw),raw(r.external_out_raw)])+
+        '<h3>Downstream recipients</h3>'+table(['Recipient','Attribution','Sending funds','Transfers','Observed months','DAI received'],rows,r=>[addr(r.address),esc(name(r.address)),fmt(r.funds.size,0),fmt(r.transfers,0),(e.omitted_monthly?'≥ ':'')+fmt(r.months.size,0),raw(r.raw.toString())])+
+        '<p class="sub">'+(e.omitted_recipients?fmt(e.omitted_recipients,0)+' recipient/fund groups omitted; recipient totals are a subset. ':'')+'Repeated payments do not establish employment or compensation. Do not add these downstream totals to the original development receipts.</p>'+
+        '<details class="holdings-detail"><summary>Monthly payment evidence ('+e.monthly.length+' groups)</summary>'+table(['Month','Sending fund','Recipient','Transfers','DAI'],e.monthly,r=>[esc(r.month),addr(r.fund),addr(r.recipient),fmt(r.transfers,0),raw(r.dai_raw)])+'<p class="sub">'+fmt(e.omitted_monthly,0)+' monthly groups omitted.</p></details>'+
+        '<details class="holdings-detail"><summary>Recent transfer evidence ('+e.transactions.length+' logs)</summary>'+table(['Time','From','To','DAI','Transaction'],e.transactions,r=>[esc(dt(r.timestamp*1000)),addr(r.sender),addr(r.receiver),raw(r.dai_raw),txLink('polygon',r.transaction)])+'<p class="sub">'+fmt(e.omitted_transactions,0)+' earlier logs retained locally.</p></details>');
+}
+function teamWalletName(address){return historicalDevelopmentRole(address)||(address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':'Other configured wallet · attribution unverified');}
 function teamWalletBalancesPanel(){
     const source=a().team_wallets, rows=arr(source?.rows), end=Date.parse(data.observed_at)/1000;
     const amount=v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
