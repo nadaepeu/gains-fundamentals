@@ -784,9 +784,11 @@ function dexAggregateInventoryPanel(split=false){
 // Frictionless price movement on a single measured concentrated-liquidity
 // curve. Integrate principal, not custody or raw liquidity across pools.
 // A positive-width zero-liquidity gap makes reaching the target unverified.
-function dexTargetDepth(r,targetUsd,side,{untilGap=false}={}){
+function dexTargetDepth(r,targetUsd,side,{untilGap=false,nativeQuote=false}={}){
     const fail=status=>({status,g:null,q:null,usd:null});
-    const mark=dexQuoteMark(r),spot=num(r.spot_quote_per_gns),target=num(targetUsd),buy=side==='buy';
+    // Native targets use quote-token units; never label a native amount as USD.
+    const usd=q=>nativeQuote?null:q*mark;
+    const mark=nativeQuote?1:dexQuoteMark(r),spot=num(r.spot_quote_per_gns),target=num(targetUsd),buy=side==='buy';
     if(!['buy','sell'].includes(side)||!(target>0))return fail('Invalid target');
     if(r.profile_kind==='constant_product'){
         if(r.status!=='observed_reserves'||r.window_only!==false)return fail('Complete reserves required');
@@ -801,7 +803,7 @@ function dexTargetDepth(r,targetUsd,side,{untilGap=false}={}){
         if(!amount)return fail('Invalid modeled amount');
         const {g,q}=amount;
         if(!(g>0&&q>0&&Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)))return fail('Invalid modeled amount');
-        return {status:'Modeled',g,q,usd:q*mark,spot:p*mark};
+        return {status:'Modeled',g,q,usd:usd(q),spot:p*mark};
     }
     if(r.profile_kind==='liquidity_book'){
         // Fixed price within each bin. Clear output reserves before the first
@@ -829,7 +831,7 @@ function dexTargetDepth(r,targetUsd,side,{untilGap=false}={}){
         let g=0,q=0;
         for(const b of path.slice(0,landing)){if(buy){g+=b.g;q+=b.g*b.p;}else{q+=b.q;g+=b.q/b.p;}}
         if(!(g>0&&q>0&&Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)))return fail('Target bin is first available; entry amount unknown');
-        return {status:'Modeled',g,q,usd:q*mark,spot:spot*mark,landingUsd:path[landing].p*mark};
+        return {status:'Modeled',g,q,usd:usd(q),spot:spot*mark,...(nativeQuote?{landingQuote:path[landing].p}:{landingUsd:path[landing].p*mark})};
     }
     if(r.profile_kind!=='concentrated_ticks'||!dexFullRange(r))return fail('Full tick profile required');
     if(!r.block_hash||!Number.isInteger(r.block)||!(mark>0&&spot>0))return fail('Missing pin or USD mark');
@@ -838,14 +840,20 @@ function dexTargetDepth(r,targetUsd,side,{untilGap=false}={}){
     if(!bands.length||!bands.every((b,i)=>b.lo>0&&b.hi>b.lo&&b.l!==null&&b.l>=0&&b.g!==null&&b.g>=0&&b.q!==null&&b.q>=0&&(!i||Math.abs(b.lo/bands[i-1].hi-1)<1e-8)&&!(b.l===0&&(b.g>0||b.q>0))&&!(b.g>0&&b.hi<=spot)&&!(b.q>0&&b.lo>=spot)))return fail('Invalid tick profile');
     if(spot<bands[0].lo||spot>bands.at(-1).hi)return fail('Spot outside coverage');
     if(buy?t<=spot:t>=spot)return fail('Already at or beyond target');
-    if(t<bands[0].lo||t>bands.at(-1).hi)return fail('Target outside coverage');
-    let partial=false;
+    let partial=false,boundary='Until first gap';
+    if(t<bands[0].lo||t>bands.at(-1).hi){
+        if(!(nativeQuote&&untilGap))return fail('Target outside coverage');
+        t=buy?bands.at(-1).hi:bands[0].lo;partial=true;boundary='Until profile boundary';
+    }
     // Optional diagnostic only: clip to the first positive-width empty band
     // in the actual trade direction. Never bridge a gap or change strict depth.
     if(untilGap){
         const gaps=bands.filter(b=>b.l===0&&Math.min(b.hi,Math.max(spot,t))>Math.max(b.lo,Math.min(spot,t)));
-        if(gaps.length){t=buy?Math.max(spot,gaps[0].lo):Math.min(spot,gaps.at(-1).hi);partial=true;}
-        if(t===spot)return fail('Zero-liquidity gap at spot');
+        if(gaps.length){t=buy?Math.max(spot,gaps[0].lo):Math.min(spot,gaps.at(-1).hi);partial=true;boundary='Until first gap';}
+        if(t===spot){
+            if(nativeQuote)return {status:boundary==='Until first gap'?'No continuous depth at spot':boundary,g:0,q:0,usd:null,spot,boundaryQuote:t};
+            return fail('Zero-liquidity gap at spot');
+        }
     }
     let g=0,q=0;
     // Stable integral ratios for inverse-sqrt (GNS) and sqrt (quote).
@@ -857,7 +865,7 @@ function dexTargetDepth(r,targetUsd,side,{untilGap=false}={}){
         else{if(!(b.q>0))return fail('Missing quote principal');const amount=b.q*ratio(lo,hi,b.lo,Math.min(b.hi,spot),false);q+=amount;g+=amount/mean;}
     }
     if(!(Number.isFinite(g)&&Number.isFinite(q)&&Number.isFinite(q*mark)&&g>0&&q>0))return fail('Invalid modeled amount');
-    return {status:partial?'Until first gap':'Modeled',g,q,usd:q*mark,spot:spot*mark,...(partial?{boundaryUsd:t*mark}:{})};
+    return {status:partial?boundary:'Modeled',g,q,usd:usd(q),spot:spot*mark,...(partial?(nativeQuote?{boundaryQuote:t}:{boundaryUsd:t*mark}):{})};
 }
 // Fee evidence comes from independently factory-verified quote records at the
 // exact profile pin. Dynamic fees are not extrapolated from current quotes.
@@ -1309,6 +1317,36 @@ function dexStandardDepth(pool,width,side){
     const r=dexTargetDepth(pool,p*mark*(1+(side==='buy'?1:-1)*width/100),side);
     return r.status==='Modeled'?{...r,status:pool.profile_kind==='liquidity_book'?'Lower bound':'Modeled'}:null;
 }
+// Relative native-token depth does not require a USD mark. Keep strict
+// target-reaching estimates separate from validated, continuous movement.
+function dexRelativeBoundedDepth(row,width,side){
+    const fail=status=>({status,g:null,q:null,usd:null});
+    if(row.duplicate||!row.fresh)return fail(row.duplicate?'Duplicate identity':'Stale or missing observation');
+    const p=row.source,spot=p.profile_kind==='constant_product'?num(p.total_reserve_quote)/num(p.total_reserve_gns):num(p.spot_quote_per_gns);
+    if(!VENUE_DEPTH_BANDS.includes(width)||!['buy','sell'].includes(side)||!(spot>0&&Number.isFinite(spot)))return fail('Missing or invalid spot');
+    const d=dexTargetDepth(p,spot*(1+(side==='buy'?1:-1)*width/100),side,{nativeQuote:true,untilGap:true});
+    if(d.g===null)return d;
+    const mark=dexQuoteMark(p),marked=mark>0&&Number.isFinite(d.q*mark),status=d.status==='Modeled'&&p.profile_kind==='liquidity_book'?'Lower bound':d.status;
+    return {...d,status,usd:marked?d.q*mark:null,boundaryUsd:marked&&d.boundaryQuote!==undefined?d.boundaryQuote*mark:null,partial:status!=='Modeled',unpriced:!marked};
+}
+// Keep unresolved, stale, and funded-but-out-of-range pools in the
+// candidate denominator. Only pinned affirmative evidence can remove a pool.
+const DEX_DEPTH_DUST_GNS=0.01;
+function dexDepthPoolClass(row){
+    if(row.duplicate||!row.fresh)return 'Candidate';
+    const p=row.source;
+    if(!p.block_hash||!Number.isInteger(p.block))return 'Candidate';
+    if(p.profile_kind==='constant_product'&&p.status==='observed_reserves'&&p.window_only===false){
+        const g=num(p.total_reserve_gns),q=num(p.total_reserve_quote);
+        if(g===0&&q===0)return 'Verified empty reserves';
+        // Both reserve legs have the same GNS-equivalent size at the pool's
+        // own reserve ratio. This is native-depth dust, not a USD valuation.
+        if(g>0&&g<DEX_DEPTH_DUST_GNS&&q>0&&['buy','sell'].every(side=>dexRelativeBoundedDepth(row,25,side).status==='Modeled'))return 'Dust-only reserves';
+    }
+    if(p.profile_kind==='concentrated_ticks'&&dexFullRange(p)&&num(p.active_liquidity_raw)===0&&arr(p.bands).length&&arr(p.bands).every(b=>num(b.liquidity_raw)===0&&num(b.gns_in_band)===0&&num(b.quote_in_band)===0)&&['buy','sell'].every(side=>dexRelativeBoundedDepth(row,25,side).g===0))return 'Verified empty tick profile';
+    if(p.profile_kind==='liquidity_book'&&['buy','sell'].every(side=>dexRelativeBoundedDepth(row,25,side).status==='Empty bin reserves'))return 'Verified empty bin reserves';
+    return 'Candidate';
+}
 function standardDepthPanel(books=[],profiles=[]){
     const rows=[];
     for(const b of books)rows.push({label:(b.venue||'CEX')+' · '+(b.pair||'GNS'),currency:b.quote_currency||'—',ref:num(b.midpoint),method:'CEX book',stamp:dt(b.observed_at),depth:(w,s)=>cexStandardDepth(b,w,s)});
@@ -1335,7 +1373,7 @@ function crossVenueDepthSummary(rows){
 function crossVenueDepthChart(summary,side,only=null,groups=['CEX','DEX'],scope='Aggregated · four core chains',ariaScope=false){
     const names=only?[only]:groups,max=Math.max(1,...summary.flatMap(r=>names.map(t=>r[t+side].gns??0))),base=144;
     const format=v=>v===null?'Unavailable':compactAmountLabel(v)+' GNS';
-    const bars=summary.map((r,i)=>{const x=85+i*61+(only?11:0);return names.map((t,j)=>{const z=r[t+side],h=z.gns===null?0:z.gns/max*108,detail=t+' · '+r.band+'% · '+format(z.gns)+' · '+z.count+'/'+z.total+' '+(t==='CEX'?'books':'pools')+(z.limited?' · '+z.limited+' bounded':'');return z.gns===null?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">—</text>`:`<rect class="venue-depth-bar ${t.toLowerCase()}" x="${x+j*22}" y="${base-h}" width="18" height="${h}" tabindex="0" aria-label="${esc(detail)}" data-point="${esc(detail)}"><title>${esc(detail)}</title></rect>${z.gns===0?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">0</text>`:''}`;}).join('')+`<text class="chart-text" x="${x+(only?9:20)}" y="163" text-anchor="middle">${side==='buy'?'+':'−'}${r.band}%</text>`;}).join('');
+    const bars=summary.map((r,i)=>{const x=85+i*61+(only?11:0);return names.map((t,j)=>{const z=r[t+side],h=z.gns===null?0:z.gns/max*108,detail=t+' · '+r.band+'% · '+format(z.gns)+' · '+z.count+'/'+z.total+' '+(t==='CEX'?'books':'pools')+(z.limited?' · '+z.limited+' bounded':'')+(z.excluded?' · '+z.excluded+' empty/dust excluded':'')+(z.unpriced?' · '+z.unpriced+' without USD mark':'')+(z.zeroContinuous?' · '+z.zeroContinuous+' no continuous depth at spot':'');return z.gns===null?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">—</text>`:`<rect class="venue-depth-bar ${t.toLowerCase()}" x="${x+j*22}" y="${base-h}" width="18" height="${h}" tabindex="0" aria-label="${esc(detail)}" data-point="${esc(detail)}"><title>${esc(detail)}</title></rect>${z.gns===0?`<text class="chart-text" x="${x+j*22+9}" y="${base-4}" text-anchor="middle">0</text>`:''}`;}).join('')+`<text class="chart-text" x="${x+(only?9:20)}" y="163" text-anchor="middle">${side==='buy'?'+':'−'}${r.band}%</text>`;}).join('');
     const title=(only?only+' · ':'')+(side==='buy'?'Buy GNS · ask depth':'Sell GNS · bid depth');
     return `<div class="depth-target-chart"><h4>${title}</h4><p class="sub">${esc(scope)}</p><svg viewBox="0 0 400 180" role="img" aria-label="${title}${only?' · independent scale':', '+names.join(' versus ')}${ariaScope?' · '+esc(scope):''}"><g class="chart-grid"><path d="M80 36H385M80 90H385M80 144H385"/></g><g class="chart-text"><text x="75" y="40" text-anchor="end">${esc(compactAmountLabel(max))}</text><text x="75" y="94" text-anchor="end">${esc(compactAmountLabel(max/2))}</text><text x="75" y="148" text-anchor="end">0</text></g>${bars}</svg></div>`;
 }

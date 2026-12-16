@@ -640,3 +640,6 @@
 - v8.64: match Safe and Base hourly collectible observations for 1d/7d, retain the longer daily coverage when hourly evidence is sparse, never overlap intervals, preserve signed changes, disclose coverage; show reconciled Base in/out-of-range capital and individual NFT collectibles.
 
 - v8.65: per-NFT Base POL net and event-adjusted APR with reconciled archive principal, strict event coverage, native signed changes, historical in-range capital and explicit gaps.
+
+- v8.66: Current Arbitrum/Base relative depth uses verified native quote movement up to the nearest continuous boundary, including unpriced pools; strict priced target depth and historical cohorts remain separate. Show both methods per pool.
+- v8.66: Verified empty tick/bin profiles and constant-product reserves below 0.01 GNS are excluded from the current network comparison candidate denominator; stale, unsupported, or incomplete profiles remain unresolved. No monitor pool removal. Historical and CEX comparisons remain strict.
