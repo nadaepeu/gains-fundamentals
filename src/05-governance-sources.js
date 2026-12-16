@@ -1433,7 +1433,9 @@ const FIXED_SELL_TARGETS=[1000,5000,10000,25000,50000];
 // Exact-output buy comparison: returned CEX asks vs existing pinned DEX
 // quotes for identical whole-GNS quantities. No interpolation or routing.
 const FIXED_BUY_GNS_SIZES=Object.freeze([100,1000,10000]);
-function fixedBuyComparison(d,observed,completed=observed){
+function fixedQuantityComparison(d,observed,completed=observed,side='buy'){
+    if(!['buy','sell'].includes(side))return null;
+    const buy=side==='buy';
     const start=Date.parse(observed)/1000,end=Date.parse(completed)/1000;
     if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return null;
     const fresh=t=>Number.isSafeInteger(t)&&t>=start-3600&&t<=end;
@@ -1458,26 +1460,27 @@ function fixedBuyComparison(d,observed,completed=observed){
             if(g.length!==1)return missing('Duplicate identity');
             if(!fresh(t))return missing('Stale or missing observation');
             if(!verified)return missing(isCex?'Book unavailable':'Verified quote unavailable');
-            const matches=arr(isCex?r.fixed_buy_quotes:r.quotes).filter(x=>x.gns===size);
+            const matches=arr(isCex?(buy?r.fixed_buy_quotes:r.fixed_quantity_sell_quotes):r.quotes).filter(x=>x.gns===size);
             if(matches.length!==1)return missing(matches.length?'Duplicate quantity':'Exact-output quote unavailable');
             const x=matches[0];
-            if(isCex&&x.status==='insufficient_returned_depth')return missing('Not filled by returned asks');
-            if(!isCex&&x.buy_reason==='insufficient_liquidity')return missing('Insufficient pool liquidity');
+            if(isCex&&x.status==='insufficient_returned_depth')return missing('Not filled by returned '+(buy?'asks':'bids'));
+            if(!isCex&&x[side+'_reason']==='insufficient_liquidity')return missing('Insufficient pool liquidity');
             // Require exact integer fill, not a rounded floating-point equality.
-            if(isCex?(x.status!=='quoted'||typeof x.filled_gns!=='string'||!new RegExp('^'+size+'(?:\\.0+)?$').test(x.filled_gns)):x.buy_status!=='simulated')return missing('Full exact-output quote unavailable');
-            const q=positive(isCex?x.quote_in:x.buy_quote);
+            if(isCex?(x.status!=='quoted'||typeof x.filled_gns!=='string'||!new RegExp('^'+size+'(?:\\.0+)?$').test(x.filled_gns)):x[side+'_status']!=='simulated')return missing(buy?'Full exact-output quote unavailable':'Full exact-input quote unavailable');
+            const q=positive(isCex?(buy?x.quote_in:x.quote_out):x[side+'_quote']);
             if(q===null)return missing('Invalid quote amount');
             const cost=mark!==null&&Number.isFinite(q*mark)&&q*mark>0?q*mark:null;
             return {status:'Full',q,usd:cost,average:cost===null?null:cost/size};
         });
-        return {key,type,network:isCex?null:r.chain,label:isCex?r.venue+' · '+r.pair:chain(r.chain)+' · '+(r.venue||'DEX')+' · '+(r.pair||r.address),address:isCex?null:r.address,currency:r.quote_currency||r.quote_token,cells};
+        return {key,type,identity:isCex?key:[key,addr(r.factory),addr(r.gns_token),addr(r.quote_token)].join('/'),network:isCex?null:r.chain,label:isCex?r.venue+' · '+r.pair:chain(r.chain)+' · '+(r.venue||'DEX')+' · '+(r.pair||r.address),address:isCex?null:r.address,currency:r.quote_currency||r.quote_token,cells};
     });
     const summarize=(label,group)=>({label,cells:FIXED_BUY_GNS_SIZES.map((_,i)=>{
-        const full=group.filter(r=>r.cells[i].status==='Full'),priced=full.filter(r=>r.cells[i].usd!==null).sort((a,b)=>a.cells[i].usd-b.cells[i].usd||a.key.localeCompare(b.key));
+        const full=group.filter(r=>r.cells[i].status==='Full'),priced=full.filter(r=>r.cells[i].usd!==null).sort((a,b)=>(buy?1:-1)*(a.cells[i].usd-b.cells[i].usd)||a.key.localeCompare(b.key));
         return {total:group.length,full:full.length,priced:priced.length,best:priced[0]||null};
     })});
     return {sizes:FIXED_BUY_GNS_SIZES,rows,summary:[summarize('CEX · global',rows.filter(r=>r.type==='CEX')),summarize('DEX · aggregated four core chains',rows.filter(r=>r.type==='DEX')),...networks.map(n=>summarize(chain(n)+' · DEX',rows.filter(r=>r.network===n)))]};
 }
+function fixedBuyComparison(d,observed,completed=observed){return fixedQuantityComparison(d,observed,completed,'buy');}
 function fixedBuyComparisonPanel(d){
     const v=fixedBuyComparison(d,data.observed_at,data.completed_at||data.observed_at);
     const title='Equal-quantity buy execution';
@@ -1488,6 +1491,56 @@ function fixedBuyComparisonPanel(d){
         table(['Scope · lowest observed cost',...v.sizes.map(n=>fmt(n,0)+' GNS')],v.summary,r=>[esc(r.label),...r.cells.map(summaryCell)])+
         '<p class="sub">Coverage denominators are returned quote-candidate records, not all discovered pools. DEX pool fees included; CEX trading/account fees, gas, bridges and routing excluded. USD marks are contemporaneous observations, not assumed stablecoin parity. Only complete exact-output results enter rankings; unpriced results remain visible in native units. Older snapshots may lack CEX exact-output quotes (Monitor v0.7.551+).</p>'+
         researchDetails('comparison/fixed-buy-pools','Individual CEX books and DEX pool buy costs',()=>table(['Venue / pool',...v.sizes.map(n=>fmt(n,0)+' GNS')],v.rows,r=>[esc(r.label)+(r.address?' '+addressLink(r.network,r.address,'Pool'):''),...r.cells.map(x=>cell(x,r))])));
+}
+// Fixed-size sell amounts use the identical GNS quantities as the buy table.
+// Keep the pre-existing USD-target sell comparison separate.
+function fixedQuantitySellPanel(d){
+    const v=fixedQuantityComparison(d,data.observed_at,data.completed_at||data.observed_at,'sell');
+    const title='Equal-quantity sell execution';
+    if(!v||!v.rows.length)return panel(title,'Same GNS inputs as the buy comparison.','<p class="empty">No eligible quote observations in this publication.</p>');
+    const cell=(x,r)=>x.status==='Full'?esc(fmt(x.q,8)+' '+(addressKey(r.currency)?r.currency.slice(0,8)+'…':r.currency||'counter-token'))+(x.usd===null?'<div class="sub">USD mark unavailable</div>':'<div><strong>'+esc(usd(x.usd))+'</strong></div><div class="sub">$'+esc(dexPriceText(x.average))+' / GNS</div>'):esc(x.status);
+    const summaryCell=(x,i)=>(x.best?cell(x.best.cells[i],x.best)+'<div class="sub">'+esc(x.best.label)+(x.best.address?' '+addressLink(x.best.network,x.best.address,'Pool'):'')+'</div>':'—')+'<div class="sub">'+x.priced+'/'+x.total+' USD-priced · '+x.full+' full</div>';
+    return panel(title,'Same exact GNS input per venue. Highest observed USD-marked single-venue proceeds, not summed liquidity or a routed trade.',table(['Scope · highest observed proceeds',...v.sizes.map(n=>fmt(n,0)+' GNS')],v.summary,r=>[esc(r.label),...r.cells.map(summaryCell)])+'<p class="sub">DEX pool fees included; account fees, gas, bridges and routing excluded. Old snapshots may lack fixed-quantity CEX bids (Monitor 0.7.552+).</p>'+researchDetails('comparison/fixed-quantity-sell-pools','Individual CEX books and DEX pool sell proceeds',()=>table(['Venue / pool',...v.sizes.map(n=>fmt(n,0)+' GNS')],v.rows,r=>[esc(r.label)+(r.address?' '+addressLink(r.network,r.address,'Pool'):''),...r.cells.map(x=>cell(x,r))])));
+}
+// Latest current priced full-fill cohort, held fixed over the selected period.
+// A different winning venue is allowed, but a missing cohort member cannot
+// produce an apparently comparable best price. Scope includes all candidates
+// with priced full fills at the current mark, not the whole pool registry.
+function fixedQuantityHistory(d,archive,observed,completed,days,size,side){
+    const end=Date.parse(observed),cutoff=Date.parse(completed||observed),step=86400000,i=FIXED_BUY_GNS_SIZES.indexOf(size);
+    if(!Number.isFinite(end)||!Number.isFinite(cutoff)||cutoff<end||!Number.isSafeInteger(days)||days<1||days>365||i<0||!['buy','sell'].includes(side))return [];
+    const latest=fixedQuantityComparison(d,observed,completed||observed,side);
+    if(!latest)return [];
+    const first=Math.floor(end/step)*step-(days-1)*step,marks=new Map();
+    for(const row of archive?.schema===1?arr(archive.rows):[]){
+        const t=Date.parse(row.observed_at),c=Date.parse(row.completed_at),day=Math.floor(t/step)*step;
+        if(!Number.isFinite(t)||!Number.isFinite(c)||c<t||c>cutoff||t>end||day<first)continue;
+        const old=marks.get(day);
+        if(!old||t>old.t)marks.set(day,{t,row,conflict:false});
+        else if(t===old.t&&JSON.stringify(row)!==JSON.stringify(old.row))old.conflict=true;
+    }
+    const daily=Array.from({length:days},(_,n)=>{const day=first+n*step,m=marks.get(day);return {day:new Date(day).toISOString().slice(0,10),comparison:day===Math.floor(end/step)*step?latest:m&&!m.conflict?fixedQuantityComparison(m.row,m.row.observed_at,m.row.completed_at,side):null};});
+    const scopes=[['CEX · global',r=>r.type==='CEX'],['DEX · Aggregated (four core chains)',r=>r.type==='DEX'],...['arbitrum','base','polygon','megaeth'].map(n=>[chain(n)+' · DEX',r=>r.network===n])];
+    return scopes.map(([label,filter])=>{
+        const candidates=latest.rows.filter(filter),cohort=candidates.filter(r=>r.cells[i].usd!==null);
+        const keys=cohort.map(r=>r.identity);
+        const history=daily.map(({day,comparison})=>{
+            const map=new Map(arr(comparison?.rows).filter(r=>r.cells[i].usd!==null).map(r=>[r.identity,r]));
+            const matched=keys.map(k=>map.get(k)).filter(Boolean);
+            const best=keys.length&&matched.length===keys.length?matched.sort((a,b)=>(side==='buy'?1:-1)*(a.cells[i].usd-b.cells[i].usd)||a.key.localeCompare(b.key))[0]:null;
+            return {day,read:matched.length,value:best?best.cells[i].usd:null,best:best?.label||null};
+        });
+        return {label,candidates:candidates.length,keys,cohort:cohort.map(r=>r.label),history};
+    });
+}
+function fixedQuantityHistoryPanel(d,w){
+    const days=Number(spotExecutionPeriod),size=Number(spotExecutionSize),side=spotExecutionSide;
+    const rows=fixedQuantityHistory(d,w.fixed_execution_history,data.observed_at,data.completed_at||data.observed_at,days,size,side);
+    const direction=side==='buy'?'Buy cost':'Sell proceeds',rule=side==='buy'?'lowest':'highest';
+    const controls=selector('spotExecutionPeriod',[['7','7 days'],['30','30 days'],['90','90 days'],['365','365 days']],spotExecutionPeriod)+selector('spotExecutionSize',FIXED_BUY_GNS_SIZES.map(x=>[String(x),fmt(x,0)+' GNS']),spotExecutionSize)+selector('spotExecutionSide',[['buy','Buy'],['sell','Sell']],spotExecutionSide);
+    const points=rows.flatMap(r=>r.history.filter(x=>x.value!==null).map(x=>x.value)),max=Math.max(1,Math.ceil(Math.max(0,...points)));
+    const rec=w.fixed_execution_history?.schema===1?w.fixed_execution_history.recovery:null;
+    return panel('Historical equal-quantity spot execution','Fixed latest USD-priced full-fill cohort within each scope. '+direction+' for '+fmt(size,0)+' GNS; '+rule+' observed single-venue value each date. Venue may change within the cohort, but any missing member leaves a gap.',controls+(rec?'<p class="sub">Archive recovery: '+esc(fmt(rec.retained_days,0))+' retained dates · '+esc(fmt(rec.pending_days,0))+' known dates awaiting replay · '+esc(fmt(arr(rec.failed_sources).length,0))+' failed sources. Latest daily observations, not daily average prices.</p>':'<p class="sub">Historical exact-quantity archives require Monitor v0.7.552+. Current quotes are shown when available.</p>')+table(['Scope','Fixed cohort / latest candidates','Complete dates','Latest USD','Latest venue'],rows,r=>{const x=r.history.at(-1);return [esc(r.label),r.keys.length+' / '+r.candidates,r.history.filter(h=>h.value!==null).length+' / '+days,vaultDollar(x?.value),esc(x?.best||'—')];})+chartGroup(...rows.filter(r=>r.history.some(x=>x.value!==null)).map(r=>chart(r.label+' · '+direction+' · '+fmt(size,0)+' GNS (USD)',r.history,'value',vaultDollar,null,86400000,false,Number.isSafeInteger(max)?max:null)))+researchDetails('comparison/fixed-quantity-history-cohort','Historical execution cohort and coverage',()=>table(['Scope','Cohort members','Date','Observed / expected','USD','Best observed venue'],rows.flatMap(r=>r.history.filter(h=>h.read||h.value!==null).map(h=>({r,h}))),({r,h})=>[esc(r.label),esc(r.cohort.join('; ')),esc(h.day),h.read+'/'+r.keys.length,vaultDollar(h.value),esc(h.best||'—')]))+'<p class="sub">Pool fees included in DEX simulations; no CEX account fees, gas, bridges, routing, interpolation or assumed currency parity. The selected cohort may differ across quantities, sides or the latest snapshot.</p>');
 }
 function fixedSellComparison(d,observed){
     const c=d.exchange_depth||{},dex=d.dex_quotes||{},ref=dex.sell_comparison_reference??c.sell_comparison_reference;
@@ -1897,7 +1950,7 @@ function gnsSpotComparisonPage(){
     return head('GNS markets','CEX vs DEX · Global observed CEX books and four core-chain DEX pools.')+distributionSectionTabs('comparison')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+
         `<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+spotOverviewComparison(depth,rows)+dexNetworkDepthPanel(rows)+dexDepthPoolEvidencePanel(rows,Number(spotOverviewBand))+researchDetails('comparison/common-reference','Arbitrum vs Base · common reference price depth',()=>dexCommonReferencePanel(rows))+dexVolumeByNetworkPanel(d,w)+
-        crossVenueDepthPanel(books,profiles,'Four core chains',false)+fixedBuyComparisonPanel(d)+fixedSellComparisonPanel(d)+selectedVenueHistoryPanel()+dexNetworkHistoricalDepthPanel(Number(spotOverviewBand))+spotVolumeHistoryPanel(w)+
+        crossVenueDepthPanel(books,profiles,'Four core chains',false)+fixedBuyComparisonPanel(d)+fixedQuantitySellPanel(d)+researchDetails('comparison/fixed-quantity-history','Historical equal-quantity buy and sell execution',()=>fixedQuantityHistoryPanel(d,w))+researchDetails('comparison/legacy-fixed-sell','Reference-notional sell comparison',()=>fixedSellComparisonPanel(d))+selectedVenueHistoryPanel()+dexNetworkHistoricalDepthPanel(Number(spotOverviewBand))+spotVolumeHistoryPanel(w)+
         researchDetails('comparison/fixed-pool-history','Fixed-pool comparison · before Bitvavo and Binance delistings',()=>delistingImpactReport());
 }
 function gnsSpotMarketsOverview(){

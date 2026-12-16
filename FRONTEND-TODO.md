@@ -649,3 +649,5 @@
 - [x] v8.68: Base POL position and pool Uniswap links, exact native collectible totals and fee bounds, validated price range details, snapshot marks and visible event coverage; missing evidence is never zero.
 
 - [x] v8.69: equal-quantity buy comparison using exact-output GNS quotes (100/1,000/10,000), returned CEX asks from Monitor 0.7.551+, existing pinned DEX simulations, explicit network and aggregate lowest observed priced cost, native units, complete-fill and freshness guards.
+
+- [x] v8.70: identical 100/1,000/10,000 GNS sell ladder and historical exact-quantity buy/sell costs by network and global CEX, fixed latest priced-full venue cohorts, original USD-target comparison retained in details. Daily recovery via Monitor 0.7.552+; no missing-value interpolation.

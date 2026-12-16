@@ -1,0 +1,33 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#distribution/comparison'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`
+ const time=d=>'2026-12-'+String(d).padStart(2,'0')+'T09:00:00Z';
+ const end=d=>'2026-12-'+String(d).padStart(2,'0')+'T09:07:00Z';
+ const address=n=>'0x'+String(n).repeat(40);
+ const pool=(day,n,network,buy,sell,over={})=>({chain:network,address:address(n),venue:'Uni',pair:'GNS/USDC',status:'simulated',factory:address(9),gns_token:address(8),quote_token:address(7),block:100,block_hash:'0x'+'1'.repeat(64),timestamp:Date.parse(time(day))/1000,quote_currency:'USDC',quote_price_usd:'1',quote_price_timestamp:Date.parse(time(day))/1000,quotes:[{gns:10000,buy_status:'simulated',buy_quote:String(buy),sell_status:'simulated',sell_quote:String(sell)}],...over});
+ const book=(day,over={})=>({venue:'Gate',pair:'GNS/USDT',status:'observed',quote_currency:'USDT',observed_at:time(day),fixed_buy_quotes:[{gns:10000,status:'quoted',filled_gns:'10000',quote_in:'1800'}],fixed_quantity_sell_quotes:[{gns:10000,status:'quoted',filled_gns:'10000',quote_out:'1700'}],...over});
+ const snapshot=(day,pools,books=[book(day)])=>({observed_at:time(day),completed_at:end(day),exchange_depth:{rows:books,sell_comparison_reference:{schema:1,timestamp:Date.parse(time(day))/1000,quote_marks:{USDT:{usd:'1',timestamp:Date.parse(time(day))/1000}}}},dex_quotes:{rows:pools}});
+ const qpair=day=>[pool(day,1,'arbitrum',1600,1550),pool(day,2,'arbitrum',1700,1650),pool(day,3,'base',1750,1690)];
+ const current=snapshot(16,qpair(16));
+ data={observed_at:time(16),completed_at:end(16),aggregates:{},chains:[]};
+ const marks={schema:1,rows:[snapshot(10,qpair(10)),snapshot(11,[pool(11,1,'arbitrum',1600,1550),pool(11,3,'base',1750,1690)]),snapshot(12,qpair(12).map((r,i)=>i===1?{...r,quote_token:address(6)}:r)),snapshot(13,qpair(13),[book(13,{fixed_quantity_sell_quotes:undefined})]),snapshot(14,qpair(14)),snapshot(14,[pool(14,1,'arbitrum',1,9999)]),snapshot(16,[pool(16,1,'arbitrum',1,9999)]),snapshot(17,qpair(17))]};
+ const series=(side,scope,archive=marks)=>fixedQuantityHistory(current,archive,time(16),end(16),7,10000,side).find(x=>x.label===scope);
+`);
+assert.equal(run('fixedQuantityComparison(current,time(16),end(16),"sell").summary[1].cells[2].best.network'),'base');
+assert.equal(run('fixedQuantityComparison(current,time(16),end(16),"sell").summary[2].cells[2].best.cells[2].usd'),1650);
+assert.equal(run('fixedQuantityComparison(snapshot(16,[],[book(16,{fixed_quantity_sell_quotes:[{gns:10000,status:"quoted",filled_gns:"9999.99999999999999999",quote_out:"1700"}]})]),time(16),end(16),"sell").rows[0].cells[2].usd'),null);
+assert.equal(run('series("buy","Arbitrum · DEX").history.map(x=>x.value).join(",")'),'1600,,,1600,,,1600');
+assert.equal(run('series("sell","Arbitrum · DEX").history.map(x=>x.value).join(",")'),'1650,,,1650,,,1650');
+assert.equal(run('series("buy","Base · DEX").history.map(x=>x.value).join(",")'),'1750,1750,1750,1750,,,1750');
+assert.equal(run('series("sell","CEX · global").history.map(x=>x.value).join(",")'),'1700,1700,1700,,,,1700');
+assert.equal(run('series("buy","Arbitrum · DEX",null).history.filter(x=>x.value!==null).length'),1);
+assert.equal(run('series("buy","Arbitrum · DEX").keys.length'),2);
+assert.equal(run('series("buy","DEX · Aggregated (four core chains)").keys.length'),3);
+assert.match(run('fixedQuantitySellPanel(current)'),/Equal-quantity sell execution/);
+assert.match(run('fixedQuantityHistoryPanel(current,{fixed_execution_history:marks})'),/Arbitrum · DEX · Buy cost/);
+assert.match(run('spotExecutionSide="sell";fixedQuantityHistoryPanel(current,{fixed_execution_history:marks})'),/Base · DEX · Sell proceeds/);
+assert.doesNotMatch(run('fixedQuantityHistoryPanel(current,{})'),/NaN|Infinity|>undefined</);
+if(process.env.METRICS_FIXTURE){ctx.snapshotFixture=JSON.parse(fs.readFileSync(process.env.METRICS_FIXTURE,'utf8'));run('data=validate(snapshotFixture);selectedChain="all"');const v=run('fixedQuantityComparison(a().gns_distribution,data.observed_at,data.completed_at,"sell")');console.log(JSON.stringify(v.summary.map(r=>({label:r.label,cells:r.cells.map((c,i)=>({total:c.total,full:c.full,priced:c.priced,best:c.best?.label,proceeds:c.best?.cells[i].usd}))})),null,2));assert.match(run('gnsSpotComparisonPage()'),/Historical equal-quantity buy and sell execution/);assert.doesNotMatch(run('fixedQuantityHistoryPanel(a().gns_distribution,a().delisting_watch||{})'),/NaN|Infinity|>undefined</);}
+console.log('Equal-quantity sell ladder and history: fixed cohorts, contract identity, missing and conflicting daily marks, exact fills, current snapshot precedence and rendering passed.');
