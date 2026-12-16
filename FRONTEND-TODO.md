@@ -643,3 +643,5 @@
 
 - v8.66: Current Arbitrum/Base relative depth uses verified native quote movement up to the nearest continuous boundary, including unpriced pools; strict priced target depth and historical cohorts remain separate. Show both methods per pool.
 - v8.66: Verified empty tick/bin profiles and constant-product reserves below 0.01 GNS are excluded from the current network comparison candidate denominator; stale, unsupported, or incomplete profiles remain unresolved. No monitor pool removal. Historical and CEX comparisons remain strict.
+
+- [x] v8.67: validated bounded LFJ bin depth, verified zero output reserves and zero within a completely observed price band; strict and historical comparisons unchanged.

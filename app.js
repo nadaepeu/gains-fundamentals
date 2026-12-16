@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.66';
+const DASHBOARD_VERSION='8.67';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -5852,12 +5852,49 @@ function dexStandardDepth(pool,width,side){
 }
 // Relative native-token depth does not require a USD mark. Keep strict
 // target-reaching estimates separate from validated, continuous movement.
+// A discrete LB window can prove zero inventory inside a band or a positive
+// observed lower bound without claiming full-range or target-reaching coverage.
+function dexRelativeBinEvidence(p,target,side){
+    const fail=status=>({status,g:null,q:null,usd:null}),buy=side==='buy',spot=num(p.spot_quote_per_gns),tg=num(p.total_reserve_gns),tq=num(p.total_reserve_quote),active=p.active_bin,step=num(p.bin_step_bps);
+    if(p.status!=='observed_window'||p.reserve_status!=='observed'||!p.block_hash||!Number.isSafeInteger(p.block)||!Number.isInteger(active)||active<=0||active>=2**24-1||!Number.isInteger(step)||step<1||step>10000||!(spot>0&&target>0)||tg===null||tq===null||tg<0||tq<0)return fail('Verified bin and reserve evidence required');
+    if(buy?target<=spot:target>=spot)return fail('Already at or beyond target');
+    const all=new Map(),local=arr(p.bins),sparse=arr(p.sparse_bins_outside_window),rate=Math.log1p(step/10000);let orientation=0;
+    for(const b of [...local,...sparse]){
+        const id=b.bin_id,price=num(b.price_quote_per_gns),g=num(b.gns),q=num(b.quote);
+        if(!Number.isInteger(id)||id<0||id>=2**24||all.has(id)||!(price>0)||g===null||q===null||g<0||q<0)return fail('Invalid bin profile');
+        if(id===active){if(Math.abs(price/spot-1)>1e-10)return fail('Invalid active bin price');}
+        else{const delta=Math.log(price/spot),expected=(id-active)*rate,sign=Math.sign(delta/expected);if(!sign||Math.abs(delta-sign*expected)>1e-8||orientation&&orientation!==sign)return fail('Invalid bin price sequence');orientation=sign;}
+        if(id!==active&&(price<spot&&g>0||price>spot&&q>0))return fail('Invalid bin reserve direction');
+        all.set(id,{price,g,q});
+    }
+    if(!all.has(active))return fail('Active bin unavailable');
+    const values=[...all.values()],sum=k=>values.reduce((n,b)=>n+b[k],0),sg=sum('g'),sq=sum('q'),close=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(Math.abs(a),Math.abs(b));
+    if(!Number.isFinite(sg)||!Number.isFinite(sq)||sg>tg&&!close(sg,tg)||sq>tq&&!close(sq,tq))return fail('Observed bin reserves exceed pool reserves');
+    const full=dexFullRange(p)&&p.full_range_status==='reconciled'&&close(sg,tg)&&close(sq,tq);
+    if(p.window_only===false&&!full)return fail('Bin reserves do not reconcile');
+    if(tg===0&&tq===0)return fail('Empty bin reserves');
+    if((buy?tg:tq)===0)return {status:'Verified zero output reserves',g:0,q:0,usd:null};
+    let covered=full;
+    if(!full&&p.window_only===true&&orientation&&Number.isInteger(p.window_lower_bin)&&Number.isInteger(p.window_upper_bin)){
+        const lo=p.window_lower_bin,hi=p.window_upper_bin,ids=new Set(local.map(b=>b.bin_id));
+        if(lo<=active&&hi>=active&&lo>=0&&hi<2**24&&hi-lo+1===ids.size&&local.every(b=>b.bin_id>=lo&&b.bin_id<=hi)){
+            const a=all.get(lo)?.price,b=all.get(hi)?.price;
+            covered=buy?Math.max(a,b)>=target:Math.min(a,b)<=target;
+        }
+    }
+    let g=0,q=0;
+    for(const b of values){if(buy&&b.price>=spot&&b.price<target){g+=b.g;q+=b.g*b.price;}else if(!buy&&b.price<=spot&&b.price>target){q+=b.q;g+=b.q/b.price;}}
+    if(!Number.isFinite(g)||!Number.isFinite(q))return fail('Invalid modeled bin amount');
+    if(g===0&&!covered)return fail('Bin target outside verified window');
+    return {status:g===0?'Verified zero inside bin band':covered?'Observed bin band':'Partial observed bin lower bound',g,q,usd:null};
+}
 function dexRelativeBoundedDepth(row,width,side){
     const fail=status=>({status,g:null,q:null,usd:null});
     if(row.duplicate||!row.fresh)return fail(row.duplicate?'Duplicate identity':'Stale or missing observation');
     const p=row.source,spot=p.profile_kind==='constant_product'?num(p.total_reserve_quote)/num(p.total_reserve_gns):num(p.spot_quote_per_gns);
     if(!VENUE_DEPTH_BANDS.includes(width)||!['buy','sell'].includes(side)||!(spot>0&&Number.isFinite(spot)))return fail('Missing or invalid spot');
-    const d=dexTargetDepth(p,spot*(1+(side==='buy'?1:-1)*width/100),side,{nativeQuote:true,untilGap:true});
+    const target=spot*(1+(side==='buy'?1:-1)*width/100);let d=dexTargetDepth(p,target,side,{nativeQuote:true,untilGap:true});
+    if(d.g===null&&p.profile_kind==='liquidity_book'&&d.status!=='Empty bin reserves')d=dexRelativeBinEvidence(p,target,side);
     if(d.g===null)return d;
     const mark=dexQuoteMark(p),marked=mark>0&&Number.isFinite(d.q*mark),status=d.status==='Modeled'&&p.profile_kind==='liquidity_book'?'Lower bound':d.status;
     return {...d,status,usd:marked?d.q*mark:null,boundaryUsd:marked&&d.boundaryQuote!==undefined?d.boundaryQuote*mark:null,partial:status!=='Modeled',unpriced:!marked};
@@ -9460,7 +9497,7 @@ function dexNetworkDepthPanel(rows){
     const varying=names.some(name=>['buy','sell'].some(side=>new Set(summary.map(r=>r[name+side].count)).size>1));
     const legend='<div class="dex-chart-legend"><span><i class="venue-depth-key arbitrum"></i> Arbitrum</span><span><i class="venue-depth-key base"></i> Base</span></div>';
     const headlines=['buy','sell'].flatMap(side=>names.map(name=>{const x=selected[name+side];return tokenKpi(name+' '+side+' depth · '+(side==='buy'?'+':'−')+selected.band+'%',x.gns,coverage(x));}));
-    return panel('Arbitrum vs Base DEX liquidity depth','Fixed network comparison · each pool’s own spot price · gross modeled amounts before fees, gas and routing. Buy = GNS removed; sell = GNS absorbed. Native GNS depth to the target or nearest verified continuous boundary. Coverage excludes verified empty profiles and constant-product reserves below 0.01 GNS; unresolved pools remain in the denominator. USD marks are optional; missing evidence is not zero.',kpis(...headlines)+legend+'<div class="depth-target-grid">'+['buy','sell'].map(side=>crossVenueDepthChart(summary,side,null,names,'Arbitrum vs Base · DEX only · continuous / bounded')).join('')+'</div>'+table(['Relative band','Arbitrum buy','Base buy','Base / Arb buy','Arbitrum sell','Base sell','Base / Arb sell'],summary,r=>['±'+r.band+'%',cell(r.Arbitrumbuy),cell(r.Basebuy),ratio(r.Arbitrumbuy,r.Basebuy),cell(r.Arbitrumsell),cell(r.Basesell),ratio(r.Arbitrumsell,r.Basesell)])+(varying?'<p class="sub"><strong>Coverage changes by band:</strong> fewer modeled pools can cause a smaller observed subtotal at a wider band. Do not interpret that as a decline in actual liquidity.</p>':'')+researchDetails('comparison/network-quote','Gross USD cost and proceeds by network · priced subset',()=>table(['Band','Arbitrum buy cost','Base buy cost','Arbitrum sale proceeds','Base sale proceeds'],summary,r=>['±'+r.band+'%',...['buy','sell'].flatMap(side=>names.map(name=>{const x=r[name+side];return vaultDollar(x.usd)+'<div class="sub">'+x.priced+'/'+x.count+' priced</div>';}))]))+researchDetails('comparison/network-strict','Strict priced target-depth comparison (previous method)',()=>table(['Band','Arbitrum buy','Base buy','Arbitrum sell','Base sell'],dexNetworkDepthSummary(rows,{strict:true}),r=>['±'+r.band+'%',...['buy','sell'].flatMap(side=>names.map(name=>cell(r[name+side])))]))+'<p class="sub">Shared scale within each direction. A bounded tick estimate stops at the first gap or profile boundary; it is not proof of liquidity beyond it. Zero continuous means a verified empty interval at the spot, not zero pool inventory. Unpriced pools contribute native GNS only. Other panels and historical depth retain their strict priced method. Ratios compare observed subtotals, not executable routed liquidity. Liquidity Book lower bounds are incomplete.</p>');
+    return panel('Arbitrum vs Base DEX liquidity depth','Fixed network comparison · each pool’s own spot price · gross modeled amounts before fees, gas and routing. Buy = GNS removed; sell = GNS absorbed. Native GNS depth to the target or nearest verified continuous boundary. Coverage excludes verified empty profiles and constant-product reserves below 0.01 GNS; unresolved pools remain in the denominator. USD marks are optional; missing evidence is not zero.',kpis(...headlines)+legend+'<div class="depth-target-grid">'+['buy','sell'].map(side=>crossVenueDepthChart(summary,side,null,names,'Arbitrum vs Base · DEX only · continuous / bounded bins')).join('')+'</div>'+table(['Relative band','Arbitrum buy','Base buy','Base / Arb buy','Arbitrum sell','Base sell','Base / Arb sell'],summary,r=>['±'+r.band+'%',cell(r.Arbitrumbuy),cell(r.Basebuy),ratio(r.Arbitrumbuy,r.Basebuy),cell(r.Arbitrumsell),cell(r.Basesell),ratio(r.Arbitrumsell,r.Basesell)])+(varying?'<p class="sub"><strong>Coverage changes by band:</strong> fewer modeled pools can cause a smaller observed subtotal at a wider band. Do not interpret that as a decline in actual liquidity.</p>':'')+researchDetails('comparison/network-quote','Gross USD cost and proceeds by network · priced subset',()=>table(['Band','Arbitrum buy cost','Base buy cost','Arbitrum sale proceeds','Base sale proceeds'],summary,r=>['±'+r.band+'%',...['buy','sell'].flatMap(side=>names.map(name=>{const x=r[name+side];return vaultDollar(x.usd)+'<div class="sub">'+x.priced+'/'+x.count+' priced</div>';}))]))+researchDetails('comparison/network-strict','Strict priced target-depth comparison (previous method)',()=>table(['Band','Arbitrum buy','Base buy','Arbitrum sell','Base sell'],dexNetworkDepthSummary(rows,{strict:true}),r=>['±'+r.band+'%',...['buy','sell'].flatMap(side=>names.map(name=>cell(r[name+side])))]))+'<p class="sub">Shared scale within each direction. A bounded tick estimate stops at the first gap or profile boundary; it is not proof of liquidity beyond it. Zero continuous means a verified empty interval at the spot, not zero pool inventory. Unpriced pools contribute native GNS only. Other panels and historical depth retain their strict priced method. Ratios compare observed subtotals, not executable routed liquidity. Liquidity Book lower bounds may use verified bounded bins; zero output reserves or a fully read empty target band are verified zero, not missing liquidity. Positive partial bin inventory is a lower bound, not proof of reaching the target.</p>');
 }
 // Explain exact inclusion decisions for the selected relative band. A partial
 // movement to a gap is separate evidence, never added to strict graph totals.

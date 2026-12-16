@@ -1319,12 +1319,49 @@ function dexStandardDepth(pool,width,side){
 }
 // Relative native-token depth does not require a USD mark. Keep strict
 // target-reaching estimates separate from validated, continuous movement.
+// A discrete LB window can prove zero inventory inside a band or a positive
+// observed lower bound without claiming full-range or target-reaching coverage.
+function dexRelativeBinEvidence(p,target,side){
+    const fail=status=>({status,g:null,q:null,usd:null}),buy=side==='buy',spot=num(p.spot_quote_per_gns),tg=num(p.total_reserve_gns),tq=num(p.total_reserve_quote),active=p.active_bin,step=num(p.bin_step_bps);
+    if(p.status!=='observed_window'||p.reserve_status!=='observed'||!p.block_hash||!Number.isSafeInteger(p.block)||!Number.isInteger(active)||active<=0||active>=2**24-1||!Number.isInteger(step)||step<1||step>10000||!(spot>0&&target>0)||tg===null||tq===null||tg<0||tq<0)return fail('Verified bin and reserve evidence required');
+    if(buy?target<=spot:target>=spot)return fail('Already at or beyond target');
+    const all=new Map(),local=arr(p.bins),sparse=arr(p.sparse_bins_outside_window),rate=Math.log1p(step/10000);let orientation=0;
+    for(const b of [...local,...sparse]){
+        const id=b.bin_id,price=num(b.price_quote_per_gns),g=num(b.gns),q=num(b.quote);
+        if(!Number.isInteger(id)||id<0||id>=2**24||all.has(id)||!(price>0)||g===null||q===null||g<0||q<0)return fail('Invalid bin profile');
+        if(id===active){if(Math.abs(price/spot-1)>1e-10)return fail('Invalid active bin price');}
+        else{const delta=Math.log(price/spot),expected=(id-active)*rate,sign=Math.sign(delta/expected);if(!sign||Math.abs(delta-sign*expected)>1e-8||orientation&&orientation!==sign)return fail('Invalid bin price sequence');orientation=sign;}
+        if(id!==active&&(price<spot&&g>0||price>spot&&q>0))return fail('Invalid bin reserve direction');
+        all.set(id,{price,g,q});
+    }
+    if(!all.has(active))return fail('Active bin unavailable');
+    const values=[...all.values()],sum=k=>values.reduce((n,b)=>n+b[k],0),sg=sum('g'),sq=sum('q'),close=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(Math.abs(a),Math.abs(b));
+    if(!Number.isFinite(sg)||!Number.isFinite(sq)||sg>tg&&!close(sg,tg)||sq>tq&&!close(sq,tq))return fail('Observed bin reserves exceed pool reserves');
+    const full=dexFullRange(p)&&p.full_range_status==='reconciled'&&close(sg,tg)&&close(sq,tq);
+    if(p.window_only===false&&!full)return fail('Bin reserves do not reconcile');
+    if(tg===0&&tq===0)return fail('Empty bin reserves');
+    if((buy?tg:tq)===0)return {status:'Verified zero output reserves',g:0,q:0,usd:null};
+    let covered=full;
+    if(!full&&p.window_only===true&&orientation&&Number.isInteger(p.window_lower_bin)&&Number.isInteger(p.window_upper_bin)){
+        const lo=p.window_lower_bin,hi=p.window_upper_bin,ids=new Set(local.map(b=>b.bin_id));
+        if(lo<=active&&hi>=active&&lo>=0&&hi<2**24&&hi-lo+1===ids.size&&local.every(b=>b.bin_id>=lo&&b.bin_id<=hi)){
+            const a=all.get(lo)?.price,b=all.get(hi)?.price;
+            covered=buy?Math.max(a,b)>=target:Math.min(a,b)<=target;
+        }
+    }
+    let g=0,q=0;
+    for(const b of values){if(buy&&b.price>=spot&&b.price<target){g+=b.g;q+=b.g*b.price;}else if(!buy&&b.price<=spot&&b.price>target){q+=b.q;g+=b.q/b.price;}}
+    if(!Number.isFinite(g)||!Number.isFinite(q))return fail('Invalid modeled bin amount');
+    if(g===0&&!covered)return fail('Bin target outside verified window');
+    return {status:g===0?'Verified zero inside bin band':covered?'Observed bin band':'Partial observed bin lower bound',g,q,usd:null};
+}
 function dexRelativeBoundedDepth(row,width,side){
     const fail=status=>({status,g:null,q:null,usd:null});
     if(row.duplicate||!row.fresh)return fail(row.duplicate?'Duplicate identity':'Stale or missing observation');
     const p=row.source,spot=p.profile_kind==='constant_product'?num(p.total_reserve_quote)/num(p.total_reserve_gns):num(p.spot_quote_per_gns);
     if(!VENUE_DEPTH_BANDS.includes(width)||!['buy','sell'].includes(side)||!(spot>0&&Number.isFinite(spot)))return fail('Missing or invalid spot');
-    const d=dexTargetDepth(p,spot*(1+(side==='buy'?1:-1)*width/100),side,{nativeQuote:true,untilGap:true});
+    const target=spot*(1+(side==='buy'?1:-1)*width/100);let d=dexTargetDepth(p,target,side,{nativeQuote:true,untilGap:true});
+    if(d.g===null&&p.profile_kind==='liquidity_book'&&d.status!=='Empty bin reserves')d=dexRelativeBinEvidence(p,target,side);
     if(d.g===null)return d;
     const mark=dexQuoteMark(p),marked=mark>0&&Number.isFinite(d.q*mark),status=d.status==='Modeled'&&p.profile_kind==='liquidity_book'?'Lower bound':d.status;
     return {...d,status,usd:marked?d.q*mark:null,boundaryUsd:marked&&d.boundaryQuote!==undefined?d.boundaryQuote*mark:null,partial:status!=='Modeled',unpriced:!marked};
