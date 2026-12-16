@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.56';
+const DASHBOARD_VERSION='8.57';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10579,6 +10579,7 @@ const TAB_REQUIRED_FIELDS={
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
     'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
     'sources/collection':[], 'sources/methods':[], 'sources/wallets':[], 'sources/markets':[],
+    'sources/history':['gns_distribution','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','trader_pnl_periods','dex_liquidity_history','dex_event_history','dex_swap_history'],
     'distribution/all':['gns_distribution','delisting_watch'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
     'distribution/cex':['gns_distribution','delisting_watch','dex_liquidity_history'], 'distribution/staking':['gns_distribution'],
     'distribution/hourly':['gns_distribution'], 'distribution/vault':['gns_distribution','vault_coverage_history','vault_hourly_coverage'],
@@ -10607,9 +10608,10 @@ function profileProjection(f,profile){
     if(!overviewProjection(f))return false;
     // These protocol-specific views only consume the Gains row. Peer comparison
     // remains on the full root financials path (including Sources market audit).
-    if(f.scope==='root')return f.key==='financials'&&['trading/overview','trading/financials','trading/history','trading/coverage','trading/positions','trading/open-pnl','trading/settlements','treasury/liquidity','distribution/staking','distribution/hourly'].includes(profile);
+    if(f.scope==='root')return f.key==='financials'&&['trading/overview','trading/financials','trading/history','trading/coverage','trading/positions','trading/open-pnl','trading/settlements','treasury/liquidity','distribution/staking','distribution/hourly','sources/history'].includes(profile);
     if(f.scope!=='aggregates')return false;
     if(profile==='treasury/liquidity')return f.key==='gns_distribution';
+    if(profile==='sources/history')return f.key==='trader_pnl_periods';
     if(profile==='trading/overview')return ['gns_distribution','market_history','free_volume_history','trader_pnl_periods'].includes(f.key);
     if(['trading/financials','trading/history','trading/coverage'].includes(profile))return ['market_history','free_volume_history'].includes(f.key);
     return false;

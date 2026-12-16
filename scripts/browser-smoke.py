@@ -150,8 +150,14 @@ def main():
                         page.locator('[data-timelock-view="active"]').click()
                         expect(page.get_by_role('heading', name='Active governance operations', exact=True)).to_be_visible(timeout=30000)
                     if section == 'sources':
+                        # The collection tab deliberately defers historical data.
+                        # Wait for the requested view, not just the old page content.
                         page.locator('[data-source-view="history"]').click()
-                        expect(page.locator('#content')).to_contain_text('Historical flow coverage')
+                        expect(page).to_have_url(origin + '/#sources/history', timeout=30000)
+                        expect(page.locator('[data-source-view="history"]')).to_have_attribute('aria-pressed', 'true', timeout=60000)
+                        expect(page.get_by_role('heading', name='Historical flow coverage', exact=True)).to_be_visible(timeout=60000)
+                        expect(page.get_by_role('heading', name='Historical retrieval statistics', exact=True)).to_be_visible()
+                        expect(page.get_by_role('heading', name='Collection status', exact=True)).to_have_count(0)
                 page.locator('#theme').click()
                 page.set_viewport_size({'width': 390, 'height': 844})
                 page.locator('#navToggle').click()

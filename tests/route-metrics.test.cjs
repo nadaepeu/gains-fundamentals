@@ -83,6 +83,10 @@ const run=s=>vm.runInContext(s,ctx);
  assert.equal(run('profileProjection({scope:"aggregates",key:"gns_distribution",overview_v1:{dex_principal_inventory:{}}},"treasury/liquidity")'),true);
  assert.equal(run('profileProjection({scope:"aggregates",key:"gns_distribution",overview_v1:{}},"treasury/liquidity")'),false);
  assert.equal(run('profileProjection({scope:"aggregates",key:"gns_distribution",overview_v1:{dex_principal_inventory:{}}},"distribution/dex")'),false);
+ // Historical coverage must retain its evidence and not hydrate unrelated research.
+ for(const key of ['gns_distribution','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','dex_liquidity_history','dex_event_history','dex_swap_history'])assert.equal(run(`mayDeferMetrics({scope:"aggregates",key:${JSON.stringify(key)}},"sources/history",full)`),false,key);
+ for(const key of ['delisting_watch','position_risk','daily_pair_volume','pol_depth','expanded_pol_history','news'])assert.equal(run(`mayDeferMetrics({scope:"aggregates",key:${JSON.stringify(key)}},"sources/history",full)`),true,key);
+ assert.equal(run('profileProjection(settlementField,"sources/history")'),true);
  // Lightweight Sources tabs must not require unrelated governance archives.
  for(const view of ['collection','methods','wallets','markets']){ctx.view=view;run('setViewState("sources",view)');assert.equal(run('routeNeedsArchive("sources")'),false);}
  for(const view of ['history','monitoring','governance']){ctx.view=view;run('setViewState("sources",view)');assert.equal(run('routeNeedsArchive("sources")'),true);}
