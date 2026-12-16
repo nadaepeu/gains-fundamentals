@@ -666,3 +666,9 @@
 - 8.78: Sources / Network performance experimental methodology, five-minute local samples with hourly publication, separate EVM vs native public API histories and coverage; MegaETH included, ATLAS and active account tests explicitly pending. Historical development-fund screenshot-derived labels separate from team confirmation and custody totals; separate governance and development receipt headlines.
 
 - v8.79: historical development fund balances and downstream Polygon DAI recipient/monthly ledger, internal flows separated from onward transfers. No individual compensation inference.
+
+- v8.80: dedicated Network benchmarks route; five-minute trend graphs, same-metric historical charts, and zero-delta settlement valuation explanation.
+
+- v8.81: dedicated benchmark route regression gate, historical reliability and HyperCore public-feed measurement charts.
+
+- v8.82: explicit benchmark control redraws bypass focused-input background-refresh deferral; retain automatic refresh protection and test cross-system metric transitions in Chromium.

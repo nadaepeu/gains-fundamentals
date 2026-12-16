@@ -11,11 +11,11 @@ vm.runInContext('data=validate(JSON.parse(JSON.stringify(snapshot)))',ctx);
 const run=s=>vm.runInContext(s,ctx), count=(s,r)=>(s.match(r)||[]).length;
 const indexMarkup=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 assert.equal(count(indexMarkup,/class="nav-group"/g),4);assert.match(indexMarkup,/aria-label="Governance and news"/);assert.match(indexMarkup,/<a href="#news">News &amp; releases<\/a>/);assert.match(indexMarkup,/id="navToggle" aria-controls="nav" aria-expanded="false"/);
-assert.equal(count(indexMarkup,/<a href="#(?:overview|treasury|supply|distribution|vaults|trading|markets|history|news|timelocks|sources)">/g),11);
+assert.equal(count(indexMarkup,/<a href="#(?:overview|treasury|supply|distribution|vaults|trading|markets|history|news|timelocks|sources|network-benchmarks)">/g),12);
 assert.match(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS')`),/data-point="2026-12-07 · 12 GNS"/);
 assert.ok(run(`pointAttrs(Date.parse('2026-12-07T17:00:00Z'),'12 GNS','',true)`).includes(`data-point="${run(`localTimestamp("2026-12-07T17:00:00Z")`)} · 12 GNS"`));
 assert.match(run(`pointAttrs(Date.parse('2026-12-07'),'12 GNS','CEX wallets')`),/data-point="2026-12-07 · CEX wallets · 12 GNS"/);
-for(const page of ['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources']){
+for(const page of ['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources','network-benchmarks']){
  const html=run(`renderPage('${page}')`); assert.ok(html.includes('<h1>'),page);assert.ok(!html.includes('>undefined<'),page);
  assert.equal(count(html,/id="page-data-health"/g),1,page);assert.equal(count(html,/data-page-health>/g),1,page);
  assert.ok(html.indexOf('data-page-health>')<html.indexOf('id="page-data-health"'),page);assert.ok(html.endsWith('</div></details>'),page);
@@ -818,6 +818,6 @@ console.log('Separate Treasury/POL and Staking/markets navigation: old deep link
 
 })().catch(e=>{console.error(e);process.exitCode=1});
 
-assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]), ["overview","trading","markets","treasury","vaults","supply","distribution","timelocks","news","history","sources"]);
+assert.deepEqual([...fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m=>m[1]), ["overview","trading","markets","network-benchmarks","treasury","vaults","supply","distribution","timelocks","news","history","sources"]);
 
 assert.ok(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').includes('href="#history">On-chain history</a>'));

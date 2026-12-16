@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#network-benchmarks'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={observed_at:'2026-12-16T18:00:00Z',aggregates:{network_performance:{schema:1,experiment:'passive-network-read-v1',interval_seconds:300,block_span:128,chains:Object.keys(networkExperimentNames),through:'2026-12-16T18:00:00Z',windows:{'1h':[]},recent:[{chain:'base',day:'2026-12-16T17:30:00Z',rpc_ms:150},{chain:'base',day:'2026-12-16T17:35:00Z',rpc_ms:160},{chain:'base',day:'2026-12-16T17:40:00Z',rpc_ms:null},{chain:'base',day:'2026-12-16T17:45:00Z',rpc_ms:170}],latest:[],hourly:[],daily:[]}}}`);
+assert.equal(run(`parseViewHash('#sources/performance').route`),'network-benchmarks');
+assert.equal(run(`parseViewHash('#network-benchmarks').route`),'network-benchmarks');
+assert.equal(run(`typeof renderers['network-benchmarks']`),'function');
+assert.match(fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),/<a href="#network-benchmarks">Network benchmarks<\/a>/);
+const html=run('networkBenchmarkPage()');assert.match(html,/Historical comparison/);assert.match(html,/Five-minute observations/);assert.match(html,/1 missing slot/);assert.match(html,/17:35:00.000Z/);assert.match(html,/Sonic/);assert.match(html,/Adapter pending/);
+assert.equal(run(`(chart('Gap test',[{day:'2026-12-16T17:30:00Z',value:1},{day:'2026-12-16T17:35:00Z',value:2},{day:'2026-12-16T17:45:00Z',value:3}],'value',networkExperimentFormat,null,300000).match(/<line x1=/g)||[]).length`),1);
+console.log('Dedicated benchmark route, five-minute graph, gaps and comparison passed.');

@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.79';
+const DASHBOARD_VERSION='8.82';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -35,7 +35,7 @@ let marketView='summary', marketCohort='all', marketPeer='hyperliquid-perps', ma
 let treasuryResearchChoice='';
 let data=null, local=false, selectedChain='all', period='7d', benchmark='perp-fees', assetFilter='all', venueFilter='peers', valuationPeriod='7d', tierAsset='BTC', executionUnit='usd', executionBasis='open', fundingSide='long', fundingHours='24', executionHistoryPeriod='30', executionHistoryVenue='gains', executionCompareVenue='hyperliquid', tierNotional='1000', tierLeverage='10', newsPeriod='7d', ocHistoryPeriod='all', vaultEventKind='all', rewardPeriod='1d', yieldPeriod='7d', distributionPeriod='30d', spotOverviewBand='2', venueHistoryPeriod='30', spotVolumePeriod='30', spotExecutionPeriod='30', spotExecutionSize='10000', spotExecutionSide='buy', spotVolumeMarket='', cexCandleMarket='', distributionView='all', assetsPeriod='30d', operatingPeriod='30d', operatingSeries='all', objectUrl=null;
 const cleanText=v=>redactIpText(v).replace(/\s*;\s*/g,'. ').replace(/\. ([a-z])/g,(_,c)=>'. '+c.toUpperCase()).replace(/\bggns\b/gi,'gGNS');
-const pages=['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources'];
+const pages=['overview','treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources','network-benchmarks'];
 const head=(title,sub)=>`<div class="pagehead"><div><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div></div>`;
 const info=t=>t?`<button type="button" class="info" data-info="${esc(t)}" aria-label="Metric explanation">i</button>`:'';
 const tone=(v,higher=true)=>num(v)===null||Number(v)===0?'':(Number(v)>0)===higher?' metric-good':' metric-bad';

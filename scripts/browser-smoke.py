@@ -38,7 +38,7 @@ def main():
                 page.goto(origin + '/#overview', wait_until='domcontentloaded')
                 expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#overview', timeout=30000)
                 page.locator('#autoRefresh').click()
-                for section in ['treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources','overview']:
+                for section in ['treasury','supply','distribution','vaults','trading','history','markets','news','timelocks','sources','network-benchmarks','overview']:
                     page.locator(f'#nav a[href="#{section}"]').click()
                     expect(page).to_have_url(re.compile(re.escape(origin + '/#' + section) + r'(?:$|[/?])'), timeout=60000)
                     expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#' + section, timeout=60000)
@@ -161,6 +161,21 @@ def main():
                         expect(page.locator('[data-timelock-view="contests"]')).to_have_attribute('aria-pressed', 'true')
                         page.locator('[data-timelock-view="active"]').click()
                         expect(page.get_by_role('heading', name='Active governance operations', exact=True)).to_be_visible(timeout=30000)
+                    if section == 'network-benchmarks':
+                        expect(page.locator('#content')).to_contain_text('Experimental read-only network and venue measurements')
+                        expect(page.locator('#networkExperimentPeriod')).to_have_value('1h')
+                        page.locator('#networkExperimentPeriod').select_option('7d')
+                        expect(page.locator('#networkExperimentPeriod')).to_have_value('7d')
+                        page.locator('#networkExperimentChoice').select_option('hypercore')
+                        expect(page.locator('#networkExperimentMetric')).to_have_value('api_ms')
+                        expect(page.locator('#networkExperimentChoice')).to_have_value('hypercore')
+                        expect(page.locator('#content')).to_contain_text('Historical comparison · Public BTC book response')
+                        page.locator('#networkExperimentMetric').select_option('ws_gap_ms')
+                        expect(page.locator('#networkExperimentMetric')).to_have_value('ws_gap_ms')
+                        expect(page.get_by_text('HyperCore · WS observed update interval', exact=True)).to_be_visible()
+                        page.locator('#networkExperimentChoice').select_option('base')
+                        expect(page.locator('#networkExperimentMetric')).to_have_value('rpc_ms')
+                        expect(page.locator('#content')).to_contain_text('Historical comparison · RPC read response')
                     if section == 'sources':
                         # The collection tab deliberately defers historical data.
                         # Wait for the requested view, not just the old page content.
@@ -178,7 +193,7 @@ def main():
                 expect(page.locator('#navToggle')).to_have_attribute('aria-expanded', 'false')
                 expect(page.locator('#nav a[aria-current=page]')).to_have_attribute('href', '#supply', timeout=60000)
                 assert not errors, '\n'.join(errors)
-                print('Chromium: all eleven routes, legacy scenarios, ranking scale toggle, theme and mobile navigation passed.')
+                print('Chromium: all twelve routes, legacy scenarios, ranking scale toggle, theme and mobile navigation passed.')
             except Exception:
                 # Preserve the state of the failing navigation rather than just the assertion.
                 if 'page' in locals():
