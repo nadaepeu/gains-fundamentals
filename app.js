@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.47';
+const DASHBOARD_VERSION='8.48';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -8641,7 +8641,7 @@ function collectionRuntimePanel(){
 }
 function publicationTransferPanel(){
     const disk=diskCacheDiagnostics(),r=renderTimingSummary(),t=publicationTransferStats(),size=v=>v===null?'—':fmt(v/1000000,2)+' MB';
-    return panel('Publication transfer diagnostics','Logical JSON remains checksum verified; immutable gzip chunks are reused by the browser. Resource Timing transfer sizes may be zero for cached responses. Compressed payload counts are not total HTTP wire bytes.',kpis(kpi('Logical publication',size(t.logical||null)),kpi('Unique compressed chunks',size(t.compressed),t.chunks+' chunks'),kpi('Resource Timing transfer',size(t.resourceTransfer),t.requests+' recorded requests'),kpi('Compressed responses',size(t.networkBytes)),kpi('Verified disk reuse',size(t.cacheBytes)),kpi('Decoded logical data',size(t.logicalBytes)),kpi('Raw fallbacks',fmt(t.rawFallbacks,0)),kpi('Worker chunks decoded',fmt(t.workerChunks,0)),kpi('Verified cache hits',fmt(disk.hits,0),disk.misses+' misses · '+disk.invalid+' invalid entries'),kpi('Pending cache writes',fmt(disk.pending,0),size(disk.pendingBytes)+(disk.disabled?' · timed out / disabled':'')),kpi('Previous render',r.last===null?'—':fmt(r.last,1)+' ms','Synchronous DOM work; excludes paint'),kpi('Median render',r.median===null?'—':fmt(r.median,1)+' ms',r.count+' recent renders in this tab')));
+    return panel('Publication transfer diagnostics','Logical JSON remains checksum verified; immutable gzip chunks are reused by the browser. Resource Timing transfer sizes may be zero for cached responses. Compressed payload counts are not total HTTP wire bytes.',kpis(kpi('Logical publication',size(t.logical||null)),kpi('Unique compressed chunks',size(t.compressed),t.chunks+' chunks'),kpi('Resource Timing transfer',size(t.resourceTransfer),t.requests+' recorded requests'),kpi('Compressed responses',size(t.networkBytes)),kpi('Verified disk reuse',size(t.cacheBytes)),kpi('Decoded logical data',size(t.logicalBytes)),kpi('Raw fallbacks',fmt(t.rawFallbacks,0)),kpi('Worker chunks decoded',fmt(t.workerChunks,0)),kpi('Verified cache hits',fmt(disk.hits,0),disk.misses+' misses · '+disk.invalid+' invalid entries'),kpi('Pending cache writes',fmt(disk.pending,0),size(disk.pendingBytes)+(disk.disabled?' · timed out / disabled':'')),kpi('Logical text cache',size(publicTextCacheBytes()),publicResponseCache.size+' entries · conservative string estimate'),kpi('Previous render',r.last===null?'—':fmt(r.last,1)+' ms','Synchronous DOM work; excludes paint'),kpi('Median render',r.median===null?'—':fmt(r.median,1)+' ms',r.count+' recent renders in this tab')));
 }
 function validPoolUniverseComparison(p){
     const validIds=v=>Array.isArray(v)&&v.every(k=>typeof k==='string'&&/^(arbitrum|base|polygon|megaeth|apechain)\/0x[0-9a-f]{40}$/.test(k))&&new Set(v).size===v.length;
@@ -10337,7 +10337,17 @@ async function storeDiskPublic(hash,bytes,raw,binary=false){
     diskPending.set(identity,write);diskWrites=write;
     return write;
 }
-function rememberPublicText(file,raw,hash){publicResponseCache.delete(file);publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});while(publicResponseCache.size>6)publicResponseCache.delete(publicResponseCache.keys().next().value);}
+// Bound retained logical strings by a conservative UTF-16 size estimate as
+// well as entry count. Large archives remain available, but are not duplicated
+// in the logical response cache (verified disk chunks remain reusable).
+const PUBLIC_TEXT_CACHE_LIMIT=16000000;
+function publicTextCacheBytes(){return [...publicResponseCache.values()].reduce((n,r)=>n+2*r.text.length,0);}
+function rememberPublicText(file,raw,hash){
+    publicResponseCache.delete(file);
+    if(2*raw.length>PUBLIC_TEXT_CACHE_LIMIT)return;
+    while(publicResponseCache.size>=6||publicTextCacheBytes()+2*raw.length>PUBLIC_TEXT_CACHE_LIMIT)publicResponseCache.delete(publicResponseCache.keys().next().value);
+    publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});
+}
 // Immutable gzip chunks are optional; raw JSON URLs are kept by the Pages build.
 // Every compressed chunk and the reassembled logical file have independent hashes.
 const PUBLIC_TRANSPORT_SCHEMA = 1;

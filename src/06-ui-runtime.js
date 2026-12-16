@@ -435,7 +435,17 @@ async function storeDiskPublic(hash,bytes,raw,binary=false){
     diskPending.set(identity,write);diskWrites=write;
     return write;
 }
-function rememberPublicText(file,raw,hash){publicResponseCache.delete(file);publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});while(publicResponseCache.size>6)publicResponseCache.delete(publicResponseCache.keys().next().value);}
+// Bound retained logical strings by a conservative UTF-16 size estimate as
+// well as entry count. Large archives remain available, but are not duplicated
+// in the logical response cache (verified disk chunks remain reusable).
+const PUBLIC_TEXT_CACHE_LIMIT=16000000;
+function publicTextCacheBytes(){return [...publicResponseCache.values()].reduce((n,r)=>n+2*r.text.length,0);}
+function rememberPublicText(file,raw,hash){
+    publicResponseCache.delete(file);
+    if(2*raw.length>PUBLIC_TEXT_CACHE_LIMIT)return;
+    while(publicResponseCache.size>=6||publicTextCacheBytes()+2*raw.length>PUBLIC_TEXT_CACHE_LIMIT)publicResponseCache.delete(publicResponseCache.keys().next().value);
+    publicResponseCache.set(file,{text:raw,sha256:hash,checkedAt:Date.now()});
+}
 // Immutable gzip chunks are optional; raw JSON URLs are kept by the Pages build.
 // Every compressed chunk and the reassembled logical file have independent hashes.
 const PUBLIC_TRANSPORT_SCHEMA = 1;

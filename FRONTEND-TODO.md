@@ -602,3 +602,5 @@
 - v8.46: Reuse validated calendar settlement and GNS/financial projections on Trading Overview; narrow financials and coverage profiles. Preserve full position and settlement evidence and hydrate on navigation. POL full distribution retained pending targeted projection.
 
 - [x] v8.47: Display verified Base POL position principal and range breakdown without adding to totals. Live deployment pending.
+
+- [x] v8.48: Bound logical browser text cache by conservative string size and report usage in Sources. Live deployment pending.
