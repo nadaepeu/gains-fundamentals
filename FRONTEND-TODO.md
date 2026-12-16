@@ -651,3 +651,6 @@
 - [x] v8.69: equal-quantity buy comparison using exact-output GNS quotes (100/1,000/10,000), returned CEX asks from Monitor 0.7.551+, existing pinned DEX simulations, explicit network and aggregate lowest observed priced cost, native units, complete-fill and freshness guards.
 
 - [x] v8.70: identical 100/1,000/10,000 GNS sell ladder and historical exact-quantity buy/sell costs by network and global CEX, fixed latest priced-full venue cohorts, original USD-target comparison retained in details. Daily recovery via Monitor 0.7.552+; no missing-value interpolation.
+- [x] v8.71: retired Base POL NFT coverage, verified native closed fee-event subtotal, burn explorer links and retained event totals; not wallet receipts.
+- [x] v8.72: wallet-wide Base POL stock and repositioning timeline across changing NFT cohorts, separate from fixed-cohort APR.
+- [x] v8.73: group validated recent current/retired POL manager logs by transaction, with native added/removed/collected amounts and BaseScan links; no inferred reinvestment.

@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#treasury/liquidity'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx),json=s=>JSON.parse(run('JSON.stringify('+s+')'));
+const h='0x'+'a'.repeat(64),tx='0x'+'b'.repeat(64),pool='0x'+'1'.repeat(40),row={id:'7',status:'observed',start:10,end:100,end_hash:h,totals:{IncreaseLiquidity:{count:0,gns:'0',usdc:'0'},DecreaseLiquidity:{count:1,gns:'2',usdc:'3'},Collect:{count:0,gns:'0',usdc:'0'},Transfer:{count:0,gns:null,usdc:null}}};
+const event={id:'7',kind:'DecreaseLiquidity',block:100,block_hash:h,tx_hash:tx,log_index:0,gns_raw:'2000000000000000000',usdc_raw:'3000000'};
+ctx.h={rows:[row]};ctx.feed={recent_events:[event],omitted_events:0};ctx.current={events:[{...event,id:'9',kind:'IncreaseLiquidity',log_index:1}],omitted:0};
+assert.ok(run('basePolRetiredEvents(h,feed)'));const t=json('basePolTransactionGroups(current,basePolRetiredEvents(h,feed))')[0];assert.deepEqual(t.ids,['7','9']);assert.equal(t.amounts.DecreaseLiquidity.gns,'2.000000000000000000');assert.equal(t.amounts.IncreaseLiquidity.usdc,'3.000000');assert.equal(t.amounts.Collect,null);assert.equal(t.logs,2);
+ctx.feed.recent_events[0].gns_raw='1';assert.equal(run('basePolRetiredEvents(h,feed)'),null);ctx.feed.recent_events[0].gns_raw='2000000000000000000';ctx.current.events[0].log_index=0;assert.equal(run('basePolTransactionGroups(current,basePolRetiredEvents(h,feed))'),null);ctx.current.events[0].log_index=1;ctx.current.events[0].block=99;assert.equal(run('basePolTransactionGroups(current,basePolRetiredEvents(h,feed))'),null);
+console.log('Retired event validation, exact grouped native amounts, missing event kind and conflicting transaction checks passed.');
