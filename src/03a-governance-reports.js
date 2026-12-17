@@ -1038,6 +1038,79 @@ function confirmedRoleTransferPanel(rows){
         (groups.length?table(['Network','From role','To role','Asset','Native turnover','Logs','Transactions'],groups,g=>[esc(chain(g.chain)),esc(g.from),esc(g.to),flowAssetCell(g),g.decimals.size===1?vaultAmount(signedWalletRawUnits(g.raw.toString(),[...g.decimals][0])):'—',fmt(g.rows.length,0),fmt(g.txs.size,0)]):'<p class="sub">No matching supported logs retained for this selection. Not evidence of zero historical transfers.</p>')+
         (detail.length?'<details class="holdings-detail"><summary>Recent transaction evidence ('+Math.min(detail.length,50)+' / '+detail.length+' logs)</summary>'+table(['Time','Network','From role','To role','Asset','Amount','Transaction'],detail.slice(0,50),r=>[esc(dt(new Date(r.timestamp*1000).toISOString())),esc(chain(r.chain)),esc(r.fromRole),esc(r.toRole),flowAssetCell(r),vaultAmount(signedWalletRawUnits(r.raw,r.decimals)),txLink(r.chain,r.transaction)])+'</details>':'')+'<p class="sub">Only confirmed role endpoints in the existing archive; the two unconfirmed wallets are not added as tracked owners. No independent new wallet scans, inferred common control, or payment-purpose classification.</p>');
 }
+function treasuryWalletFlowIntervals(report,chainFilter,include){
+    const assets=new Map();
+    const unsigned=value=>typeof value==='string'&&/^\d{1,100}$/.test(value);
+    for(const interval of arr(report?.intervals)){
+        const wallet=addressKey(interval.wallet),blocks=arr(interval.blocks),times=arr(interval.block_times);
+        if(!wallet||!['treasury','operating'].includes(interval.role)||
+            (chainFilter!=='all'&&interval.chain!==chainFilter)||blocks.length!==2||times.length!==2||
+            ![...blocks,...times].every(Number.isSafeInteger)||blocks[0]<1||blocks[1]<blocks[0]||
+            times[0]<1||times[1]<=times[0]||times[1]>253402300799)continue;
+        const day=timestamp=>new Date(timestamp*1000).toISOString().slice(0,10);
+        if(!include(day(times[0]),day(times[1])))continue;
+        const balances=arr(interval.balance_reconciliation);
+        for(const row of balances){
+            const token=addressKey(row?.token);
+            const identity={chain:interval.chain,wallet,role:interval.role,token};
+            const decimals=row?.decimals;
+            if(!token||!walletKnownToken(identity)||
+                balances.filter(balance=>addressKey(balance?.token)===token).length!==1||
+                !Number.isInteger(decimals)||decimals<0||decimals>36||
+                ![row.opening_raw,row.closing_raw].every(unsigned))continue;
+            const key=JSON.stringify([interval.chain,wallet,interval.role,token,decimals]);
+            const opening=BigInt(row.opening_raw),closing=BigInt(row.closing_raw);
+            const conflict=row.status==='conflicting_transfers';
+            const amounts=[row.inflow_raw,row.outflow_raw].every(unsigned);
+            if(!amounts&&!conflict)continue;
+            const received=amounts?BigInt(row.inflow_raw):null,sent=amounts?BigInt(row.outflow_raw):null;
+            const residual=amounts?closing-opening-received+sent:null;
+            const both=interval.incoming_complete===true&&interval.outgoing_complete===true&&row.both_directions_scanned===true;
+            const status=conflict?'Conflicting logs':!both?'Partial scan':residual!==0n?'Balance difference':'Reconciled';
+            const item={...identity,decimals,opening,closing,received,sent,residual,status,
+                first:blocks[0],last:blocks[1],start:times[0],end:times[1],count:1};
+            if(!assets.has(key))assets.set(key,[]);
+            assets.get(key).push(item);
+        }
+    }
+    const result=[];
+    for(const rows of assets.values()){
+        rows.sort((a,b)=>b.last-a.last||b.first-a.first);
+        const [latest,...older]=rows;
+        if(older[0]?.last===latest.last)continue;
+        const rolled={...latest};
+        if(rolled.status==='Reconciled'){
+            for(const prior of older){
+                if(prior.last>=rolled.first||prior.last<rolled.first-1)break;
+                if(prior.status!=='Reconciled'||prior.closing!==rolled.opening||prior.end!==rolled.start)break;
+                rolled.first=prior.first;
+                rolled.start=prior.start;
+                rolled.opening=prior.opening;
+                rolled.received+=prior.received;
+                rolled.sent+=prior.sent;
+                rolled.count++;
+            }
+        }
+        result.push(rolled);
+    }
+    return result.sort((a,b)=>b.end-a.end||a.chain.localeCompare(b.chain));
+}
+function treasuryWalletFlowPanel(report,activePeriod){
+    const include=(start,end)=>(!dailyMovementFrom||start>=dailyMovementFrom)&&
+        (!dailyMovementTo||end<=dailyMovementTo)&&
+        (!report.archive_month||end.startsWith(report.archive_month))&&
+        (activePeriod==='all'||movementBucket(end,dailyMovementGroup)===activePeriod);
+    const rows=treasuryWalletFlowIntervals(report,selectedChain,include);
+    const time=stamp=>new Date(stamp*1000).toISOString().slice(0,16).replace('T',' ');
+    const amount=(raw,d)=>raw===null?'—':vaultAmount(signedWalletRawUnits(raw.toString(),d));
+    return researchDetails('treasury/audited-wallet-flows','Audited wallet inflows and outflows',()=>
+        '<p class="sub">Latest retained interval per wallet and token. Adjacent reconciled intervals are joined when their block times and boundary balances agree. Amounts are native ERC-20 units and include transfers between treasury accounts.</p>'+
+        (rows.length?table(['Account','Asset','Interval (UTC)','Scans','Opening','Inflow','Outflow','Closing','Residual','Status'],rows,r=>[
+            esc(chain(r.chain)+' · '+(r.role==='treasury'?'DAO treasury':'Operating wallet'))+' '+auditAddr(r.chain,r.wallet),
+            flowAssetCell(r),time(r.start)+' → '+time(r.end),String(r.count),
+            ...['opening','received','sent','closing','residual'].map(key=>amount(r[key],r.decimals)),r.status]):
+            '<p class="empty">Audited gross flows are unavailable for this selection. New governance audits include opening and closing balances.</p>'));
+}
 function dailyMovementPanel(role,view='legacy'){
     const report=dailyGovernance, staking=role==='staking', title=staking?'Staking contract movements':view==='compensation'?'Previous team':view==='external'?'Operational costs':view==='ledger'?'Wallet transactions':'Wallet activity';
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
@@ -1062,7 +1135,7 @@ function dailyMovementPanel(role,view='legacy'){
         const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
         const selected=outgoing.filter(choose);
         if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+previousTeamWalletPanel(protocolFlowSummary(report,selected))+ocTeamFundingPanel(report,selected,r=>inRange(r)&&choose(r)&&(!report.archive_month||r.day.startsWith(report.archive_month)))+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
-        return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?operationalCoveragePanel(report)+protocolFlowPanel(report,selected,day,true):confirmedRoleTransferPanel(selected)+walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
+        return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?operationalCoveragePanel(report)+protocolFlowPanel(report,selected,day,true):confirmedRoleTransferPanel(selected)+treasuryWalletFlowPanel(report,day)+walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
     }
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup);
     const events=report.events.filter(r=>scope(r)&&inRange(r)&&choose(r)).slice(0,200);
