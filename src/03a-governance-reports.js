@@ -661,6 +661,34 @@ function developmentFundFlowPanel(){
         '<details class="holdings-detail"><summary>Recent transfer evidence ('+e.transactions.length+' logs)</summary>'+table(['Time','From','To','DAI','Transaction'],e.transactions,r=>[esc(dt(r.timestamp*1000)),addr(r.sender),addr(r.receiver),raw(r.dai_raw),txLink('polygon',r.transaction)])+'<p class="sub">'+fmt(e.omitted_transactions,0)+' earlier logs retained locally.</p></details>');
 }
 function teamWalletName(address){return historicalDevelopmentRole(address)||(address===SEB_ASSOCIATED_ADDRESS?'Seb-associated · operator supplied':'Other configured wallet · attribution unverified');}
+function teamAddressOverview(visible){
+    const rows=visible.filter(x=>x.wallet===SEB_ASSOCIATED_ADDRESS);
+    if(!rows.length)return '';
+    const values=rows.map(({network,assets,valid,r})=>{
+        const sum=match=>{
+            const amounts=assets.filter(match).map(a=>a[2]);
+            return amounts.length&&amounts.every(v=>v!==null)?amounts.reduce((n,v)=>n+Number(v),0):null;
+        };
+        const liquid=sum(a=>a[0]==='GNS'&&a[3]==='liquid'),staked=sum(a=>a[3]==='Staking principal'&&a[0]==='Staked GNS');
+        const stable=assets.filter(a=>['USDC','DAI','USDT','USDT0'].includes(a[0])&&a[3]==='liquid'&&Number(a[2])>0);
+        return {network,liquid,staked,stable,native:assets[0]?.[2],status:valid?r.status:'Unavailable'};
+    });
+    const subtotal=k=>{
+        const known=values.map(x=>x[k]).filter(Number.isFinite);
+        return known.length?known.reduce((a,b)=>a+b,0):null;
+    };
+    const liquid=subtotal('liquid'),staked=subtotal('staked'),total=liquid!==null&&staked!==null?liquid+staked:null;
+    const safe=a().supply_audit?.ape_safe,owners=arr(safe?.owners).map(addressKey);
+    const signer=['all','apechain'].includes(selectedChain)&&safe?.status==='safe_interface_observed'&&owners.includes(SEB_ASSOCIATED_ADDRESS)&&owners.every(Boolean)&&new Set(owners).size===owners.length&&Number.isInteger(safe.threshold)&&safe.threshold>0&&safe.threshold<=owners.length;
+    return '<h3>Seb-associated address · observed balances</h3>'+
+        kpis(tokenKpi('Liquid GNS',liquid),tokenKpi('Staked GNS',staked),tokenKpi('Observed GNS subtotal',total,'Liquid plus staking principal'))+
+        table(['Network','Liquid GNS','Staked GNS','Native','Positive stablecoin balances','Read'],values,x=>[
+            esc(chain(x.network)),vaultAmount(x.liquid),vaultAmount(x.staked),
+            vaultAmount(x.native??null,({polygon:'POL',apechain:'APE'})[x.network]||'ETH'),
+            x.stable.map(a=>vaultAmount(a[2],a[0])).join('<br>')||'—',esc(x.status)])+
+        '<p class="sub">Selected networks only. Subtotals include available reads. A dash means no value shown. Vault shares and Safe holdings are excluded.</p>'+
+        (signer?'<p class="sub">ApeChain Safe signer · '+safe.threshold+' of '+owners.length+' signatures required.</p>':'');
+}
 function teamWalletBalancesPanel(){
     const source=a().team_wallets, rows=arr(source?.rows), end=Date.parse(data.observed_at)/1000;
     const amount=v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
@@ -684,8 +712,9 @@ function teamWalletBalancesPanel(){
     return panel('Configured team wallet balances','Current configured-asset observations only. Operator attribution is not verified beneficial ownership; balances are not compensation or DAO assets.',
         (!accounts.length?callout('Team wallet balances not yet available. Requires monitor 0.7.384 or later and a fresh publication.'):'')+
         kpis(kpi('Configured addresses',accounts.length?fmt(new Set(accounts.map(x=>x.wallet)).size,0):'—'),kpi('Network reads in selection',visible.length?fmt(visible.filter(x=>x.valid).length,0)+' / '+visible.length:'—','Includes partial reads'))+
+        teamAddressOverview(visible)+
         visible.sort((a,b)=>Number(b.wallet===SEB_ASSOCIATED_ADDRESS)-Number(a.wallet===SEB_ASSOCIATED_ADDRESS)||a.wallet.localeCompare(b.wallet)||a.network.localeCompare(b.network)).map(x=>'<details class="holdings-detail"'+(selectedChain!=='all'?' open':'')+'><summary>'+esc(teamWalletName(x.wallet)+' · '+chain(x.network)+' · '+x.wallet.slice(0,8)+'…'+x.wallet.slice(-4)+' · '+(x.valid?x.r.status:'Unavailable'))+'</summary><p class="sub">'+link(explorers[x.network]+'/address/'+x.wallet,x.wallet)+' · '+esc(x.valid?x.r.status:'Unavailable / invalid pin')+' · '+esc(x.valid?dt(x.r.timestamp*1000):'—')+'</p>'+ (x.valid?table(['Asset','Contract','Balance','Type'],x.assets,r=>[esc(r[0]),r[1]?link(explorers[x.network]+'/address/'+r[1],r[1]):'—',vaultAmount(r[2]),esc(r[3])]):callout('No usable pinned balance. Missing is not zero.'))+'</details>').join('')+
-        '<p class="sub">Native, liquid token, vault share and staking balances are not summed together. Historical balances and compensation reconciliation are not supplied by this dataset.</p>');
+        '<p class="sub">Open each wallet for token and staking contracts. Historical balances and compensation reconciliation are not supplied by this dataset.</p>');
 }
 function previousTeamWalletPanel(s){
     const groups=operationalRecipientGroups(s.verified.filter(r=>BigInt(r.raw)>0n),s.value);

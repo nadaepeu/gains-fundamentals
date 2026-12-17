@@ -32,6 +32,9 @@ vm.runInContext(`(()=>{
  check(r.identified===6&&r.excluded===3&&r.total===3&&r.count===2&&r.limited===1&&r.priced===1&&r.unpriced===1,'coverage accounting');
  check(near(r.gns,d.g+noMark.g)&&near(r.usd,d.usd),'only priced subset USD');
  check(strict.gns===null&&strict.total===6,'strict remains separate');
+ const live=liveDepthSummary(rows).at(-1).DEXbuy;
+ check(near(live.gns,r.gns)&&near(live.usd,r.usd)&&live.limited===1&&live.total===3,'live and network coverage agree');
+ for(const side of ['buy','sell']){const amounts=liveDepthSummary([row(p)]).map(x=>x['DEX'+side].gns);check(amounts.every((v,i)=>v>0&&(!i||v>=amounts[i-1])),'gap preserves continuous '+side+' depth');}
  check(dexDepthPoolEvidencePanel(rows,25).includes('Verified empty tick profile'),'exclusion rendered');
 })()`,ctx);
 console.log('Continuous depth, unpriced native amounts, empty/dust classification, unresolved denominator and strict compatibility passed.');

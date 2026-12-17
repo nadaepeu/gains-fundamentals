@@ -1392,7 +1392,7 @@ function uniqueSpotObservations(rows,key,fields){
 }
 function observedSpotSum(rows,get){const values=rows.map(get).map(num).filter(v=>v!==null&&v>=0);return {value:values.length?sum(...values):null,read:values.length,total:rows.length};}
 function spotCustodySummary(rows){return observedSpotSum(uniqueSpotObservations(rows,r=>r.chain&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null,['balance_gns','status']),r=>r.status==='balance_read'?r.balance_gns:null);}
-function spotSummaryDepth(selected){return crossVenueDepthSummary(crossVenueDepthRows(arr(a().gns_distribution?.exchange_depth?.rows),dexPoolProfiles(rs=>dexScope(rs,selected)),Date.parse(data.observed_at),Date.parse(data.completed_at||data.observed_at))).find(r=>r.band===2);}
+function spotSummaryDepth(selected){return liveDepthSummary(crossVenueDepthRows(arr(a().gns_distribution?.exchange_depth?.rows),dexPoolProfiles(rs=>dexScope(rs,selected)),Date.parse(data.observed_at),Date.parse(data.completed_at||data.observed_at))).find(r=>r.band===2);}
 function spotActivitySummary(d,w,selected,kind,rows,price,supply,marketOnly=false){
     const scope=selected==='all'?'Four core chains':chain(selected), custody=spotCustodySummary(rows), amount=custody.value, coverage=`${custody.read}/${rows.length} identified ${kind==='cex'?'wallets':'pools'} read`, mark=amount!==null&&price!==null?amount*price:null;
     const inventory=[kpi('Identified GNS '+(kind==='cex'?'custody':'pool inventory'),fmt(amount,2),scope+' · '+coverage),kpi('GNS inventory value',usd(mark),'Reference price, not executable liquidity'),kpi('Share of four-chain supply',pct(amount!==null&&supply>0?100*amount/supply:null),'Identified inventory only')];
@@ -1701,7 +1701,7 @@ function spotOverviewRows(){
     const books=arr(a().gns_distribution?.exchange_depth?.rows),profiles=dexPoolProfiles(rs=>dexScope(rs,'all'));
     return crossVenueDepthRows(books,profiles,Date.parse(data.observed_at),Date.parse(data.completed_at||data.observed_at));
 }
-function spotOverviewDepth(){return crossVenueDepthSummary(spotOverviewRows());}
+function spotOverviewDepth(){return liveDepthSummary(spotOverviewRows());}
 function spotOverviewVolume(type,d,w,scope='all'){
     const core=r=>scope==='all'?['arbitrum','base','polygon','megaeth'].includes(r.chain):r.chain===scope,key=r=>r.chain&&addressKey(r.address)?r.chain+'/'+addressKey(r.address):null;
     if(type==='CEX'){
@@ -1718,12 +1718,12 @@ function spotOverviewVolumeText(type,d,w,scope='all'){
 }
 function spotMarketKpis(type,depth,d={},w={},scope='all'){
     const buy=depth[type+'buy'],sell=depth[type+'sell'],unit=type==='CEX'?'books':'pools';
-    const hint=x=>x.count+'/'+x.total+' '+unit+' observed'+(x.limited?' · '+x.limited+' bounded':'');
+    const hint=x=>x.count+'/'+x.total+' '+unit+' observed'+(x.count<x.total?' · partial coverage':'')+(x.limited?' · '+x.limited+' bounded':'');
     return kpis(spotOverviewVolumeText(type,d,w,scope),tokenKpi('GNS buy capacity · +'+depth.band+'%',buy.gns,hint(buy)),tokenKpi('GNS sell capacity · −'+depth.band+'%',sell.gns,hint(sell)));
 }
 function spotOverviewCard(type,depth,d={},w={}){
     const route=type.toLowerCase();
-    return panel(type+' markets','Relative to each venue’s own midpoint or pool spot. Before fees; partial observations, not a routed quote.',spotMarketKpis(type,depth,d,w)+`<p class="sub"><a href="#distribution/${route}">Explore ${type} markets →</a></p>`);
+    return panel(type+' markets','CEX buys consume asks and sells consume bids. DEX depth stops at the first gap or verified boundary. Before fees; partial observations, not a routed quote.',spotMarketKpis(type,depth,d,w)+`<p class="sub"><a href="#distribution/${route}">Explore ${type} markets →</a></p>`);
 }
 function spotObservedShare(c,d){
     if(!Number.isFinite(c)||!Number.isFinite(d)||c<0||d<0||c+d<=0||!Number.isFinite(c+d))return null;
@@ -1971,7 +1971,7 @@ function dexDepthPoolEvidencePanel(rows,band){
     const subtotal=(g,s)=>{const eligible=g.rows.map(r=>byPool.get(r.pool)).filter(r=>dexDepthPoolClass(r)==='Candidate'),a=eligible.map(r=>dexRelativeBoundedDepth(r,band,s)).filter(r=>r.g!==null&&Number.isFinite(r.g)&&r.g>=0),excluded=g.rows.length-eligible.length,limited=a.filter(r=>r.partial).length;return (a.length?vaultAmount(a.reduce((n,r)=>n+r.g,0),'GNS'):'—')+'<div class="sub">'+a.length+'/'+eligible.length+' pools'+(excluded?' · '+excluded+' empty/dust excluded':'')+(limited?' · '+limited+' bounded':'')+'</div>';};
     const bounded=(r,side)=>{const row=byPool.get(r.pool),kind=dexDepthPoolClass(row);if(kind!=='Candidate')return 'Excluded<div class="sub">'+esc(kind)+'</div>';const d=dexRelativeBoundedDepth(row,band,side);return d.g===null?'—<div class="sub">'+esc(d.status)+'</div>':vaultAmount(d.g,'GNS')+' · '+vaultDollar(d.usd)+'<div class="sub">'+esc(d.status+(d.unpriced?' · no USD mark':''))+'</div>';};
     const cell=(x)=>x.full?vaultAmount(x.full.g,'GNS')+' · '+vaultDollar(x.full.usd)+'<div class="sub">'+esc(x.status)+'</div>':'—<div class="sub">'+esc(x.status)+'</div>'+(x.partial?'<div class="sub">Until first gap: '+vaultAmount(x.partial.g,'GNS')+' · '+vaultDollar(x.partial.usd)+' · boundary $'+esc(dexPriceText(x.partial.boundaryUsd))+'</div>':'');
-    return panel('DEX depth by venue and pool · ±'+band+'%','Aggregated · four core chains. Same local-spot band, freshness and identity rules as the depth graphs. Strict totals exclude partial movement; the individual pool table also shows the continuous native-depth method used in the Arbitrum vs Base graph, with empty and dust-only exclusions. Venue subtotals use the continuous method; strict results remain in the individual pool details.',table(['Chain / DEX','Continuous buy capacity','Continuous sell capacity'],[...groups.values()].sort((a,b)=>a.chain.localeCompare(b.chain)||a.venue.localeCompare(b.venue)),g=>[esc(chain(g.chain)+' · '+g.venue),subtotal(g,'buy'),subtotal(g,'sell')])+researchDetails('comparison/depth-pool-evidence','Individual pool coverage and exclusion reasons',()=>table(['Chain / DEX / pair','Strict buy +'+band+'%','Strict sell −'+band+'%','Continuous buy','Continuous sell'],evidence,r=>[esc(chain(r.pool.chain)+' · '+(r.pool.venue||'DEX')+' · '+(r.pool.pair||r.pool.address))+' '+addressLink(r.pool.chain,r.pool.address,'Pool'),cell(r.buy),cell(r.sell),bounded(r,'buy'),bounded(r,'sell')]))+'<p class="sub">A zero-liquidity gap prevents a verified continuous path to the target. Where possible we show modeled movement to its near boundary; this is not routed execution or proof of depth beyond the gap.</p>');
+    return panel('DEX depth by venue and pool · ±'+band+'%','Aggregated · four core chains. Same local-spot band, freshness and identity rules as the depth graphs. Live totals use the same continuous depth as the network graph. Verified empty and dust-only profiles are excluded. Venue subtotals use the continuous method; strict results remain in the individual pool details.',table(['Chain / DEX','Continuous buy capacity','Continuous sell capacity'],[...groups.values()].sort((a,b)=>a.chain.localeCompare(b.chain)||a.venue.localeCompare(b.venue)),g=>[esc(chain(g.chain)+' · '+g.venue),subtotal(g,'buy'),subtotal(g,'sell')])+researchDetails('comparison/depth-pool-evidence','Individual pool coverage and exclusion reasons',()=>table(['Chain / DEX / pair','Strict buy +'+band+'%','Strict sell −'+band+'%','Continuous buy','Continuous sell'],evidence,r=>[esc(chain(r.pool.chain)+' · '+(r.pool.venue||'DEX')+' · '+(r.pool.pair||r.pool.address))+' '+addressLink(r.pool.chain,r.pool.address,'Pool'),cell(r.buy),cell(r.sell),bounded(r,'buy'),bounded(r,'sell')]))+'<p class="sub">A zero-liquidity gap prevents a verified continuous path to the target. Where possible we show modeled movement to its near boundary; this is not routed execution or proof of depth beyond the gap.</p>');
 }
 // A common USD target is distinct from a percentage move around each pool's
 // own spot. Retain the same observation freshness and duplicate exclusions.
@@ -1991,7 +1991,7 @@ function dexCommonReferencePanel(rows,valuation=a().supply_audit?.valuation){
     return panel('Common-reference DEX depth','Arbitrum vs Base · identical USD price targets from the pinned-snapshot GNS reference, rather than a separate percentage of each pool’s spot.',kpis(kpi('GNS reference price','$'+dexPriceText(mark),dt(new Date(ts*1000).toISOString())))+'<p class="sub">Pool spots may differ from the reference. Pools already at or beyond a directional target require no movement to that target and are counted separately. Missing and gap-limited pools are excluded; discrete-bin lower bounds are marked. Before fees, gas or routing.</p><div class="depth-target-grid">'+['buy','sell'].map(side=>crossVenueDepthChart(summary,side,null,names,'Arbitrum vs Base · common GNS USD reference $'+dexPriceText(mark),true)).join('')+'</div>'+table(['Buy target USD','Arbitrum buy / cost','Base buy / cost','Sell target USD','Arbitrum sell / proceeds','Base sell / proceeds'],summary,r=>['$'+dexPriceText(r.buyTarget),cell(r.Arbitrumbuy),cell(r.Basebuy),'$'+dexPriceText(r.sellTarget),cell(r.Arbitrumsell),cell(r.Basesell)]));
 }
 function gnsSpotComparisonPage(){
-    const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=spotOverviewRows(),depth=crossVenueDepthSummary(rows).find(r=>r.band===Number(spotOverviewBand));
+    const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=spotOverviewRows(),depth=liveDepthSummary(rows).find(r=>r.band===Number(spotOverviewBand));
     const books=arr(d.exchange_depth?.rows),profiles=dexPoolProfiles(rs=>dexScope(rs,'all'));
     return head('GNS markets','CEX vs DEX · Global observed CEX books and four core-chain DEX pools.')+distributionSectionTabs('comparison')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+
@@ -2003,7 +2003,7 @@ function gnsSpotMarketsOverview(){
     const d=a().gns_distribution||{},w=a().delisting_watch||{},rows=arr(d.rows),price=num(audit().valuation?.price_usd),supply=num(audit().four_chain_effective_supply);
     const coreRows=kind=>rows.filter(r=>r.category===kind&&['arbitrum','base','polygon','megaeth'].includes(r.chain));
     const silo=a().lending_markets?.silo_v1?.latest,valid=siloMarketVerified(silo),g=valid?siloGnsAsset(silo):{};
-    const venueRows=spotOverviewRows(),depth=crossVenueDepthSummary(venueRows).find(r=>r.band===Number(spotOverviewBand));
+    const venueRows=spotOverviewRows(),depth=liveDepthSummary(venueRows).find(r=>r.band===Number(spotOverviewBand));
     const go=(route,label)=>`<p class="sub"><a href="#distribution/${route}">${label} →</a></p>`;
     return head('GNS markets','Spot exchange trading, executable-depth estimates and Silo lending. Custody, staking and protocol ownership are separate accounting concepts.')+distributionSectionTabs('all')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+`<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+go('comparison','Compare CEX vs DEX in detail')+researchDetails('distribution/spot-volume','Spot volume and market coverage',()=>spotActivitySummary(d,w,'all','cex',coreRows('cex'),price,supply,true)+spotActivitySummary(d,w,'all','dex',coreRows('dex'),price,supply,true))+

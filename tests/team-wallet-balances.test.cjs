@@ -8,3 +8,14 @@ const row={address,chain:'polygon',block:100,block_hash:hash,timestamp:Date.pars
 ctx.fixture.aggregates.team_wallets={rows:[row]};let html=run('teamWalletBalancesPanel()');assert.match(html,/Seb-associated/);assert.match(html,/123\.456/);assert.match(html,/title="0"/);assert.match(html,/not compensation/);assert.match(html,/polygonscan\.com/);
 row.block=101;assert.doesNotMatch(run('teamWalletBalancesPanel()'),/123\.456/);row.block=100;row.tokens[0].balance=null;assert.doesNotMatch(run('teamWalletBalancesPanel()'),/123\.456/);ctx.fixture.aggregates.team_wallets.rows.push(row);assert.match(run('teamWalletBalancesPanel()'),/duplicate wallet evidence/);
 console.log('Team wallet balances: legacy fallback, pin mismatch, native zero, missing token and duplicate guards passed.');
+ctx.fixture.aggregates.team_wallets.rows=[row];
+row.tokens=[{token,symbol:'GNS',balance:'125',kind:'liquid'}];
+row.staking=[{contract:token,total_staked_gns:'321'}];
+ctx.fixture.aggregates.supply_audit={ape_safe:{status:'safe_interface_observed',threshold:2,owners:[address,token]}};
+const overview=run('teamWalletBalancesPanel()');
+assert.match(overview,/Observed GNS subtotal/);
+assert.match(overview,/446/);
+assert.match(overview,/2 of 2 signatures/);
+assert.doesNotMatch(run('selectedChain="base";teamWalletBalancesPanel()'),/446|Safe signer/);
+row.block=101;
+assert.doesNotMatch(run('selectedChain="all";teamWalletBalancesPanel()'),/446/);
