@@ -3281,6 +3281,35 @@ function overviewOwnRevenue(p){
     const coverage=k=>{const x=c.components?.[k],v=x?.chain_days_with_amount,n=x?.chain_days_complete_signatures;return Number.isSafeInteger(v)&&Number.isSafeInteger(n)&&0<=n&&n<=v&&v<=days*4?{v,n}:null;};
     return {days,count,feeCount,networks:proxyBreakdown(q,days),revenue:count?observedFeeAmount(q.revenue):null,fees:feeCount?observedFeeAmount(q.fees):null,governance:coverage('governance'),otc:coverage('gns_otc'),components:['governance','vault','gns_otc','referral','trigger','borrowing'].map(k=>({key:k,...(coverage(k)||{v:null,n:null})})),expected:days*4};
 }
+function revenueEventProgress(p){
+    const key=({'1d':'day','7d':'week','30d':'month','365d':'year'})[p],days=overviewPeriodDays(p);
+    const r=a().independent_revenue,q=r?.valuation_queue?.[key],ref=r?.reference_periods?.periods?.[key];
+    if(!key||!q||!ref||!overviewOwnRevenue(p)||q.from_utc!==ref.from_utc||q.to_exclusive_utc!==ref.to_exclusive_utc)return null;
+    const rows=arr(q.rows),seen=new Set(),counts=['dated_events','valued_events','missing_mapping','missing_price','unknown_reason'];
+    if(rows.length!==8)return null;
+    let valued=0,dated=0,covered=0;
+    for(const x of rows){
+        if(!['arbitrum','base','polygon','megaeth'].includes(x?.chain)||!['governance','gns_otc'].includes(x.kind))return null;
+        const id=x.chain+'/'+x.kind;
+        if(seen.has(id)||!Number.isSafeInteger(x.count_days)||x.count_days<0||x.count_days>days)return null;
+        seen.add(id);
+        if(counts.every(k=>x[k]===null))continue;
+        if(!x.count_days||!counts.every(k=>Number.isSafeInteger(x[k])&&x[k]>=0)||
+            x.valued_events+x.missing_mapping+x.missing_price+x.unknown_reason!==x.dated_events)return null;
+        covered+=x.count_days;
+        dated+=x.dated_events;
+        valued+=x.valued_events;
+    }
+    if(!covered||!Number.isSafeInteger(dated))return null;
+    return {rows,valued,dated,covered,expected:days*8};
+}
+function revenueEventPanel(p){
+    const v=revenueEventProgress(p);if(!v)return '';
+    const n=x=>x===null?'—':fmt(x,0);
+    const label='Revenue events · '+n(v.valued)+' of '+n(v.dated)+' dated events valued · '+n(v.dated-v.valued)+' unvalued';
+    return researchDetails('overview/revenue-events',label,()=>'<p class="sub">Counts available for '+v.covered+' of '+v.expected+' daily chain and fee combinations. Undated events are excluded. Event counts do not measure the share of dollars recovered.</p>'+
+        table(['Chain','Fee','Days counted','Dated','Valued','Missing collateral mapping','Missing price','Other gaps'],v.rows,x=>[esc(chain(x.chain)),x.kind==='governance'?'Governance':'GNS OTC',n(x.count_days),n(x.dated_events),n(x.valued_events),n(x.missing_mapping),n(x.missing_price),n(x.unknown_reason)]));
+}
 function governanceAccrual(p){
     const w=a().vault_reward_periods?.[p],rows=arr(w?.rows);
     if(!rows.length||w.to_utc!==data.observed_at||!(Date.parse(w.from_utc)<Date.parse(w.to_utc)))return null;
@@ -3341,7 +3370,7 @@ function overviewOwnRevenuePanel(p){
     const labels={governance:'Governance',vault:'Vault',gns_otc:'GNS OTC',referral:'Referral',trigger:'Trigger',borrowing:'Borrowing'};
     const scope=(k,n,label)=>n+'/'+w.days+' calendar days · '+(w.networks?
         w.networks.reduce((sum,r)=>sum+r[k].fully_valued_days,0)+'/'+w.expected+' fully valued chain-days':label);
-    return '<div class="overview-financial-availability"><p><strong>Independent on-chain accounting · '+esc(overviewPeriodLabel(p))+'</strong></p>'+kpis(kpi('Observed revenue proxy',compact(w.revenue),scope('revenue',w.count,'allocation unverified')),kpi('Observed fee proxy',compact(w.fees),scope('fee',w.feeCount,'completeness unverified')),kpi('Verified protocol revenue','—','Allocation and completeness unverified'))+'<p class="sub">Revenue proxy includes observed governance and GNS OTC amounts. The fee proxy also includes vault, referral, trigger and borrowing amounts. The proxies overlap. Calendar days count dates with any observation. Governance: '+esc(describe(w.governance))+' · GNS OTC: '+esc(describe(w.otc))+'. Excluded from P / revenue and peer rankings.</p>'+dailyFinancialPanel(w.days)+researchDetails('overview/independent-revenue-coverage','Why is accounting partial?',()=>proxyNetworkTable(w)+table(['Component','Chain-days with amounts','Complete supported signatures','No amount available'],w.components,r=>[esc(labels[r.key]),r.v===null?'—':r.v+'/'+w.expected,r.n===null?'—':r.n+'/'+w.expected,r.v===null?'—':fmt(w.expected-r.v,0)])+'<p class="sub">Four core chains × completed calendar days. Complete supported signatures require complete block and timestamp coverage and valuation of all observed events. A missing amount is not zero; full supported-signature coverage does not establish complete economic fee allocation.</p>')+'<p class="sub"><a href="#markets/financials">Independent accounting evidence →</a></p></div>';
+    return '<div class="overview-financial-availability"><p><strong>Independent on-chain accounting · '+esc(overviewPeriodLabel(p))+'</strong></p>'+kpis(kpi('Observed revenue proxy',compact(w.revenue),scope('revenue',w.count,'allocation unverified')),kpi('Observed fee proxy',compact(w.fees),scope('fee',w.feeCount,'completeness unverified')),kpi('Verified protocol revenue','—','Allocation and completeness unverified'))+'<p class="sub">Revenue proxy includes observed governance and GNS OTC amounts. The fee proxy also includes vault, referral, trigger and borrowing amounts. The proxies overlap. Calendar days count dates with any observation. Governance: '+esc(describe(w.governance))+' · GNS OTC: '+esc(describe(w.otc))+'. Excluded from P / revenue and peer rankings.</p>'+revenueEventPanel(p)+dailyFinancialPanel(w.days)+researchDetails('overview/independent-revenue-coverage','Why is accounting partial?',()=>proxyNetworkTable(w)+table(['Component','Chain-days with amounts','Complete supported signatures','No amount available'],w.components,r=>[esc(labels[r.key]),r.v===null?'—':r.v+'/'+w.expected,r.n===null?'—':r.n+'/'+w.expected,r.v===null?'—':fmt(w.expected-r.v,0)])+'<p class="sub">Four core chains × completed calendar days. Complete supported signatures require complete block and timestamp coverage and valuation of all observed events. A missing amount is not zero; full supported-signature coverage does not establish complete economic fee allocation.</p>')+'<p class="sub"><a href="#markets/financials">Independent accounting evidence →</a></p></div>';
 }
 function providerRevenueReference(headline){
     return headline.reference?'<p class="sub">Separate DeFiLlama 30-day reference · P / annualized revenue <strong>'+

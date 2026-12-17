@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#overview'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`overviewOwnRevenue=()=>({});
+var ref={from_utc:'2026-12-10',to_exclusive_utc:'2026-12-17'};
+var rows=['base','arbitrum','megaeth','polygon'].flatMap(chain=>['governance','gns_otc'].map(kind=>({chain,kind,count_days:7,dated_events:5,valued_events:2,missing_mapping:2,missing_price:1,unknown_reason:0})));
+data={aggregates:{independent_revenue:{reference_periods:{periods:{week:ref}},valuation_queue:{week:{...ref,rows}}}}}`);
+assert.equal(run("revenueEventProgress('7d').dated"),40);
+assert.equal(run("revenueEventProgress('7d').valued"),16);
+run('rows[0].missing_mapping=1');
+assert.equal(run("revenueEventProgress('7d')"),null);
+run('rows[0]=rows[1]');
+assert.equal(run("revenueEventProgress('7d')"),null);
