@@ -1477,11 +1477,18 @@ function gnsLiquidityHealthPanel(rows,profiles,quotes,scope){
 function cexDepthEvidence(rows,band=2){
     if(!VENUE_DEPTH_BANDS.includes(band))band=2;
     const books=rows.filter(r=>r.type==='CEX');
-    return table(['Exchange','Book / spread','Published bands','+'+band+'% buy GNS (asks)','−'+band+'% sell GNS (bids)','Evidence'],books,r=>{
+    const sample=data?.aggregates?.delisting_watch?.cex_samples,anchor=Date.parse(data?.observed_at);
+    const window24=sample?.schema===1&&sample.step_seconds===300?cexSampleWindow(sample.latest_24h,anchor):null;
+    const coverage=r=>{
+        if(!window24||anchor-window24.to>300000||r.duplicate)return '—';
+        const book=r.source,match=window24.rows.find(x=>x.venue===book.venue&&x.quote_currency===book.quote_currency);
+        return match?match.observed_slots+'/'+window24.expected:'—';
+    };
+    return table(['Exchange','Book / spread','Published bands','+'+band+'% buy GNS (asks)','−'+band+'% sell GNS (bids)','24h samples (5 min)','Evidence'],books,r=>{
         const b=r.source,buy=r.depth(band,'buy'),x=r.depth(band,'sell'),widths=VENUE_DEPTH_BANDS.filter(w=>r.depth(w,'buy')!==null||r.depth(w,'sell')!==null),spread=num(b.spread_pct),reason=String(b.failure_reason||'');
         const state=r.duplicate?'Duplicate excluded':b.status!=='observed'?'Unavailable':!r.fresh?'Outside snapshot time':'Observed';
         const note=r.duplicate||b.status!=='observed'||!r.fresh?(b.status!=='observed'&&/^(http_\d{3}|api_error|timeout|network_error|invalid_or_empty_book|request_failed|market_not_returned)$/.test(reason)?reason:state):[widths.length===1&&widths[0]===2?'Legacy ±2% only':null,...[buy,x].map((v,i)=>(i?'Sell · ':'Buy · ')+(v?.g===0&&v.status==='Returned band'?'Observed zero in band':v?.status||'Missing'))].filter(Boolean).join(' · ');
-        return [esc(r.label),esc(state)+(spread!==null?' · '+esc(pct(spread)):''),widths.length?esc(widths.map(w=>'±'+w+'%').join(', ')) :'—',vaultAmount(buy?.g,'GNS'),vaultAmount(x?.g,'GNS'),esc(note)];
+        return [esc(r.label),esc(state)+(spread!==null?' · '+esc(pct(spread)):''),widths.length?esc(widths.map(w=>'±'+w+'%').join(', ')) :'—',vaultAmount(buy?.g,'GNS'),vaultAmount(x?.g,'GNS'),coverage(r),esc(note)];
     });
 }
 // Match CEX books to the exact retained DEX collection, not merely its date.

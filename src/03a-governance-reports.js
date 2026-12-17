@@ -689,6 +689,55 @@ function teamAddressOverview(visible){
         '<p class="sub">Selected networks only. Subtotals include available reads. A dash means no value shown. Vault shares and Safe holdings are excluded.</p>'+
         (signer?'<p class="sub">ApeChain Safe signer · '+safe.threshold+' of '+owners.length+' signatures required.</p>':'');
 }
+function teamBalanceChanges(visible){
+    const comparison=a().team_wallet_comparison,now=Date.parse(data.observed_at);
+    if(!comparison||!Number.isFinite(now))return '';
+    const utc=t=>new Date(t).toISOString().slice(0,16).replace('T',' ');
+    function baseline(name){
+        const report=comparison[name],stamp=Date.parse(report?.observed_at);
+        if(!Number.isFinite(stamp)||stamp>=now)return null;
+        if(name==='prior_day'&&Math.floor(stamp/86400000)!==Math.floor(now/86400000)-1)return null;
+        const byWallet=new Map();
+        for(const row of arr(report.rows)){
+            if(!row||typeof row.address!=='string')continue;
+            const key=row.chain+'/'+row.address.toLowerCase();
+            byWallet.set(key,byWallet.has(key)?null:row);
+        }
+        return {stamp,byWallet};
+    }
+    const previous=baseline('previous'),prior=baseline('prior_day');
+    if(!previous&&!prior)return '';
+    const changes=[];
+    let unchanged=0,unmatched=0;
+    for(const x of visible){
+        if(!x.valid)continue;
+        const before=source=>{
+            const old=source?.byWallet.get(x.network+'/'+x.wallet);
+            if(!old||!Number.isSafeInteger(old.block)||old.block<0||old.block>=x.r.block||
+                !/^0x[0-9a-f]{64}$/i.test(old.block_hash||'')||!Number.isSafeInteger(old.timestamp)||
+                old.timestamp>=x.r.timestamp||old.timestamp>source.stamp/1000+300||old.timestamp<source.stamp/1000-7200)return null;
+            return old.balances;
+        };
+        const last=before(previous),yesterday=before(prior);
+        for(const [symbol,contract,balance,kind] of x.assets){
+            const key=!contract?'native':(kind==='Staking principal'?'staking/':'tokens/')+contract;
+            const recent=exactVaultDelta(last?.[key],balance),daily=exactVaultDelta(yesterday?.[key],balance);
+            if(recent===null&&daily===null){unmatched++;continue;}
+            if(![recent,daily].some(v=>v!==null&&v!=='0')){unchanged++;continue;}
+            const unit=contract?symbol:({polygon:'POL',apechain:'APE'})[x.network]||'ETH';
+            changes.push({x,unit,contract,balance,recent,daily});
+        }
+    }
+    const label=b=>b?utc(b.stamp)+' UTC':'Unavailable';
+    return '<h3>Balance changes by wallet</h3><p class="sub">Previous collection · '+label(previous)+
+        ' · Last observation on the previous UTC day · '+label(prior)+
+        '. Changes reflect net balances only. Transfers, trades and staking actions cannot be inferred.</p>'+
+        (changes.length?table(['Network','Address','Asset','Current','Δ previous collection','Δ previous UTC day'],changes,
+            ({x,unit,contract,balance,recent,daily})=>[esc(chain(x.network)),addressLink(x.network,x.wallet,x.wallet.slice(0,8)+'…'+x.wallet.slice(-4)),
+             contract?addressLink(x.network,contract,unit):esc(unit),vaultAmount(balance),esc(recent??'—'),esc(daily??'—')]):
+            '<p class="sub">No changes found among comparable balances.</p>')+
+        '<p class="sub">'+changes.length+' changed · '+unchanged+' unchanged in available comparisons · '+unmatched+' without a match. A dash indicates missing evidence.</p>';
+}
 function teamWalletBalancesPanel(){
     const source=a().team_wallets, rows=arr(source?.rows), end=Date.parse(data.observed_at)/1000;
     const amount=v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
@@ -712,9 +761,9 @@ function teamWalletBalancesPanel(){
     return panel('Configured team wallet balances','Current configured-asset observations only. Operator attribution is not verified beneficial ownership; balances are not compensation or DAO assets.',
         (!accounts.length?callout('Team wallet balances not yet available. Requires monitor 0.7.384 or later and a fresh publication.'):'')+
         kpis(kpi('Configured addresses',accounts.length?fmt(new Set(accounts.map(x=>x.wallet)).size,0):'—'),kpi('Network reads in selection',visible.length?fmt(visible.filter(x=>x.valid).length,0)+' / '+visible.length:'—','Includes partial reads'))+
-        teamAddressOverview(visible)+
+        teamAddressOverview(visible)+teamBalanceChanges(visible)+
         visible.sort((a,b)=>Number(b.wallet===SEB_ASSOCIATED_ADDRESS)-Number(a.wallet===SEB_ASSOCIATED_ADDRESS)||a.wallet.localeCompare(b.wallet)||a.network.localeCompare(b.network)).map(x=>'<details class="holdings-detail"'+(selectedChain!=='all'?' open':'')+'><summary>'+esc(teamWalletName(x.wallet)+' · '+chain(x.network)+' · '+x.wallet.slice(0,8)+'…'+x.wallet.slice(-4)+' · '+(x.valid?x.r.status:'Unavailable'))+'</summary><p class="sub">'+link(explorers[x.network]+'/address/'+x.wallet,x.wallet)+' · '+esc(x.valid?x.r.status:'Unavailable / invalid pin')+' · '+esc(x.valid?dt(x.r.timestamp*1000):'—')+'</p>'+ (x.valid?table(['Asset','Contract','Balance','Type'],x.assets,r=>[esc(r[0]),r[1]?link(explorers[x.network]+'/address/'+r[1],r[1]):'—',vaultAmount(r[2]),esc(r[3])]):callout('No usable pinned balance. Missing is not zero.'))+'</details>').join('')+
-        '<p class="sub">Open each wallet for token and staking contracts. Historical balances and compensation reconciliation are not supplied by this dataset.</p>');
+        '<p class="sub">Open each wallet for token and staking contracts. Historical comparisons require matching addresses and contracts. Compensation is unverified.</p>');
 }
 function previousTeamWalletPanel(s){
     const groups=operationalRecipientGroups(s.verified.filter(r=>BigInt(r.raw)>0n),s.value);
