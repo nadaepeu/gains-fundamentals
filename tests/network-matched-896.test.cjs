@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources/performance'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`var netPairFixture={day:'2026-12-16',left:'arbitrum',right:'base',metrics:{rpc_ms:[{n:2,mean:0},{n:2,mean:10}]}};
+var netSampleFixture={through:'2026-12-17T06:00:00Z',matched_daily:[netPairFixture,{...netPairFixture,day:'2026-12-14'},{...netPairFixture,day:'2026-12-17'}]};
+var paired=()=>networkMatchedDays(netSampleFixture,'base','arbitrum','rpc_ms','mean',7)`);
+assert.equal(run('paired()[6].left'),10);
+assert.equal(run('paired()[6].right'),0);
+assert.equal(run('paired()[5].n'),undefined);
+assert.match(run("networkPairPanel(netSampleFixture,'base',['arbitrum'],'rpc_ms','mean',7,'Mean')"),/2\/7 days · 4 shared slots/);
+assert.doesNotMatch(run("networkPairChart(paired(),['Base','Arbitrum'])"),/stroke-width="2"/);
+run('netSampleFixture.matched_daily.push(netPairFixture)');
+assert.equal(run('paired()[6].n'),undefined);
+run('netPairFixture.metrics.rpc_ms[0].n=3');
+assert.equal(run('paired()[4].n'),undefined);
