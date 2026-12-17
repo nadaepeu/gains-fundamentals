@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='9.00';
+const DASHBOARD_VERSION='9.01';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -4866,44 +4866,70 @@ function teamTransferWindow(w,x,latest){
         rows.push({...e,network:x.network,token:w.token,other:incoming?e.sender:e.receiver,
             direction:incoming&&outgoing?'Self':incoming?'In':'Out'});
     }
-    return net!==0n&&net===BigInt(w.closing)-BigInt(w.opening)?rows:null;
+    return net===BigInt(w.closing)-BigInt(w.opening)?rows:null;
+}
+function teamTransferTotals(events, counterparty){
+    let incoming=0n,outgoing=0n,cex=0n;
+    for(const event of events){
+        if(event.direction==='In')incoming+=BigInt(event.raw);
+        if(event.direction==='Out'){
+            const amount=BigInt(event.raw);
+            outgoing+=amount;
+            if(counterparty(event)?.category==='cex')cex+=amount;
+        }
+    }
+    const units=raw=>liveVaultUnits(raw,18);
+    return [units(incoming),units(outgoing),exactVaultDelta(units(outgoing),units(incoming)),units(cex)];
 }
 function teamTransferPanel(visible){
     const report=a().team_transfers;
     if(report?.schema!==1||report.wallet!==SEB_ASSOCIATED_ADDRESS)return '';
     const status={unchanged_not_scanned:'Unchanged · no scan',missing_endpoint:'Missing balance or pin',
         window_unavailable:'Outside scan range',time_budget:'Time budget reached',scan_failed:'Scan failed',
-        unreconciled:'Balance mismatch',reconciled:'Reconciled'};
+        unreconciled:'Balance mismatch',reconciled:'Reconciled',scanned_empty:'Scanned · no transfers found'};
     const summary=[],events=[];
     for(const x of visible.filter(x=>x.wallet===report.wallet&&['arbitrum','base'].includes(x.network))){
         const matches=arr(report.chains).filter(r=>r?.chain===x.network);
         const item=matches.length===1?matches[0]:null,windows=arr(item?.windows);
         let reason=Object.hasOwn(status,item?.status)?status[item.status]:'Unavailable';
-        let ceiling=x.r.block;
-        const retained=[];
+        let ceiling=x.r.block, timeCeiling=x.r.timestamp, seconds=0;
+        const retained=[],seen=new Set();
         let valid=x.valid&&matches.length===1&&windows.length<=12&&(item.status!=='reconciled'||windows.length>0);
         for(const [i,w] of windows.entries()){
             const rows=teamTransferWindow(w,x,i===0&&item.status==='reconciled');
-            if(!rows||w.to_block>ceiling){valid=false;break;}
+            if(!rows||w.to_block>ceiling||w.end>timeCeiling||
+                rows.some(row=>seen.has(row.tx+'/'+row.index))){valid=false;break;}
             ceiling=w.from_block;
+            timeCeiling=w.start;
+            seconds+=w.end-w.start;
+            for(const row of rows)seen.add(row.tx+'/'+row.index);
             retained.push(...rows);
         }
         if(valid)events.push(...retained);
-        summary.push([chain(x.network),valid?reason:'Evidence unavailable',valid?String(windows.length):'—']);
+        summary.push({network:x.network, reason:valid?reason:'Evidence unavailable',
+            windows:valid?windows.length:null, seconds:valid?seconds:0, events:valid?retained:[]});
     }
     if(!summary.length)return '';
+    const counterparty=e=>{
+        const found=arr(a().gns_distribution?.rows).filter(r=>r?.chain===e.network&&addressKey(r.token)===e.token&&addressKey(r.address)===e.other);
+        return found.length===1?found[0]:null;
+    };
     const role=e=>{
         if(e.direction==='Self')return 'Same wallet';
         if(/^0x0{40}$/.test(e.other))return 'Zero address';
-        const found=arr(a().gns_distribution?.rows).filter(r=>r?.chain===e.network&&addressKey(r.token)===e.token&&addressKey(r.address)===e.other);
-        if(found.length!==1)return 'Unclassified';
-        const r=found[0],label=({cex:'CEX wallet',dex:'DEX pool',staking:'Staking contract'})[r.category];
+        const r=counterparty(e);
+        if(!r)return 'Unclassified';
+        const label=({cex:'CEX wallet',dex:'DEX pool',staking:'Staking contract'})[r.category];
         return label?label+(r.venue?' · '+r.venue:''):'Unclassified';
     };
     events.sort((a,b)=>b.timestamp-a.timestamp||b.block-a.block||b.index-a.index);
     return '<h3>Seb-associated address · direct GNS transfers</h3>'+
-        '<p class="sub">Arbitrum and Base only. The monitor checks changed liquid balances and retains up to 12 matched intervals per network over seven days. Unchanged balances can hide offsetting transfers. Current address labels do not establish a trade, deposit or compensation.</p>'+
-        table(['Network','Latest collection','Matched intervals'],summary,r=>r.map(v=>esc(v)))+
+        '<p class="sub">Up to 12 matched intervals per network over the last seven days. Totals cover the retained intervals. CEX transfers use current counterparty labels. Self-transfers appear in the detail table.</p>'+
+        table(['Network','Latest collection','Retained intervals','Hours covered','GNS in','GNS out','Net GNS','GNS out to labeled CEX'],summary,r=>{
+            const totals=r.events.length?teamTransferTotals(r.events,counterparty):null;
+            return [esc(chain(r.network)),esc(r.reason),r.windows??'—',r.windows?fmt(r.seconds/3600,2):'—',
+                ...(totals?[vaultAmount(totals[0]),vaultAmount(totals[1]),esc(totals[2]),vaultAmount(totals[3])]:['—','—','—','—'])];
+        })+
         (events.length?table(['Time (UTC)','Network','Direction','GNS','Counterparty','Current label','Transaction / log'],events,e=>[
             new Date(e.timestamp*1000).toISOString().slice(0,19).replace('T',' '),esc(chain(e.network)),e.direction,
             vaultAmount(liveVaultUnits(e.raw,18)),addressLink(e.network,e.other,e.other.slice(0,8)+'…'+e.other.slice(-4)),
