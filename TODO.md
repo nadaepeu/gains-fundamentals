@@ -1,5 +1,9 @@
 # Gains Fundamentals — development backlog
 
+[Current priorities and verification criteria](CURRENT-WORK.md) · 17 December 2026
+
+8.89 shows separate liquid and staked GNS history on the existing Team page.
+
 - [x] v6.87: render CEX delisting detail callbacks instead of function source; production validation pending.
 
 - [x] v6.86: display independent earnings evidence readiness in financials; production validation pending.

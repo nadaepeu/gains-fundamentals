@@ -1,5 +1,9 @@
 # Fundamentals frontend backlog
 
+[Current priorities and verification criteria](CURRENT-WORK.md) · 17 December 2026
+
+8.89 adds per-network team history with UTC dates and missing-day gaps. Check deployed mobile charts.
+
 - 8.77: Native chronological funding evidence for matched Base POL collection and direct mint payment receipts. Exact-unit validation, separate earlier-block scenario and same-block-inclusive maximum, receipt coverage and explicit unknowns. No proven reinvestment or added fee income.
 
 - 8.76: Consistent confirmed current/historical governance, operating and liquidity wallet display labels in recipient review, historical claim attributions and audit links. Keep current-role evidence distinct from historical ownership and payment purpose; unknown wallets remain unverified.

@@ -738,6 +738,53 @@ function teamBalanceChanges(visible){
             '<p class="sub">No changes found among comparable balances.</p>')+
         '<p class="sub">'+changes.length+' changed · '+unchanged+' unchanged in available comparisons · '+unmatched+' without a match. A dash indicates missing evidence.</p>';
 }
+function teamHistorySeries(history,x,end){
+    if(history?.schema!==1||!Number.isFinite(end)||!x.valid)return [];
+    const days=arr(history.days),rows=[],seen=new Set(),duplicates=new Set();
+    if(days.length>30)return [];
+    const liquid=x.assets.filter(a=>a[0]==='GNS'&&a[3]==='liquid').map(a=>'tokens/'+a[1]);
+    const stakes=x.assets.filter(a=>a[0]==='Staked GNS'&&a[3]==='Staking principal').map(a=>'staking/'+a[1]);
+    if(!liquid.length&&!stakes.length)return [];
+    for(const d of days){
+        const t=Date.parse(d?.observed_at);
+        if(!Number.isFinite(t)||t>end||Math.floor(end/86400000)-Math.floor(t/86400000)>=30||
+            new Date(t).toISOString().slice(0,10)!==d.day)continue;
+        if(seen.has(d.day)){duplicates.add(d.day);continue;}
+        seen.add(d.day);
+        const matches=arr(d.rows).filter(r=>r?.chain===x.network&&r.address===x.wallet);
+        if(matches.length!==1)continue;
+        const r=matches[0];
+        if(!Number.isSafeInteger(r.block)||r.block<0||r.block>x.r.block||!/^0x[0-9a-f]{64}$/i.test(r.block_hash||'')||
+            !Number.isSafeInteger(r.timestamp)||r.timestamp>t/1000+300||t/1000-r.timestamp>7200||
+            (r.block===x.r.block&&r.block_hash!==x.r.block_hash)||
+            (t===end&&r.block!==x.r.block))continue;
+        const sum=keys=>{
+            const values=keys.map(k=>r.balances?.[k]);
+            if(!keys.length||!values.every(v=>typeof v==='string'&&v.length<=120&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d{1,2})?$/.test(v)&&Number.isFinite(Number(v))))return null;
+            return values.length===1?values[0]:values.reduce((n,v)=>n+Number(v),0);
+        };
+        const gns=sum(liquid),staked=sum(stakes);
+        if(gns!==null||staked!==null)rows.push({day:d.day,time:new Date(t).toISOString().slice(0,16).replace('T',' '),block:r.block,gns,staked});
+    }
+    return rows.filter(r=>!duplicates.has(r.day)).sort((a,b)=>a.day.localeCompare(b.day));
+}
+function teamHistoryPanel(visible){
+    const history=a().team_wallet_history;
+    if(history?.schema!==1)return '';
+    const groups=visible.map(x=>({x,rows:teamHistorySeries(history,x,Date.parse(data.observed_at))})).filter(g=>g.rows.length);
+    if(!groups.length)return '';
+    return '<h3>GNS balance history · 30 UTC days</h3><p class="sub">One retained snapshot per day, including today so far. Only matching contracts are compared. Missing days stay blank. Balance changes alone do not identify trades or transfers.</p>'+
+        groups.map(({x,rows})=>{
+            const label=chain(x.network)+' · '+x.wallet.slice(0,8)+'…'+x.wallet.slice(-4);
+            const count=k=>rows.filter(r=>r[k]!==null).length;
+            return researchDetails('team/history/'+x.network+'/'+x.wallet,label+' · liquid '+count('gns')+'/30 · staked '+count('staked')+'/30',()=>{
+                const graphs=[['gns','Liquid GNS'],['staked','Staked GNS']].filter(([k])=>count(k)>1)
+                    .map(([k,title])=>chart(title,rows,k,n=>fmt(n,4)+' GNS'));
+                return (graphs.length?chartGroup(...graphs):'<p class="sub">Charts appear after two observations of the same balance.</p>')+
+                    table(['Snapshot (UTC)','Block','Liquid GNS','Staked GNS'],[...rows].reverse(),r=>[esc(r.time),String(r.block),vaultAmount(r.gns),vaultAmount(r.staked)]);
+            });
+        }).join('');
+}
 function teamWalletBalancesPanel(){
     const source=a().team_wallets, rows=arr(source?.rows), end=Date.parse(data.observed_at)/1000;
     const amount=v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
@@ -761,7 +808,7 @@ function teamWalletBalancesPanel(){
     return panel('Configured team wallet balances','Current configured-asset observations only. Operator attribution is not verified beneficial ownership; balances are not compensation or DAO assets.',
         (!accounts.length?callout('Team wallet balances not yet available. Requires monitor 0.7.384 or later and a fresh publication.'):'')+
         kpis(kpi('Configured addresses',accounts.length?fmt(new Set(accounts.map(x=>x.wallet)).size,0):'—'),kpi('Network reads in selection',visible.length?fmt(visible.filter(x=>x.valid).length,0)+' / '+visible.length:'—','Includes partial reads'))+
-        teamAddressOverview(visible)+teamBalanceChanges(visible)+
+        teamAddressOverview(visible)+teamBalanceChanges(visible)+teamHistoryPanel(visible)+
         visible.sort((a,b)=>Number(b.wallet===SEB_ASSOCIATED_ADDRESS)-Number(a.wallet===SEB_ASSOCIATED_ADDRESS)||a.wallet.localeCompare(b.wallet)||a.network.localeCompare(b.network)).map(x=>'<details class="holdings-detail"'+(selectedChain!=='all'?' open':'')+'><summary>'+esc(teamWalletName(x.wallet)+' · '+chain(x.network)+' · '+x.wallet.slice(0,8)+'…'+x.wallet.slice(-4)+' · '+(x.valid?x.r.status:'Unavailable'))+'</summary><p class="sub">'+link(explorers[x.network]+'/address/'+x.wallet,x.wallet)+' · '+esc(x.valid?x.r.status:'Unavailable / invalid pin')+' · '+esc(x.valid?dt(x.r.timestamp*1000):'—')+'</p>'+ (x.valid?table(['Asset','Contract','Balance','Type'],x.assets,r=>[esc(r[0]),r[1]?link(explorers[x.network]+'/address/'+r[1],r[1]):'—',vaultAmount(r[2]),esc(r[3])]):callout('No usable pinned balance. Missing is not zero.'))+'</details>').join('')+
         '<p class="sub">Open each wallet for token and staking contracts. Historical comparisons require matching addresses and contracts. Compensation is unverified.</p>');
 }

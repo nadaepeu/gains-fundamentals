@@ -19,3 +19,15 @@ const books=()=>run("cexDepthEvidence([{type:'CEX',source:{venue:'Gate',quote_cu
 assert.match(books(),/0\/288/);
 latest_24h.venues[0].observed_slots=289;
 assert.doesNotMatch(books(),/289\/288/);
+const point=(day,name,value)=>({day:'2026-12-'+day,observed_at:'2026-12-'+day+'T06:00:00Z',rows:[
+ {chain:'base',address,block:day===17?101:98,block_hash:hash,timestamp:timestamp-(17-day)*86400,balances:{['tokens/'+name]:value}}]});
+const days=[point(15,token,'0'),point(16,address,'99'),point(17,token,row.tokens[0].balance)];
+ctx.fixture.aggregates.team_wallet_history={schema:1,days};
+assert.match(view(),/liquid 2\/30/);
+assert.match(view(),/2026-12-15 06:00/);
+assert.doesNotMatch(view(),/2026-12-16 06:00/);
+days.push(days[0]);
+assert.match(view(),/liquid 1\/30/);
+assert.doesNotMatch(view(),/2026-12-15 06:00/);
+days[2].rows[0].block_hash='bad';
+assert.doesNotMatch(view(),/GNS balance history/);
