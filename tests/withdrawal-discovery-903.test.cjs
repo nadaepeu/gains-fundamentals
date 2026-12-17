@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources/performance'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`var coverage903={from_block:0,to_block:19,covered_blocks:18,missing_blocks:2,gaps:1,latest_gap:[17,18]};
+var row903={live:{recentWithdrawals:{discovery_window:coverage903}}};
+var q903={to:19};
+var read903=()=>withdrawalDiscoveryWindow(row903,q903)`);
+assert.equal(run('read903().total'),20);
+assert.equal(run('read903().latestGap[0]'),17);
+run('q903.to=20');
+assert.equal(run('read903()'),null);
+run('q903.to=19;coverage903.latest_gap=[17,19]');
+assert.equal(run('read903()'),null);
+run('coverage903.latest_gap=null;coverage903.gaps=0;coverage903.covered_blocks=20;coverage903.missing_blocks=0');
+assert.equal(run('read903().missing'),0);

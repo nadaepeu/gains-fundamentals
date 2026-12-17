@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='9.02';
+const DASHBOARD_VERSION='9.03';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -7682,6 +7682,35 @@ function withdrawalReconciliationEvidence(row,q){
     const pastValid=Number.isSafeInteger(pastCount)&&pastCount>=0&&pastChecked===pastCount&&pastFailed===0&&pastShares!==null&&pastShares>=0;
     return {allKnown,pending,redeemable:validRedeem?redeemable:null,pastShares:pastValid?pastShares:null,pastChecked,pastCount,pastValid,validRedeem};
 }
+function withdrawalDiscoveryWindow(row,q){
+    const window=row.live?.recentWithdrawals?.discovery_window;
+    if(!q||!window)return null;
+    const {from_block:from,to_block:to,covered_blocks:covered,missing_blocks:missing,gaps,latest_gap:latestGap}=window;
+    if(![from,to,covered,missing,gaps].every(value=>Number.isSafeInteger(value)&&value>=0)||
+        to!==q.to||from!==Math.max(0,to-99999)||covered+missing!==to-from+1)return null;
+    if(missing===0){
+        if(gaps!==0||latestGap!==null)return null;
+    }else{
+        if(gaps<1||gaps>missing||!Array.isArray(latestGap)||latestGap.length!==2||
+            !latestGap.every(Number.isSafeInteger)||latestGap[0]<from||latestGap[1]>to||
+            latestGap[1]<latestGap[0]||latestGap[1]-latestGap[0]+1>missing)return null;
+    }
+    return {from,to,covered,missing,gaps,latestGap,total:to-from+1};
+}
+function withdrawalDiscoveryPanel(vaults){
+    const rows=vaults.map(v=>({...v,coverage:withdrawalDiscoveryWindow(v.row,v.q)}));
+    if(!rows.some(v=>v.coverage))return '';
+    const n=value=>fmt(value,0);
+    return researchDetails('vaults/withdrawal-scan-gaps','Recent withdrawal scan coverage',()=>
+        '<p class="sub">Recorded request and cancellation scans across all unlock epochs, up to 100,000 blocks per vault. State checks and earlier history have their own coverage.</p>'+
+        table(['Vault','Block range','Scanned','Missing blocks','Gaps','Newest missing range','Retained keys checked'],rows,v=>{
+            const c=v.coverage,state=withdrawalStateCoverage(v.q);
+            const checked=state?n(state.checked)+' / '+n(state.total):'—';
+            return [vaultLink(v.row)+(v.stale?' <small>Stale</small>':''),c?n(c.from)+'–'+n(c.to):'—',
+                c?n(c.covered)+' / '+n(c.total):'—',c?n(c.missing):'—',c?n(c.gaps):'—',
+                c?(c.latestGap?c.latestGap.map(n).join('–'):'None in range'):'—',checked];
+        }));
+}
 function withdrawalReconciliationBlocks(row,q){
     const raw=row.live?.recentWithdrawals,e=withdrawalReconciliationEvidence(row,q);
     if(!e)return '';
@@ -7725,7 +7754,7 @@ function vaultWithdrawalTimingPanel(rows){
         const {row:r,timing:t,q}=v,e=r.live?.epoch||{},started=Number.isSafeInteger(e.start_timestamp)&&e.start_timestamp>0&&e.start_timestamp<4102444800?stamp(e.start_timestamp):'Unavailable',feed=e.observed_requests==null||e.requests_count==null?'Unknown':fmt(e.observed_requests,0)+' / '+fmt(e.requests_count,0);
         return `<details class="withdrawal-vault-detail"><summary>${esc(chain(r.chain)+' / '+r.vault)} · ${q?(q.rows.length?q.rows.length+' unlock epoch group(s)':'No positive requests discovered'):'Queue evidence unavailable'}</summary><p class="sub">Nominal request phase end: ${esc(t.cutoff)} · Estimated next epoch: ${esc(t.next)} · ${esc(t.countdown)} · ${esc(t.phase)} · Feed requests: ${esc(feed)} · Epoch started: ${esc(started)} · Observation: ${esc(dt(r.group?.utc))} · ${esc(r.group?.source||'Source unavailable')}</p>${withdrawalReconciliationBlocks(r,q)}${recentWithdrawalEpochBars(r,q,false)}${q?table(['Unlock epoch','Requested shares','Discovered collateral'],q.rows,rq=>[fmt(rq.epoch,0),amount(rq.sharesRaw,'shares'),amount(rq.collateralRaw,r.asset_symbol)]):'<p class="sub">No coherent indexed queue observation available.</p>'}</details>`;
     }).join('');
-    return panel('Vault withdrawal monitor','Discovered requests use coherent hourly snapshots; browser refreshes do not index queues. Estimates are nominal, not guaranteed redemption dates. Full queue coverage is unverified.',`<div class="withdrawal-monitor"><p class="overview-basis">Current retained observations · independent of reporting period</p>${summary}${schedule}<p class="sub">Amounts are discovered requests, not full queue totals. Unlock and window-end estimates depend on actual epoch progression.</p>${redemptions}${epochs}${researchDetails('vaults/withdrawal-evidence','Indexing and verification details ('+n+' vaults)',diagnostics||'<p class="empty">No vault observations available.</p>')}</div>`);
+    return panel('Vault withdrawal monitor','Discovered requests use coherent hourly snapshots; browser refreshes do not index queues. Estimates are nominal, not guaranteed redemption dates. Full queue coverage is unverified.',`<div class="withdrawal-monitor"><p class="overview-basis">Current retained observations · independent of reporting period</p>${summary}${schedule}<p class="sub">Amounts are discovered requests, not full queue totals. Unlock and window-end estimates depend on actual epoch progression.</p>${redemptions}${epochs}${withdrawalDiscoveryPanel(m.vaults)}${researchDetails('vaults/withdrawal-evidence','Indexing and verification details ('+n+' vaults)',diagnostics||'<p class="empty">No vault observations available.</p>')}</div>`);
 }
 function vaultEpochPanel(rows){
     const stamp=x=>Number.isSafeInteger(x)&&x>0&&x<4102444800?dt(new Date(x*1000).toISOString()):'Unknown';
