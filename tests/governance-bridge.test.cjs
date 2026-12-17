@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#overview'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`var from='2026-12-10T23:00:00Z',to='2026-12-17T06:00:00Z';
+data={observed_at:to,vaults:[{}],aggregates:{vault_reward_periods:{'7d':{from_utc:from,to_utc:to,vault_count:1,fee_covered:1,fee_accrual_usd:3,rows:[{chain:'base',vault:'gUSDC',from_utc:from,to_utc:to,implied_gov_accrual_units:'3',indexed_claim_event_units:'0E-6',implied_gov_accrual_current_mark_usd:3}]}},independent_revenue:{governance_bridge:[{from_utc:from,to_utc:to,rows:[{chain:'base',vault:'gUSDC',status:'difference',residual:'0.01'}]}]}}}`);
+assert.equal(run("governanceAccrual('7d').total"),3);
+assert.match(run("governanceAuditPanel('7d')"),/Review 1 difference/);
+run("a().vault_reward_periods['7d'].rows[0].indexed_claim_event_units=null");
+assert.equal(run("governanceAccrual('7d').total"),null);
+run("data.observed_at=from");
+assert.equal(run("governanceAuditPanel('7d')"),'');

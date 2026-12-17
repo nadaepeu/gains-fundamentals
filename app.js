@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.92';
+const DASHBOARD_VERSION='8.93';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -3633,6 +3633,39 @@ function overviewOwnRevenue(p){
     const coverage=k=>{const x=c.components?.[k],v=x?.chain_days_with_amount,n=x?.chain_days_complete_signatures;return Number.isSafeInteger(v)&&Number.isSafeInteger(n)&&0<=n&&n<=v&&v<=days*4?{v,n}:null;};
     return {days,count,feeCount,networks:proxyBreakdown(q,days),revenue:count?observedFeeAmount(q.revenue):null,fees:feeCount?observedFeeAmount(q.fees):null,governance:coverage('governance'),otc:coverage('gns_otc'),components:['governance','vault','gns_otc','referral','trigger','borrowing'].map(k=>({key:k,...(coverage(k)||{v:null,n:null})})),expected:days*4};
 }
+function governanceAccrual(p){
+    const w=a().vault_reward_periods?.[p],rows=arr(w?.rows);
+    if(!rows.length||w.to_utc!==data.observed_at||!(Date.parse(w.from_utc)<Date.parse(w.to_utc)))return null;
+    const valid=rows.filter(x=>x?.from_utc===w.from_utc&&x.to_utc===w.to_utc&&
+        [x.implied_gov_accrual_units,x.indexed_claim_event_units].every(v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:E[+-]?\d+)?$/i.test(v)&&Number.isFinite(Number(v)))&&
+        Number.isFinite(x.implied_gov_accrual_current_mark_usd)&&x.implied_gov_accrual_current_mark_usd>=0);
+    const total=valid.reduce((sum,x)=>sum+x.implied_gov_accrual_current_mark_usd,0);
+    const full=valid.length===w.vault_count&&rows.length===w.vault_count&&w.fee_covered===w.vault_count&&
+        w.vault_count===arr(data.vaults).length&&new Set(valid.map(x=>x.chain+'/'+x.vault)).size===rows.length&&
+        Number.isFinite(w.fee_accrual_usd)&&Math.abs(total-w.fee_accrual_usd)<0.005;
+    return {w,valid,total:full?total:null};
+}
+function bridgeUnits(x){return typeof x==='string'&&/^-?\d+(?:\.\d+)?(?:E[+-]?\d+)?$/i.test(x)?esc(x):'—';}
+function governanceAuditPanel(p){
+    const q=governanceAccrual(p);
+    const windows=arr(a().independent_revenue?.governance_bridge).filter(x=>Date.parse(x?.from_utc)<Date.parse(x?.to_utc)&&Date.parse(x.to_utc)<=Date.parse(data.observed_at)&&Array.isArray(x.rows)).slice(0,overviewPeriodDays(p)||8);
+    if(!q&&!windows.length)return '';
+    const evidence=windows.flatMap(x=>x.rows.filter(r=>r?.chain&&r.vault).map(r=>({...r,start:x.from_utc,end:x.to_utc})));
+    const differences=evidence.filter(x=>x.status==='difference').length;
+    const reviewed=evidence.filter(x=>['difference','matched'].includes(x.status)).length;
+    const dateUTC=s=>new Date(s).toISOString().slice(0,16).replace('T',' ');
+    const windowLabel=x=>dateUTC(x.start)+' → '+dateUTC(x.end);
+    const extra=evidence.filter(x=>x.supplemental);
+    return '<div class="overview-financial-availability"><strong>Governance fee accrual</strong>'+
+        (q?'<p><strong>'+esc(q.total===null?'Incomplete':usd(q.total))+'</strong> · '+q.valid.length+'/'+q.w.vault_count+' vaults with USD marks · '+dateUTC(q.w.from_utc)+' → '+dateUTC(q.w.to_utc)+' UTC</p>'+
+        '<p class="sub">Change in pending fees plus indexed claims, valued at closing prices. Snapshot times differ from completed UTC days. This overlaps the revenue proxy and excludes other revenue sources.</p>'+
+        researchDetails('overview/governance-accrual','Accrual by collateral',()=>table(['Chain','Vault','Pending change','Claimed','Accrued units','Closing mark'],q.valid,x=>[esc(x.chain),esc(x.vault),bridgeUnits(x.pending_gov_net_change_units),bridgeUnits(x.indexed_claim_event_units),bridgeUnits(x.implied_gov_accrual_units),usd(x.implied_gov_accrual_current_mark_usd)])):'')+
+        (differences?'<p class="negative" role="status">Review '+differences+' '+(differences===1?'difference':'differences')+' between governance charges and balance movements.</p>':'')+
+        (evidence.length?researchDetails('overview/governance-events','Recent snapshot intervals · '+reviewed+'/'+evidence.length+' collateral rows compared',()=>
+        '<p class="sub">Residual in collateral units = pending change + claims − governance charges. Uncovered ranges remain blank. A difference may reflect adjustments or missing events. Checks use matching endpoint identities.</p>'+
+        table(['UTC interval','Chain','Vault','Pending change','Claims','Charges','Residual','Status'],evidence,x=>[windowLabel(x),esc(x.chain),esc(x.vault),bridgeUnits(x.pending_change),bridgeUnits(x.claimed),bridgeUnits(x.charged),bridgeUnits(x.residual),esc(x.status)])):'<p class="sub">Daily charge comparisons await indexed snapshot intervals.</p>')+
+        (extra.length?researchDetails('overview/supplemental-fees','Supplemental events · collateral units only',()=>'<p class="sub">Allocation and overlap remain unverified. Excluded from totals. Holding fees include only the current borrowing component.</p>'+table(['UTC interval','Chain','Vault','Vault OC','Legacy staking','Legacy borrowing','Holding borrowing'],extra,x=>[windowLabel(x),esc(x.chain),esc(x.vault),...['vault_oc','legacy_staking','legacy_borrowing','holding_borrowing'].map(k=>bridgeUnits(x.supplemental[k]))])):'')+'</div>';
+}
 function dailyFinancialRows(days){
     const r=a().independent_revenue,end=Date.parse(String(data.observed_at||'').slice(0,10)+'T00:00:00Z');
     if(!Number.isFinite(end)||r?.status!=='observed_only'||r.day_utc!==new Date(end-86400000).toISOString().slice(0,10))return [];
@@ -3685,7 +3718,7 @@ function overviewPeriodFinancialPanel(g,p,f){
         kpi('P / revenue · '+label,mul(headline.value),headline.label,'Uses the selected revenue period only. Partial on-chain amounts are excluded.'))+
         providerRevenueReference(headline)+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
-        (availability.length?researchDetails('overview/revenue-coverage','Financial coverage & previous complete periods',()=>overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)):'')+overviewOwnRevenuePanel(p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
+        (availability.length?researchDetails('overview/revenue-coverage','Financial coverage & previous complete periods',()=>overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)):'')+overviewOwnRevenuePanel(p)+governanceAuditPanel(p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }
 function overviewChainFees(p){
     const rows=arr(a().fee_flows_by_chain),available=p==='7d';
