@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.98';
+const DASHBOARD_VERSION='8.99';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10330,6 +10330,32 @@ function spotVolumeHistory(w,anchor,days=30){
     }).filter(r=>r.expected>0);
 }
 // Closed daily exchange candles are a separate series from rolling ticker marks.
+function cexTakerVolumes(candle){
+    const values=candle?.taker;
+    const keys=['buy_gns','sell_gns','buy_quote','sell_quote'];
+    const valid=value=>typeof value==='string'&&value.length<=240&&/^\d+(?:\.\d+)?$/.test(value);
+    if(!keys.every(key=>valid(values?.[key]))||![candle.gns,candle.quote].every(valid))return null;
+    const canonical=value=>value.includes('.')?value.replace(/0+$/,'').replace(/\.$/,''):value;
+    for(const [unit,total] of [['gns',candle.gns],['quote',candle.quote]]){
+        const combined=dexEventAmount([{v:values['buy_'+unit]},{v:values['sell_'+unit]}],'v');
+        if(combined===null||canonical(combined)!==canonical(total.replace(/^0+(?=\d)/,'')))return null;
+    }
+    return Object.fromEntries(keys.map(key=>[key,canonical(values[key].replace(/^0+(?=\d)/,''))]));
+}
+function cexTakerPanel(markets,days){
+    const binance=markets.find(m=>m.venue==='Binance');
+    const history=binance?.history||[];
+    const valid=history.filter(row=>row.taker);
+    if(!valid.length)return '<p class="sub">Binance taker-side volumes are awaiting a successful candle refresh.</p>';
+    const view=history.map(row=>({day:row.day,buy:row.taker?Number(row.taker.buy_gns):null,sell:row.taker?Number(row.taker.sell_gns):null}));
+    return '<h3>Binance GNS/USDT · executed flow</h3>'+
+        '<p class="sub">'+valid.length+'/'+days+' completed UTC days with taker-side data. Buy volume comes from Binance. Sell volume is the daily total minus buy volume. Gate, MEXC and Bitvavo show daily turnover only.</p>'+
+        chartGroup(chart('Daily taker buys',view,'buy',v=>compactAmountLabel(v)+' GNS'),
+            chart('Daily taker sells',view,'sell',v=>compactAmountLabel(v)+' GNS'))+
+        researchDetails('comparison/cex-taker','Daily executed volume by taker side',()=>table(
+            ['UTC day','Buy GNS','Sell GNS','Buy USDT','Sell USDT'],history.slice().reverse(),row=>
+                [esc(row.day),...['buy_gns','sell_gns','buy_quote','sell_quote'].map(key=>row.taker?vaultAmount(row.taker[key]):'—')]));
+}
 function cexCandleRows(w,anchor,days){
     const h=w?.cex_candle_history,end=Math.floor(Date.parse(anchor)/86400000)*86400000;
     if(h?.schema!==1||!Number.isFinite(end)||!Number.isSafeInteger(days)||days<1||days>365)return [];
@@ -10337,13 +10363,16 @@ function cexCandleRows(w,anchor,days){
     for(const m of arr(h.markets)){
         if(!Object.hasOwn(markets,m.venue)||m.quote_currency!==markets[m.venue]||m.pair!=='GNS/'+m.quote_currency)continue;
         if(seen.has(m.venue)){duplicates.add(m.venue);continue;}seen.add(m.venue);
-        const marks=new Map(),bad=new Set();
+        const marks=new Map(),bad=new Set(),sideConflicts=new Set();
         for(const d of arr(m.days)){
             const t=Date.parse(d.day);if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d.day||t<end-days*86400000||t>=end)continue;
             const g=num(d.gns),q=num(d.quote);
             if((d.gns!=null&&(!Number.isFinite(g)||g<0))||(d.quote!=null&&(!Number.isFinite(q)||q<0))||(m.venue==='Bitvavo'&&d.quote!=null)||(g===null&&q===null)){bad.add(d.day);continue;}
             if(marks.has(d.day)&&(marks.get(d.day).gns!==g||marks.get(d.day).quote!==q))bad.add(d.day);
-            marks.set(d.day,{day:d.day,gns:g,quote:q});
+            let taker=m.venue==='Binance'?cexTakerVolumes(d):null;
+            if(marks.has(d.day)&&JSON.stringify(marks.get(d.day).taker)!==JSON.stringify(taker))sideConflicts.add(d.day);
+            if(sideConflicts.has(d.day))taker=null;
+            marks.set(d.day,{day:d.day,gns:g,quote:q,taker});
         }
         const history=Array.from({length:days},(_,i)=>{const day=new Date(end-(days-i)*86400000).toISOString().slice(0,10);return !bad.has(day)&&marks.get(day)||{day,gns:null,quote:null};});
         out.push({...m,history});
@@ -10355,7 +10384,7 @@ function cexCandleHistoryPanel(w,anchor,days){
     if(!rows.length)return '<p class="empty">No daily exchange candle history published yet.</p>';
     const m=rows.find(r=>r.venue===cexCandleMarket)||rows[0];
     const amount=(x,unit)=>x===null?'—':compactAmountLabel(x)+' '+unit;
-    return '<h3>Completed-day CEX candles</h3><p class="sub">Exchange-reported daily volumes, not rolling ticker samples. Calendar boundaries use UTC; missing candles are unavailable, including after delisting. Quote turnover is never estimated using closing prices. Bitvavo reports base volume only.</p>'+table(['Market','GNS volume dates','Quote volume dates','Latest completed day · GNS','Latest completed day · quote','Last attempt'],rows,r=>[esc(r.venue+' · '+r.pair),r.history.filter(d=>d.gns!==null).length+'/'+days,r.history.filter(d=>d.quote!==null).length+'/'+days,esc(amount(r.history.at(-1).gns,'GNS')),esc(amount(r.history.at(-1).quote,r.quote_currency)),esc(r.status||'not attempted')])+selector('cexCandleMarket',rows.map(r=>[r.venue,r.venue+' · '+r.pair]),m.venue)+chart(m.venue+' · daily GNS turnover',m.history,'gns',v=>amount(v,'GNS'))+(m.venue==='Bitvavo'?'':chart(m.venue+' · daily quote turnover',m.history,'quote',v=>amount(v,m.quote_currency)))+researchDetails('comparison/cex-candle-dates','Selected exchange daily candles',()=>table(['Date','GNS volume','Quote turnover'],[...m.history].reverse(),d=>[esc(d.day),esc(amount(d.gns,'GNS')),esc(amount(d.quote,m.quote_currency))]));
+    return '<h3>Completed-day CEX candles</h3><p class="sub">Exchange-reported daily volumes, not rolling ticker samples. Calendar boundaries use UTC; missing candles are unavailable, including after delisting. Quote turnover is never estimated using closing prices. Bitvavo reports base volume only.</p>'+table(['Market','GNS volume dates','Quote volume dates','Latest completed day · GNS','Latest completed day · quote','Last attempt'],rows,r=>[esc(r.venue+' · '+r.pair),r.history.filter(d=>d.gns!==null).length+'/'+days,r.history.filter(d=>d.quote!==null).length+'/'+days,esc(amount(r.history.at(-1).gns,'GNS')),esc(amount(r.history.at(-1).quote,r.quote_currency)),esc(r.status||'not attempted')])+selector('cexCandleMarket',rows.map(r=>[r.venue,r.venue+' · '+r.pair]),m.venue)+chart(m.venue+' · daily GNS turnover',m.history,'gns',v=>amount(v,'GNS'))+(m.venue==='Bitvavo'?'':chart(m.venue+' · daily quote turnover',m.history,'quote',v=>amount(v,m.quote_currency)))+cexTakerPanel(rows,days)+researchDetails('comparison/cex-candle-dates','Selected exchange daily candles',()=>table(['Date','GNS volume','Quote turnover'],[...m.history].reverse(),d=>[esc(d.day),esc(amount(d.gns,'GNS')),esc(amount(d.quote,m.quote_currency))]));
 }
 // Rolling provider reports, not the completed-day indexed Swap calendar.
 // A chain/address pair is the identity; identical duplicates count once and
@@ -10873,6 +10902,36 @@ function cexRollingStatistics(sample,anchor){
         return '<p class="sub">Percentiles use valid observations only, not time-weighted values. Spread thresholds are shares of valid samples, not elapsed time. Missing or truncated bands are not zero.</p>'+body;
     });
 }
+function cexPairedDepthPanel(sample,anchor){
+    const currencies={Binance:'USDT',Gate:'USDT',MEXC:'USDT',Bitvavo:'EUR'};
+    const windows=new Map();
+    for(const window of arr(sample?.daily)){
+        const valid=cexSampleWindow(window,anchor);
+        if(!valid||valid.from%86400000||valid.to>Math.floor(anchor/86400000)*86400000)continue;
+        windows.set(valid.from,windows.has(valid.from)?null:{...valid,changes:window.paired_depth_2pct});
+    }
+    const latest=[...windows.values()].filter(Boolean).sort((a,b)=>b.from-a.from)[0];
+    const previous=latest&&windows.get(latest.from-86400000);
+    if(!previous||!Array.isArray(latest.changes))return '';
+    const counts=new Map();
+    for(const row of latest.changes){
+        const key=row?.venue+'/'+row?.side;
+        counts.set(key,(counts.get(key)||0)+1);
+    }
+    const rows=latest.changes.filter(row=>{
+        if(!row||!Object.hasOwn(currencies,row.venue)||row.quote_currency!==currencies[row.venue]||
+            !['buy','sell'].includes(row.side)||counts.get(row.venue+'/'+row.side)!==1)return false;
+        const max=Math.min(...[previous,latest].map(window=>window.rows.find(book=>book.venue===row.venue)?.observed_slots||0));
+        return Number.isSafeInteger(row.samples)&&row.samples>0&&row.samples<=max&&
+            typeof row.median==='string'&&/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(row.median)&&Number.isFinite(Number(row.median));
+    });
+    const date=ms=>new Date(ms).toISOString().slice(0,10);
+    return '<h3>Daily CEX depth changes within 2%</h3>'+
+        '<p class="sub">'+date(previous.from)+' → '+date(latest.from)+' UTC. Median of slot-by-slot changes in GNS capacity. Both days must have a fully covered depth band at the same five-minute UTC time. Fewer than 216 shared slots is partial coverage.</p>'+
+        (rows.length?table(['Venue','Book side','Median change (GNS)','Shared slots'],rows,r=>
+            [esc(r.venue),r.side==='buy'?'Asks':'Bids',vaultAmount(r.median,'',true),r.samples+'/288'+(r.samples<216?' · Partial':'')]):
+            '<p class="empty">No fully covered bands at matching times.</p>');
+}
 function cexSamplePanel(w,anchor){
     const sample=w.cex_samples;
     if(sample?.schema!==1||sample.step_seconds!==300)return panel('Five-minute CEX monitoring','Independent public order-book samples; not mixed with hourly archive medians.','<p class="empty">No independent samples published yet.</p>');
@@ -10888,7 +10947,7 @@ function cexSamplePanel(w,anchor){
     return panel('Five-minute CEX monitoring','Latest completed 24h window'+(latest?' · '+dt(new Date(latest.from).toISOString())+' – '+dt(new Date(latest.to).toISOString()):' unavailable')+'. Each cell shows the median and valid samples / 288 scheduled slots. Native quote currencies stay separate; truncated bands and failed books are excluded.',
         table(['Venue','Observed / attempted / 288','Median spread','Median sell −2% GNS','Median sell −2% quote','Market availability evidence'],rows,r=>[esc(r.venue),r.observed_slots+' / '+r.attempted_slots+' / '+r.expected,format(r,r.spread_pct,'%'),format(r,r.bands?.[2]?.sell_gns,'GNS'),format(r,r.bands?.[2]?.sell_quote,r.quote_currency),r.venue==='MEXC'&&Number.isSafeInteger(r.market_not_returned_slots)&&r.market_not_returned_slots>0&&r.market_not_returned_slots<=r.attempted_slots-r.observed_slots?esc(`${r.market_not_returned_slots} market-not-returned samples`):'—'])+
         researchDetails('delisting/sample-bands','Median depth bands · including ±0.5%',()=>table(['Venue','Band','Sell GNS','Sell quote','Buy GNS','Buy quote'],bandRows,({r,b,d})=>[esc(r.venue),'±'+b+'%',format(r,d?.sell_gns),format(r,d?.sell_quote,r.quote_currency),format(r,d?.buy_gns),format(r,d?.buy_quote,r.quote_currency)]))+
-        (rows.length&&rows.every(r=>r.attempted_slots===0)?'<p class="empty">No collection attempts retained for this window. Check collect_cex_depth.sh and the five-minute schedule.</p>':'')+cexRollingStatistics(sample,anchor)+
+        (rows.length&&rows.every(r=>r.attempted_slots===0)?'<p class="empty">No collection attempts retained for this window. Check collect_cex_depth.sh and the five-minute schedule.</p>':'')+cexRollingStatistics(sample,anchor)+cexPairedDepthPanel(sample,anchor)+
         '<p class="sub">Historical charts require at least 216 of 288 valid samples (75%) per venue and band per day. Partial latest-window medians remain visible with coverage; daily gaps are not zero.</p>'+
         (days.length?history(2)+researchDetails('delisting/sample-history','Other daily sell-depth bands',()=>[1,5,10,25].map(history).join('')):'<p class="empty">No completed daily sample history yet.</p>'));
 }
