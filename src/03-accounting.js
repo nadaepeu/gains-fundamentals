@@ -3338,10 +3338,49 @@ function governanceAccrual(p){
     return {w,valid,total:full?total:null};
 }
 function bridgeUnits(x){return typeof x==='string'&&/^-?\d+(?:\.\d+)?(?:E[+-]?\d+)?$/i.test(x)?esc(x):'—';}
+function governancePeriodReconciliation(period,accrual){
+    const window=a().independent_revenue?.governance_reconciliation_periods?.[period];
+    if(!window||window.to_utc!==data.observed_at||
+        !(Date.parse(window.from_utc)<Date.parse(window.to_utc))||
+        (accrual&&window.from_utc!==accrual.w.from_utc))return null;
+    const rows=arr(window.rows);
+    const identities=new Set();
+    const statuses=['matched','difference','uncovered','event_limit','missing_snapshot_evidence'];
+    const signed=v=>typeof v==='string'&&v.length<=120&&/^-?\d+(?:\.\d+)?$/.test(v);
+    if(!rows.length)return null;
+    for(const row of rows){
+        if(!row||typeof row.chain!=='string'||typeof row.vault!=='string'||!statuses.includes(row.status))return null;
+        const id=JSON.stringify([row.chain,row.vault]);
+        if(identities.has(id))return null;
+        identities.add(id);
+        if(['matched','difference'].includes(row.status)){
+            if(![row.pending_change,row.claimed,row.charged,row.residual].every(signed)||
+                row.claimed.startsWith('-')||row.charged.startsWith('-')||
+                (row.status==='matched')!==/^-?0+(?:\.0+)?$/.test(row.residual))return null;
+        }
+    }
+    return window;
+}
+function governancePeriodReconciliationPanel(window){
+    if(!window)return '';
+    const matched=window.rows.filter(row=>row.status==='matched').length;
+    const differences=window.rows.filter(row=>row.status==='difference').length;
+    const status={matched:'Matched',difference:'Difference',uncovered:'Index coverage unavailable',event_limit:'Event limit reached',missing_snapshot_evidence:'Comparable balance unavailable'};
+    const label='Period reconciliation · '+matched+'/'+window.rows.length+' matched · '+differences+' with differences';
+    const date=stamp=>new Date(stamp).toISOString().slice(0,16).replace('T',' ');
+    return researchDetails('overview/governance-period',label,()=>
+        '<p class="sub">'+date(window.from_utc)+' → '+date(window.to_utc)+' UTC. All amounts use native collateral units. Residual equals change in pending governance fees plus claims minus indexed charges. A match covers governance fees over these snapshot blocks.</p>'+
+        table(['Chain','Vault','Pending change','Claims','Indexed charges','Residual','Status'],window.rows,row=>{
+            const covered=['matched','difference'].includes(row.status);
+            return [esc(row.chain),esc(row.vault),row.status==='missing_snapshot_evidence'?'—':bridgeUnits(row.pending_change),
+                ...['claimed','charged','residual'].map(key=>covered?bridgeUnits(row[key]):'—'),status[row.status]];
+        }));
+}
 function governanceAuditPanel(p){
     const q=governanceAccrual(p);
     const windows=arr(a().independent_revenue?.governance_bridge).filter(x=>Date.parse(x?.from_utc)<Date.parse(x?.to_utc)&&Date.parse(x.to_utc)<=Date.parse(data.observed_at)&&Array.isArray(x.rows)).slice(0,overviewPeriodDays(p)||8);
-    if(!q&&!windows.length)return '';
+    const reconciliation=governancePeriodReconciliation(p,q);
+    if(!q&&!windows.length&&!reconciliation)return '';
     const evidence=windows.flatMap(x=>x.rows.filter(r=>r?.chain&&r.vault).map(r=>({...r,start:x.from_utc,end:x.to_utc})));
     const differences=evidence.filter(x=>x.status==='difference').length;
     const reviewed=evidence.filter(x=>['difference','matched'].includes(x.status)).length;
@@ -3352,6 +3391,7 @@ function governanceAuditPanel(p){
         (q?'<p><strong>'+esc(q.total===null?'Incomplete':usd(q.total))+'</strong> · '+q.valid.length+'/'+q.w.vault_count+' vaults with USD marks · '+dateUTC(q.w.from_utc)+' → '+dateUTC(q.w.to_utc)+' UTC</p>'+
         '<p class="sub">Change in pending fees plus indexed claims, valued at closing prices. Snapshot times differ from completed UTC days. This overlaps the revenue proxy and excludes other revenue sources.</p>'+
         researchDetails('overview/governance-accrual','Accrual by collateral',()=>table(['Chain','Vault','Pending change','Claimed','Accrued units','Closing mark'],q.valid,x=>[esc(x.chain),esc(x.vault),bridgeUnits(x.pending_gov_net_change_units),bridgeUnits(x.indexed_claim_event_units),bridgeUnits(x.implied_gov_accrual_units),usd(x.implied_gov_accrual_current_mark_usd)])):'')+
+        governancePeriodReconciliationPanel(reconciliation)+
         (differences?'<p class="negative" role="status">Review '+differences+' '+(differences===1?'difference':'differences')+' between governance charges and balance movements.</p>':'')+
         (evidence.length?researchDetails('overview/governance-events','Recent snapshot intervals · '+reviewed+'/'+evidence.length+' collateral rows compared',()=>
         '<p class="sub">Residual in collateral units = pending change + claims − governance charges. Uncovered ranges remain blank. A difference may reflect adjustments or missing events. Checks use matching endpoint identities.</p>'+
