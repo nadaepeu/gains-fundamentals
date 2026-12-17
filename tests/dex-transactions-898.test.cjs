@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources/performance'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`var tx898={chain:'base',windows:4,covered:2,status:'observed',transactions:2,logs:3,buy:1,sell:0,mixed:1,ambiguous:0,multi_pool:1,net_buys_gns:'4.001',net_sells_gns:'0',offset_gns:'2'};
+var swaps898={transaction_summary:[tx898,{chain:'arbitrum',status:'legacy',windows:1,covered:0,transactions:0,logs:0,buy:0,sell:0,mixed:0,ambiguous:0,multi_pool:0}]}`);
+assert.match(run("dexTransactionPanel(swaps898,'all')"),/Replay older scans/);
+assert.match(run("dexTransactionPanel(swaps898,'base')"),/4\.001/);
+assert.equal(run("dexTransactionPanel(swaps898,'polygon')"),'');
+run('tx898.logs=2');
+assert.match(run("dexTransactionPanel(swaps898,'base')"),/Totals withheld/);

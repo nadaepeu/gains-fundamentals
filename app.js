@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.97';
+const DASHBOARD_VERSION='8.98';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -6468,6 +6468,32 @@ function swapScanHealthTable(pools){
             esc(chain(r.network)),r.last===null?'—':esc(new Date(r.last*1000).toISOString().slice(0,16).replace("T"," ")),
             r.recent+'/'+r.total+(r.recent===0?' · No recent scans':''),r.coverage===null?'—':pct(r.coverage)]);
 }
+function dexTransactionRows(history,scope){
+    const rows=dexScope(arr(history?.transaction_summary).filter(x=>['base','arbitrum'].includes(x?.chain)),scope);
+    return rows.map(x=>{
+        const invalid={chain:x.chain,status:'conflict'};
+        if(rows.filter(y=>y.chain===x.chain).length!==1)return invalid;
+        const counts=['windows','covered','logs','transactions','buy','sell','mixed','ambiguous','multi_pool'];
+        if(!counts.every(k=>Number.isSafeInteger(x[k])&&x[k]>=0)||!x.windows||x.covered>x.windows)return invalid;
+        if(!x.covered&&x.status==='legacy'&&!x.logs&&!x.transactions)return {chain:x.chain,status:'legacy',windows:x.windows};
+        if(x.status!=='observed'||!x.covered||!x.transactions||x.logs<x.covered||x.transactions+Math.max(x.mixed,x.multi_pool)>x.logs||
+           x.buy+x.sell+x.mixed+x.ambiguous!==x.transactions||x.multi_pool>x.transactions)return invalid;
+        const amounts=[x.net_buys_gns,x.net_sells_gns,x.offset_gns];
+        if(x.ambiguous===x.transactions?!amounts.every(v=>v===null):!amounts.every(v=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)&&v.length<=120))return invalid;
+        return x;
+    }).filter((x,i,all)=>all.findIndex(y=>y.chain===x.chain)===i);
+}
+function dexTransactionPanel(history,scope){
+    const rows=dexTransactionRows(history,scope);
+    if(!rows.length)return '';
+    const n=x=>fmt(x,0);
+    const valid=rows.filter(x=>x.status==='observed');
+    return '<h3>GNS swaps by transaction</h3><p class="sub">All retained scans on each network. Coverage counts nonempty pool windows with transaction evidence. One transaction can contain several pool logs. Missing pools or windows can change the observed direction.</p>'+
+        rows.filter(x=>x.status!=='observed').map(x=>'<p class="sub">'+esc(chain(x.chain))+' · '+(x.status==='legacy'?'0/'+n(x.windows)+' windows with transaction evidence. Replay older scans to populate this view.':'Conflicting or incomplete evidence. Totals withheld.')+'</p>').join('')+
+        (valid.length?table(['Network','Windows','Swap logs','Transactions','Buy only','Sell only','Both directions','Ambiguous','Multiple pools'],valid,x=>[esc(chain(x.chain)),x.covered+'/'+x.windows,...['logs','transactions','buy','sell','mixed','ambiguous','multi_pool'].map(k=>n(x[k]))])+
+        table(['Network','Net buys (GNS)','Net sells (GNS)','Matched both ways (GNS)'],valid,x=>[esc(chain(x.chain)),...['net_buys_gns','net_sells_gns','offset_gns'].map(k=>x[k]===null?'—':vaultAmount(x[k]))])+
+        '<p class="sub">Within each transaction, the smaller of observed buys and sells is counted once as matched and removed from both sides. Transactions containing ambiguous logs are excluded from amounts. Multiple pools can overlap any category. These figures cannot identify trader intent or unique users.</p>':'');
+}
 function dexSwapHistoryPanel(){
     const pools=dexEventPools('dex_swap_history'),scanned=pools.filter(p=>p.windows.length),n=scanned.reduce((s,p)=>s+p.windows.length,0);
     if(!n)return panel('Historical pool turnover','Native Swap event amounts; USD marks and fee evidence where available.', '<p class="empty">No verified swap scan windows published yet.</p><p class="sub">Existing DEX indexes receive bounded hourly swap recovery. If no index exists, initialize it with the independent DEX event backfill. Missing scans are not zero volume.</p>'+(pools.length?swapScanHealthTable(pools):'')+dexEventCoverageNote('dex_swap_history',pools)+dexEventCoverageTable(pools,p=>esc(chain(p.chain))+' · '+addressLink(p.chain,p.address))+dexEventExclusions('dex_swap_history'));
@@ -6478,7 +6504,8 @@ function dexSwapHistoryPanel(){
     const totals=k=>rows.filter(r=>r.k===k).flatMap(r=>r.values),marked=dexSwapMarked([...totals('buy'),...totals('sell')]),feeRows=dexSwapFeeRows(scanned);
     return panel('Historical pool turnover','Observed Swap logs in supported pools. Liquidity Book can emit multiple bin-level logs per trade. GNS buys and sells are relative to the pool. Gross ambiguous legs are not included in directed turnover.',
         `<p class="sub">${scanned.length}/${pools.length} supported pools have retained swap scans · ${n} published detail windows. Not unique trader transactions or complete daily totals. USD estimates use one historical quote-token mark near midday for each observed day, not execution prices. Unpriced observations are excluded from the USD subtotal.</p>`+dexEventCoverageNote('dex_swap_history',pools)+dexEventAccountingNote(scanned)+dexObservedDailyFlowPanel(scanned,true)+
-        swapScanHealthTable(pools)+
+        swapScanHealthTable(pools)+dexTransactionPanel(a().dex_swap_history,selectedChain)+
+        '<h3>Gross pool activity</h3>'+
         kpis(tokenKpi('Observed GNS bought',dexEventAmount(totals('buy'),'gns'),'Scanned pool windows'),tokenKpi('Observed GNS sold',dexEventAmount(totals('sell'),'gns'),'Scanned pool windows'),kpi('Marked turnover',marked.value===null?'—':compact(Number(marked.value)),marked.priced+'/'+marked.total+' directed day-window observations priced'),kpi('Observed swap fees',feeRows.some(r=>r.covered)?'LB only':'—','Event evidence; not Gains revenue'))+
         table(['Pool','Direction','GNS units','Quote units','Quote token','Swap logs','Marked USD subtotal','Priced observations'],rows,r=>{const m=dexSwapMarked(r.values);return [poolLabel(r.p),labels[r.k],vaultAmount(dexEventAmount(r.values,'gns')),vaultAmount(dexEventAmount(r.values,'quote')),quoteLabel(r.p),fmt(r.values.reduce((s,v)=>s+Number(v.events||0),0),0),r.k==='ambiguous'?'—':vaultDollar(m.value),r.k==='ambiguous'?'—':m.priced+'/'+m.total];})+
         '<h3>Liquidity Book swap fees</h3><p class="sub">Native fee amounts emitted by LB v2.1 Swap events. DEX protocol fees belong to the DEX, not Gains; LP fees are total less DEX protocol fees. Older windows and other pool types have no verified fee evidence. Values are covered-window subtotals. <a href="https://developers.lfj.gg/guides/tracking-volume" target="_blank" rel="noopener noreferrer">Fee event methodology</a>.</p>'+
