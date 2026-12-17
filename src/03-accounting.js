@@ -3225,7 +3225,8 @@ function overviewFinancialAvailability(g,p,f){
             const stop=end-shift*day,w=window(map,stop);
             if(w.count===days&&Number.isFinite(w.total)){reference={from:date(stop-days*day),to:date(stop-day),value:w.total};break;}
         }
-        const latest=map.size?date(Math.max(...map.keys())):null;
+        const last=g.market_data_coverage?.[key]?.last_day;
+        const latest=map.size?date(Math.max(...map.keys())):key!=='volume'&&typeof last==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(last)&&Date.parse(last)<end&&date(Date.parse(last))===last?last:null;
         // A partial subtotal is presentation-only: never promote it to a period total.
         const partial=current.count>0&&current.count<days&&Number.isFinite(current.total)&&(count===null||count===current.count)?{value:current.total,count:current.count}:null;
         return {key,label,source,count,days,latest,reference,partial,missingDates:map.size&&(count===null||count===current.count)?current.missingDates:[]};
@@ -3244,6 +3245,30 @@ function revenueWindowReference(g,p){
     const ref=r.reference, ratio=ref?.value>0?cap/(ref.value*365/days):null;
     return '<p class="sub"><strong>P / revenue unavailable for selected period.</strong> '+esc(r.count===null?'Revenue coverage unknown':r.count+'/'+days+' revenue days')+(r.latest?' · last retained '+esc(r.latest):'')+(r.missingDates.length?' · missing '+esc(r.missingDates.slice(0,7).join(', ')+(r.missingDates.length>7?' +'+(r.missingDates.length-7)+' more':'')):'')+'.'+(ratio!==null&&Number.isFinite(ratio)?' <strong>Previous complete '+days+'-day reference: '+esc(mul(ratio))+'</strong> ('+esc(ref.from+' – '+ref.to)+', current market cap / annualized historical revenue; not the selected period).':'')+'</p>';
 }
+function proxyBreakdown(q,days){
+    const networks=['arbitrum','base','polygon','megaeth'],source=q?.proxy_by_chain;
+    if(!source||Object.keys(source).length!==4)return null;
+    const rows=networks.map(name=>({name,...source[name]}));
+    for(const [kind,total,count] of [['revenue',q.revenue,q.revenue_days_observed],['fee',q.fees,q.fee_days_observed]]){
+        const values=rows.map(r=>r[kind]);
+        if(values.some(v=>!v||!Number.isSafeInteger(v.observed_days)||!Number.isSafeInteger(v.fully_valued_days)||
+            v.fully_valued_days<0||v.fully_valued_days>v.observed_days||v.observed_days>Math.min(days,count)||
+            (v.observed_days===0?v.usd!==null:observedFeeAmount(v.usd)===null)))return null;
+        const present=values.filter(v=>v.observed_days>0);
+        const sum=dexEventAmount(present,'usd');
+        if(!present.length?(total!==null||count!==0):(!sum||observedFeeAmount(total)===null||
+            dexEventAmountCompare(sum,total)!==0||present.reduce((n,v)=>n+v.observed_days,0)<count))return null;
+    }
+    return rows;
+}
+function proxyNetworkTable(w){
+    if(!w.networks)return '';
+    const cell=x=>observedFeeDisplay(observedFeeAmount(x.usd));
+    const coverage=x=>x.observed_days+' / '+x.fully_valued_days+' / '+w.days;
+    return table(['Network','Revenue proxy','Days with amounts / fully valued / expected','Fee proxy','Days with amounts / fully valued / expected'],
+        w.networks,r=>[esc(chain(r.name)),cell(r.revenue),coverage(r.revenue),cell(r.fee),coverage(r.fee)])+
+        '<p class="sub">A fully valued day requires complete blocks, timestamps and valuation for every supported component of that proxy on the same network and date. Allocation remains unverified.</p>';
+}
 function overviewOwnRevenue(p){
     const days=overviewPeriodDays(p),key=({'1d':'day','7d':'week','30d':'month','365d':'year'})[p],r=a().independent_revenue;
     const end=Date.parse(String(data.observed_at||'').slice(0,10)+'T00:00:00Z');
@@ -3254,36 +3279,59 @@ function overviewOwnRevenue(p){
     const validCount=n=>Number.isSafeInteger(n)&&n>=0&&n<=days;
     if(!validCount(count)||!validCount(feeCount))return null;
     const coverage=k=>{const x=c.components?.[k],v=x?.chain_days_with_amount,n=x?.chain_days_complete_signatures;return Number.isSafeInteger(v)&&Number.isSafeInteger(n)&&0<=n&&n<=v&&v<=days*4?{v,n}:null;};
-    return {days,count,feeCount,revenue:count?observedFeeAmount(q.revenue):null,fees:feeCount?observedFeeAmount(q.fees):null,governance:coverage('governance'),otc:coverage('gns_otc'),components:['governance','vault','gns_otc','referral','trigger','borrowing'].map(k=>({key:k,...(coverage(k)||{v:null,n:null})})),expected:days*4};
+    return {days,count,feeCount,networks:proxyBreakdown(q,days),revenue:count?observedFeeAmount(q.revenue):null,fees:feeCount?observedFeeAmount(q.fees):null,governance:coverage('governance'),otc:coverage('gns_otc'),components:['governance','vault','gns_otc','referral','trigger','borrowing'].map(k=>({key:k,...(coverage(k)||{v:null,n:null})})),expected:days*4};
+}
+function dailyFinancialRows(days){
+    const r=a().independent_revenue,end=Date.parse(String(data.observed_at||'').slice(0,10)+'T00:00:00Z');
+    if(!Number.isFinite(end)||r?.status!=='observed_only'||r.day_utc!==new Date(end-86400000).toISOString().slice(0,10))return [];
+    // Full and overview routes must use the same published daily evidence.
+    if(!Array.isArray(r.daily_comparison)||!r.daily_comparison.length)return [];
+    const unique=values=>values.length&&values.every(v=>v===values[0])?values[0]:null;
+    return Array.from({length:Math.min(30,days)},(_,i)=>{
+        const day=new Date(end-(i+1)*86400000).toISOString().slice(0,10);
+        const rows=r.daily_comparison.filter(x=>x?.day===day);
+        const amount=(source,key)=>unique(rows.map(x=>observedFeeAmount(x[source+'_'+key])));
+        return [day,amount('provider','fees'),amount('proxy','fees'),amount('provider','revenue'),amount('proxy','revenue')];
+    });
+}
+function dailyFinancialPanel(days){
+    const rows=dailyFinancialRows(days);
+    if(!rows.length)return '';
+    const gaps=rows.filter(x=>x[1]===null||x[3]===null).length;
+    return researchDetails('overview/daily-financials','Daily fees and revenue · '+gaps+'/'+rows.length+' days missing provider fees or revenue',()=>
+        '<p class="sub">Latest '+rows.length+' completed UTC days. A dash means unavailable. Observed amounts are partial and never fill provider gaps. The two sources may cover different fees.</p>'+
+        table(['UTC date','DeFiLlama fees','Observed fees','DeFiLlama revenue','Observed revenue'],rows,([day,...values])=>[day,...values.map(observedFeeDisplay)]));
 }
 function overviewOwnRevenuePanel(p){
     const w=overviewOwnRevenue(p);if(!w)return '';
     const describe=x=>x?x.v+'/'+w.expected+' chain-days with amounts; '+x.n+'/'+w.expected+' fully valued supported signatures':'Coverage unavailable';
     const labels={governance:'Governance',vault:'Vault',gns_otc:'GNS OTC',referral:'Referral',trigger:'Trigger',borrowing:'Borrowing'};
-    return '<div class="overview-financial-availability"><p><strong>Independent on-chain accounting · '+esc(overviewPeriodLabel(p))+'</strong></p>'+kpis(kpi('Observed revenue proxy',compact(w.revenue),w.count+'/'+w.days+' calendar days · allocation unverified'),kpi('Observed fee proxy',compact(w.fees),w.feeCount+'/'+w.days+' calendar days · completeness unverified'),kpi('Verified protocol revenue','—','Allocation and completeness unverified'))+'<p class="sub">Calendar days with any observation do not establish complete network or component coverage. Governance: '+esc(describe(w.governance))+' · GNS OTC: '+esc(describe(w.otc))+'. Excluded from P / revenue and peer rankings.</p>'+researchDetails('overview/independent-revenue-coverage','Why is accounting partial?',()=>table(['Component','Chain-days with amounts','Complete supported signatures','No amount available'],w.components,r=>[esc(labels[r.key]),r.v===null?'—':r.v+'/'+w.expected,r.n===null?'—':r.n+'/'+w.expected,r.v===null?'—':fmt(w.expected-r.v,0)])+'<p class="sub">Four core chains × completed calendar days. Complete supported signatures require complete block and timestamp coverage and valuation of all observed events. A missing amount is not zero; full supported-signature coverage does not establish complete economic fee allocation.</p>')+'<p class="sub"><a href="#markets/financials">Independent accounting evidence →</a></p></div>';
+    const scope=(k,n,label)=>n+'/'+w.days+' calendar days · '+(w.networks?
+        w.networks.reduce((sum,r)=>sum+r[k].fully_valued_days,0)+'/'+w.expected+' fully valued chain-days':label);
+    return '<div class="overview-financial-availability"><p><strong>Independent on-chain accounting · '+esc(overviewPeriodLabel(p))+'</strong></p>'+kpis(kpi('Observed revenue proxy',compact(w.revenue),scope('revenue',w.count,'allocation unverified')),kpi('Observed fee proxy',compact(w.fees),scope('fee',w.feeCount,'completeness unverified')),kpi('Verified protocol revenue','—','Allocation and completeness unverified'))+'<p class="sub">Revenue proxy includes observed governance and GNS OTC amounts. The fee proxy also includes vault, referral, trigger and borrowing amounts. The proxies overlap. Calendar days count dates with any observation. Governance: '+esc(describe(w.governance))+' · GNS OTC: '+esc(describe(w.otc))+'. Excluded from P / revenue and peer rankings.</p>'+dailyFinancialPanel(w.days)+researchDetails('overview/independent-revenue-coverage','Why is accounting partial?',()=>proxyNetworkTable(w)+table(['Component','Chain-days with amounts','Complete supported signatures','No amount available'],w.components,r=>[esc(labels[r.key]),r.v===null?'—':r.v+'/'+w.expected,r.n===null?'—':r.n+'/'+w.expected,r.v===null?'—':fmt(w.expected-r.v,0)])+'<p class="sub">Four core chains × completed calendar days. Complete supported signatures require complete block and timestamp coverage and valuation of all observed events. A missing amount is not zero; full supported-signature coverage does not establish complete economic fee allocation.</p>')+'<p class="sub"><a href="#markets/financials">Independent accounting evidence →</a></p></div>';
 }
-function overviewPreviousMultiple(g,p,availability){
-    const days=overviewPeriodDays(p),cap=num(g.market_cap),ref=availability.find(x=>x.key==='revenue')?.reference;
-    return days&&cap>0&&g.valuation_scope_eligible!==false&&!revenueMultipleUnderReview(g,p)&&ref?.value>0?' · Previous '+mul(cap/(ref.value*365/days))+' ('+ref.from+' – '+ref.to+')': '';
+function providerRevenueReference(headline){
+    return headline.reference?'<p class="sub">Separate DeFiLlama 30-day reference · P / annualized revenue <strong>'+
+        esc(mul(headline.referenceValue))+'</strong> · provider rolling total, excluded from selected-period comparisons.</p>':'';
 }
-// Presentation-only fallback; never alter calendar values or peer ranks.
 function revenueHeadline(g,p){
     const value=overviewRevenueMultiple(g,p);
     if(value!==null)return {value,label:p==='all'?'Lifetime · not annualized':'Annualized · provider reported',reference:false};
     if(revenueMultipleUnderReview(g,p))return {value:null,label:'Withheld · provider anomaly',reference:false};
     const days=overviewPeriodDays(p),coverage=num(g['revenue_coverage_'+p]);
     const ref=days&&coverage!==null&&coverage>=0&&coverage<days&&overviewFinancialPeriod(g,p).revenue===null?reported30dMultiple(g,'revenue'):null;
-    return {value:ref,label:ref!==null?'Reference only · provider-reported 30d · selected period incomplete': 'Unavailable · revenue window incomplete',reference:ref!==null};
+    return {value:null,label:'Unavailable · revenue window incomplete',reference:ref!==null,referenceValue:ref};
 }
 function overviewPeriodFinancialPanel(g,p,f){
     const label=overviewPeriodLabel(p),r=revenueReliability(g,data.observed_at),basis=p==='all'?'Reported lifetime':'Completed UTC days', headline=revenueHeadline(g,p),availability=overviewFinancialAvailability(g,p,f);
-    const missing=(key,normal)=>{const r=availability.find(x=>x.key===key);return r?((r.partial?'Partial subtotal · ':'')+(r.count===null?'Coverage unavailable':r.count+'/'+r.days+' days')+' · '+r.source):normal;};
+    const missing=(key,normal)=>{const r=availability.find(x=>x.key===key);return r?((r.partial?'Partial subtotal · ':'')+(r.count===null?'Coverage unavailable':r.count+'/'+r.days+' days')+' · '+r.source+(r.latest?' · last '+r.latest:'')):normal;};
     const display=(key)=>{const r=availability.find(x=>x.key===key);return compact(f[key]??r?.partial?.value??null);};
     return panel('Protocol financials · '+label,'Reported trading metrics; DeFiLlama fees and revenue are not independently verified.',kpis(
         kpi('Trading volume · '+label,display('volume'),missing('volume',f.volumeSource)),
         kpi('Trading fees · '+label,display('fees'),missing('fees',basis+' · DeFiLlama')),
         kpi('Protocol revenue · '+label,display('revenue'),missing('revenue',basis+' · DeFiLlama')),
-        kpi('P / revenue · '+label,mul(headline.value),headline.label+(!headline.reference&&headline.value===null&&!revenueMultipleUnderReview(g,p)?overviewPreviousMultiple(g,p,availability):''),'Not P/E. Reference uses provider total30d, not the selected calendar period or peer rankings.'))+
+        kpi('P / revenue · '+label,mul(headline.value),headline.label,'Uses the selected revenue period only. Partial on-chain amounts are excluded.'))+
+        providerRevenueReference(headline)+
         `<div class="overview-financial-context"><span>Revenue / fees <strong>${esc(pct(revenueCapture(g,p)))}</strong>${info(captureHelp)}</span><span>Revenue vs prior equal period <strong class="${tone(f.growth).trim()}">${esc(f.growth===null?'—':signed(f.growth)+'%')}</strong></span><a href="#markets/financials">Accounting &amp; coverage →</a></div>`+
         (availability.length?researchDetails('overview/revenue-coverage','Financial coverage & previous complete periods',()=>overviewFinancialAvailabilityPanel(availability)+revenueWindowReference(g,p)):'')+overviewOwnRevenuePanel(p)+'<p class="sub">DeFiLlama figures are not independently verified. '+(r.sharp?'Recent daily figures show an unusually sharp decline. Daily valuation multiples and peer ranking remain withheld for review. ':'')+'</p>');
 }

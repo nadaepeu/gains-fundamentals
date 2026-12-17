@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('app.js','utf8'),ctx=vm.createContext({console,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#overview'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`data={observed_at:'2026-12-17T06:00:00Z',aggregates:{independent_revenue:{status:'observed_only',day_utc:'2026-12-16',daily_comparison:[{day:'2026-12-16',proxy_fees:'10',provider_fees:null,proxy_revenue:'0',provider_revenue:'3'}]}}}`);
+const rows=()=>JSON.parse(run('JSON.stringify(dailyFinancialRows(7))'));
+assert.equal(rows().length,7);
+assert.deepEqual(rows()[0],['2026-12-16',null,10,3,0]);
+assert.equal(run('dailyFinancialRows(365).length'),30);
+run("a().independent_revenue.daily_comparison.push({day:'2026-12-16',proxy_fees:'11'})");
+assert.equal(rows()[0][2],null);
+run("a().independent_revenue.day_utc='2026-12-15'");
+assert.deepEqual(rows(),[]);

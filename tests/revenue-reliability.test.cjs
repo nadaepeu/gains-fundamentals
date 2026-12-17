@@ -105,12 +105,13 @@ assert.equal(run('feeIdentityRecovery([{identity_recovery:{...feeFixture.identit
 
 
 assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:26},'30d').reference"),true);
-assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:26},'30d').value"),run("reported30dMultiple(g,'revenue')"));
+assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:26},'30d').referenceValue"),run("reported30dMultiple(g,'revenue')"));
 assert.equal(run("revenueHeadline({...g,valuation_scope_eligible:false},'30d').value"),null);
 assert.equal(run("revenueHeadline({...g,revenue_coverage_30d:30},'30d').reference"),false);
 assert.equal(run("revenueHeadline(g,'all').reference"),false);
 assert.equal(run("peerRankValue(g,'p_revenue','30d',30)"),null);
-assert.match(run("revenueHeadline(g,'30d').label"),/Reference only/);
+assert.equal(run("revenueHeadline(g,'30d').value"),null);
+assert.match(run("providerRevenueReference(revenueHeadline(g,'30d'))"),/Separate DeFiLlama 30-day reference/);
 assert.equal(run("revenueHeadline({...g,reported_revenue_30d:0},'30d').value"),null);
 assert.match(src,/function marketSummary\(\)[^\n]+headline=revenueHeadline\(g,p\)/);
 
@@ -166,3 +167,11 @@ run('diagRow.count_days=6');
 assert.match(src,/researchDetails\('overview\/independent-revenue-coverage','Why is accounting partial\?'/);
 assert.match(src,/researchDetails\('overview\/revenue-coverage','Financial coverage & previous complete periods'/);
 console.log('Period recovery partitions, exact dated-event counts, legacy and malformed data rejection, and separate disclosure keys passed.');
+run(`var incomplete={...g,fees_coverage_7d:0,revenue_coverage_7d:0,revenue_7d:null,reported_revenue_30d:166192,market_cap:3664739.3644408286};
+var proxy={revenue:'3.000000000000000001',fees:'4',fee_days_observed:1,revenue_days_observed:1,proxy_by_chain:{}};
+for(const name of ['arbitrum','base','polygon','megaeth'])proxy.proxy_by_chain[name]={revenue:{usd:null,observed_days:0,fully_valued_days:0},fee:{usd:null,observed_days:0,fully_valued_days:0}};
+proxy.proxy_by_chain.base={revenue:{usd:proxy.revenue,observed_days:1,fully_valued_days:0},fee:{usd:'4',observed_days:1,fully_valued_days:0}};`);
+assert.equal(run('proxyBreakdown(proxy,7).length'),4);
+assert.equal(run('proxy.revenue="3";proxyBreakdown(proxy,7)'),null);
+assert.equal(run('revenueHeadline(incomplete,"7d").value'),null);
+assert.match(run('providerRevenueReference(revenueHeadline(incomplete,"7d"))'),/1\.81×/);
