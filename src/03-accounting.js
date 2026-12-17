@@ -3091,6 +3091,21 @@ function identityRecentCounts(q){
     const p=q?.queue_latest_day_processed,r=q?.queue_latest_day_resolved;
     return Number.isSafeInteger(p)&&Number.isSafeInteger(r)&&r>=0&&r<=p&&p<=q.queue_processed&&r<=q.queue_resolved?fmt(r,0)+' / '+fmt(p,0):'—';
 }
+function feeMappingThroughput(parsed){
+    const results=[];
+    for(const {name,q} of parsed){
+        if(!q)continue;
+        const {revenue_rows_selected:s,revenue_rows_processed:p,revenue_rows_resolved:r,queue_elapsed_ms:ms}=q;
+        if(![s,p,r,ms].every(x=>Number.isSafeInteger(x)&&x>=0)||r>p||p>s||
+            (s&&!q.queue_selected)||(p&&!q.queue_processed)||(r&&!q.queue_resolved))continue;
+        results.push({name,s,p,r,ms});
+    }
+    if(!results.length)return '';
+    return '<h4>Governance and OTC mapping throughput · latest pass</h4>'+
+        table(['Network','Selected events','Processed','Mapping resolved','Unprocessed','Elapsed','Resolved / min'],results,
+            x=>[esc(chain(x.name)),fmt(x.s,0),fmt(x.p,0),fmt(x.r,0),fmt(x.s-x.p,0),fmt(x.ms/1000,3)+' s',x.ms?fmt(x.r*60000/x.ms,1):'—'])+
+        '<p class="sub">One collateral lookup can resolve multiple event rows. Counts cover only the selected batch. USD prices may still be missing. Rates reflect the duration of this pass.</p>';
+}
 function feeIdentityRecovery(rows){
     const keys=['queue_budget','queue_selected','queue_processed','queue_resolved','queue_unresolved_attempted','rpc_attempts'];
     const parsed=rows.map(x=>{
@@ -3099,7 +3114,7 @@ function feeIdentityRecovery(rows){
         return {...x,q:v.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=2000)&&budget>=1&&budget<=1000&&attempts<=budget&&resolved+unresolved<=processed&&processed<=selected&&selected<=2*budget?q:null};
     });
     if(!parsed.some(x=>x.q))return '';
-    return '<h4>Identity recovery · latest run</h4>'+table(['Network','Processed / selected','Resolved','Still unresolved¹','RPC calls / budget','Latest day resolved / processed','Queue priority'],parsed,x=>[esc(chain(x.name)),...(x.q?[fmt(x.q.queue_processed,0)+' / '+fmt(x.q.queue_selected,0),fmt(x.q.queue_resolved,0),fmt(x.q.queue_unresolved_attempted,0),fmt(x.q.rpc_attempts,0)+' / '+fmt(x.q.queue_budget,0),identityRecentCounts(x.q),[0,1].includes(x.q.queue_recent_priority)?(x.q.queue_recent_priority?'Latest completed day':'Normal fairness'):'—']:['—','—','—','—','—','—'])])+'<p class="sub">Distinct block/index keys across both retained indexes, not fee events. ¹ Attempted but unresolved in this run. Hourly recovery prioritizes dated events from the latest completed UTC day in three of four scheduled UTC hour slots; the fourth keeps normal fair ordering. Day completeness is not implied.</p>';
+    return '<h4>Identity recovery · latest run</h4>'+table(['Network','Processed / selected','Resolved','Still unresolved¹','RPC calls / budget','Latest day resolved / processed','Queue priority'],parsed,x=>[esc(chain(x.name)),...(x.q?[fmt(x.q.queue_processed,0)+' / '+fmt(x.q.queue_selected,0),fmt(x.q.queue_resolved,0),fmt(x.q.queue_unresolved_attempted,0),fmt(x.q.rpc_attempts,0)+' / '+fmt(x.q.queue_budget,0),identityRecentCounts(x.q),[0,1].includes(x.q.queue_recent_priority)?(x.q.queue_recent_priority?'Latest completed day':'Normal fairness'):'—']:['—','—','—','—','—','—'])])+'<p class="sub">Distinct block/index keys across both retained indexes, not fee events. ¹ Attempted but unresolved in this run. Hourly recovery prioritizes dated events from the latest completed UTC day in three of four scheduled UTC hour slots; the fourth keeps normal fair ordering. Day completeness is not implied.</p>'+feeMappingThroughput(parsed);
 }
 function feeIdentityReadDetails(rows){
     const keys=['multicall_enabled','configured_archive_preferred','multicall_requests','multicall_failures','multicall_resolved','multicall_valid_words','multicall_direct_candidates','direct_read_failed','direct_reverse_unresolved','direct_reverse_conflict','index_read_failed','decimals_read_failed','incomplete_candidate_set','archive_deferred'];
