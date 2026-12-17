@@ -785,6 +785,75 @@ function teamHistoryPanel(visible){
             });
         }).join('');
 }
+function teamTransferWindow(w,x,latest){
+    const wallet=x.wallet,raw=v=>typeof v==='string'&&/^\d{1,78}$/.test(v)&&BigInt(v)<2n**256n;
+    const hash=v=>typeof v==='string'&&/^0x[0-9a-f]{64}$/.test(v);
+    const token=x.assets.find(r=>r[0]==='GNS'&&r[3]==='liquid'&&r[1]===w?.token);
+    if(!token||!x.valid||!hash(w.from_hash)||!hash(w.to_hash)||!raw(w.opening)||!raw(w.closing)||
+        ![w.from_block,w.to_block,w.start,w.end].every(Number.isSafeInteger)||
+        w.from_block<0||w.from_block>=w.to_block||w.to_block-w.from_block>30000||w.to_block>x.r.block||
+        w.start>=w.end||w.end>x.r.timestamp||x.r.timestamp-w.start>604800||
+        !arr(w.events).length||w.events.length>64)return null;
+    if(latest&&(w.to_block!==x.r.block||w.end!==x.r.timestamp||w.to_hash!==x.r.block_hash.toLowerCase()||
+        exactVaultDelta(liveVaultUnits(w.closing,18),token[2])!=='0'))return null;
+    const seen=new Set(),rows=[];
+    let net=0n;
+    for(const e of w.events){
+        if(!e||!hash(e.tx)||!hash(e.block_hash)||!raw(e.raw)||
+            ![e.block,e.index,e.timestamp].every(Number.isSafeInteger)||e.index<0||
+            e.block<=w.from_block||e.block>w.to_block||e.timestamp<w.start||e.timestamp>w.end||
+            (e.block===w.to_block&&e.block_hash!==w.to_hash)||
+            ![e.sender,e.receiver].every(v=>typeof v==='string'&&/^0x[0-9a-f]{40}$/.test(v)))return null;
+        const key=e.block+'/'+e.index,identity=e.tx+'/'+e.index,incoming=e.receiver===wallet,outgoing=e.sender===wallet;
+        if(seen.has(key)||seen.has(identity)||(!incoming&&!outgoing))return null;
+        seen.add(key);seen.add(identity);
+        net+=BigInt(e.raw)*BigInt(Number(incoming)-Number(outgoing));
+        rows.push({...e,network:x.network,token:w.token,other:incoming?e.sender:e.receiver,
+            direction:incoming&&outgoing?'Self':incoming?'In':'Out'});
+    }
+    return net!==0n&&net===BigInt(w.closing)-BigInt(w.opening)?rows:null;
+}
+function teamTransferPanel(visible){
+    const report=a().team_transfers;
+    if(report?.schema!==1||report.wallet!==SEB_ASSOCIATED_ADDRESS)return '';
+    const status={unchanged_not_scanned:'Unchanged · no scan',missing_endpoint:'Missing balance or pin',
+        window_unavailable:'Outside scan range',time_budget:'Time budget reached',scan_failed:'Scan failed',
+        unreconciled:'Balance mismatch',reconciled:'Reconciled'};
+    const summary=[],events=[];
+    for(const x of visible.filter(x=>x.wallet===report.wallet&&['arbitrum','base'].includes(x.network))){
+        const matches=arr(report.chains).filter(r=>r?.chain===x.network);
+        const item=matches.length===1?matches[0]:null,windows=arr(item?.windows);
+        let reason=Object.hasOwn(status,item?.status)?status[item.status]:'Unavailable';
+        let ceiling=x.r.block;
+        const retained=[];
+        let valid=x.valid&&matches.length===1&&windows.length<=12&&(item.status!=='reconciled'||windows.length>0);
+        for(const [i,w] of windows.entries()){
+            const rows=teamTransferWindow(w,x,i===0&&item.status==='reconciled');
+            if(!rows||w.to_block>ceiling){valid=false;break;}
+            ceiling=w.from_block;
+            retained.push(...rows);
+        }
+        if(valid)events.push(...retained);
+        summary.push([chain(x.network),valid?reason:'Evidence unavailable',valid?String(windows.length):'—']);
+    }
+    if(!summary.length)return '';
+    const role=e=>{
+        if(e.direction==='Self')return 'Same wallet';
+        if(/^0x0{40}$/.test(e.other))return 'Zero address';
+        const found=arr(a().gns_distribution?.rows).filter(r=>r?.chain===e.network&&addressKey(r.token)===e.token&&addressKey(r.address)===e.other);
+        if(found.length!==1)return 'Unclassified';
+        const r=found[0],label=({cex:'CEX wallet',dex:'DEX pool',staking:'Staking contract'})[r.category];
+        return label?label+(r.venue?' · '+r.venue:''):'Unclassified';
+    };
+    events.sort((a,b)=>b.timestamp-a.timestamp||b.block-a.block||b.index-a.index);
+    return '<h3>Seb-associated address · direct GNS transfers</h3>'+
+        '<p class="sub">Arbitrum and Base only. The monitor checks changed liquid balances and retains up to 12 matched intervals per network over seven days. Unchanged balances can hide offsetting transfers. Current address labels do not establish a trade, deposit or compensation.</p>'+
+        table(['Network','Latest collection','Matched intervals'],summary,r=>r.map(v=>esc(v)))+
+        (events.length?table(['Time (UTC)','Network','Direction','GNS','Counterparty','Current label','Transaction / log'],events,e=>[
+            new Date(e.timestamp*1000).toISOString().slice(0,19).replace('T',' '),esc(chain(e.network)),e.direction,
+            vaultAmount(liveVaultUnits(e.raw,18)),addressLink(e.network,e.other,e.other.slice(0,8)+'…'+e.other.slice(-4)),
+            esc(role(e)),txLink(e.network,e.tx)+' / '+e.index]):'<p class="sub">No reconciled transfer records available.</p>');
+}
 function teamWalletBalancesPanel(){
     const source=a().team_wallets, rows=arr(source?.rows), end=Date.parse(data.observed_at)/1000;
     const amount=v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;
@@ -808,7 +877,7 @@ function teamWalletBalancesPanel(){
     return panel('Configured team wallet balances','Current configured-asset observations only. Operator attribution is not verified beneficial ownership; balances are not compensation or DAO assets.',
         (!accounts.length?callout('Team wallet balances not yet available. Requires monitor 0.7.384 or later and a fresh publication.'):'')+
         kpis(kpi('Configured addresses',accounts.length?fmt(new Set(accounts.map(x=>x.wallet)).size,0):'—'),kpi('Network reads in selection',visible.length?fmt(visible.filter(x=>x.valid).length,0)+' / '+visible.length:'—','Includes partial reads'))+
-        teamAddressOverview(visible)+teamBalanceChanges(visible)+teamHistoryPanel(visible)+
+        teamAddressOverview(visible)+teamBalanceChanges(visible)+teamTransferPanel(visible)+teamHistoryPanel(visible)+
         visible.sort((a,b)=>Number(b.wallet===SEB_ASSOCIATED_ADDRESS)-Number(a.wallet===SEB_ASSOCIATED_ADDRESS)||a.wallet.localeCompare(b.wallet)||a.network.localeCompare(b.network)).map(x=>'<details class="holdings-detail"'+(selectedChain!=='all'?' open':'')+'><summary>'+esc(teamWalletName(x.wallet)+' · '+chain(x.network)+' · '+x.wallet.slice(0,8)+'…'+x.wallet.slice(-4)+' · '+(x.valid?x.r.status:'Unavailable'))+'</summary><p class="sub">'+link(explorers[x.network]+'/address/'+x.wallet,x.wallet)+' · '+esc(x.valid?x.r.status:'Unavailable / invalid pin')+' · '+esc(x.valid?dt(x.r.timestamp*1000):'—')+'</p>'+ (x.valid?table(['Asset','Contract','Balance','Type'],x.assets,r=>[esc(r[0]),r[1]?link(explorers[x.network]+'/address/'+r[1],r[1]):'—',vaultAmount(r[2]),esc(r[3])]):callout('No usable pinned balance. Missing is not zero.'))+'</details>').join('')+
         '<p class="sub">Open each wallet for token and staking contracts. Historical comparisons require matching addresses and contracts. Compensation is unverified.</p>');
 }

@@ -1,6 +1,6 @@
 # GNS development priorities · 17 December 2026
 
-This is a proposed work order for Monitor 0.7.569 and Fundamentals 8.89. Evidence comes from the source archives and the 17 December 06:00 UTC metrics snapshot, collected with Monitor 0.7.566. Later patches have been tested locally. Production results still need a newer publication.
+This is a proposed work order for Monitor 0.7.570 and Fundamentals 8.90. Evidence comes from the source archives and the 17 December 06:00 UTC metrics snapshot, collected with Monitor 0.7.566. Later patches have been tested locally. Production results still need a newer publication.
 
 ## Do first
 
@@ -14,7 +14,7 @@ This is a proposed work order for Monitor 0.7.569 and Fundamentals 8.89. Evidenc
 
 ## Next engineering work
 
-- **Team wallets.** Check the first 30-day publication for retained history and missing dates. Add transfer evidence by transaction, token and counterparty. Separate direct exchange deposits, router interactions, staking and internal moves. Require execution evidence to label sales or compensation.
+- **Team wallets.** Check the first 30-day publication for retained history and missing dates. Verify the first matched GNS transfer window on Base and Arbitrum. The change-triggered checks omit unchanged intervals. Add continuous coverage, repair missed windows and extend to stablecoins. Separate direct exchange deposits, router interactions, staking and internal moves. Require execution evidence to label sales or compensation.
 - **Historical recovery.** Monitor successful blocks per worker-hour, archive read errors and snapshot age. Prioritize missing intervals. Extend hourly balances and time-bounded archive loading where historical coverage is incomplete.
 - **Market modeling.** Compare current continuous pool depth with fee-aware pinned simulations. Report the first gap, supported quotes and price marks. Keep actual turnover distinct from executable quotes and static depth.
 - **Frontend.** Test the deployed dashboard on desktop and mobile, including filtering, deep links, chart labels, cache refresh and memory. Consolidate duplicate navigation and reduce the default Overview density while preserving access to evidence.
