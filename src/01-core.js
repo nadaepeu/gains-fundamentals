@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='8.94';
+const DASHBOARD_VERSION='8.95';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.

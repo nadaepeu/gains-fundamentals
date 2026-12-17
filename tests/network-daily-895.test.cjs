@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources/performance'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`var row={day:'2026-12-16',chain:'base',rpc_ms:25,distribution:{rpc_ms:{n:2,median:23,p95:44}}};
+var evidence={schema:1,experiment:'passive-network-read-v1',interval_seconds:300,block_span:128,chains:Object.keys(networkExperimentNames),through:'2026-12-17T06:00:00Z',daily:[row,{...row,day:'2026-12-17'},{...row,day:'2026-12-09'}],windows:{}};
+data={aggregates:{network_performance:evidence}};networkDailyRange='7';networkDailyStat='p95'`);
+assert.equal(run('networkCalendarRows(evidence,7).length'),1);
+assert.equal(run("networkDailyValue(row,'rpc_ms','p95')"),44);
+assert.match(run('networkExperimentPanel()'),/Daily P95/);
+assert.doesNotMatch(run('networkExperimentPanel()'),/Raw five-minute observations/);
+run("delete row.distribution");
+assert.equal(run("networkDailyValue(row,'rpc_ms','p95')"),null);
+assert.equal(run("networkDailyValue(row,'rpc_ms','mean')"),25);
+run("evidence.daily.push(row)");
+assert.equal(run('networkCalendarRows(evidence,7).length'),0);
