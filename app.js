@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='9.04';
+const DASHBOARD_VERSION='9.05';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -3713,8 +3713,40 @@ function governancePeriodReconciliation(period,accrual){
     }
     return window;
 }
-function governancePeriodReconciliationPanel(window){
+function matchedGovernanceMarks(window,accrual){
+    if(!accrual||accrual.w.from_utc!==window.from_utc||accrual.w.to_utc!==window.to_utc)return null;
+    const marks=new Map();
+    for(const row of window.rows){
+        if(row.status!=='matched')continue;
+        const found=accrual.valid.filter(item=>item.chain===row.chain&&item.vault===row.vault&&
+            item.from_block===row.from_block&&item.to_block===row.to_block);
+        if(found.length!==1)continue;
+        const [item]=found;
+        if(exactVaultDelta(item.implied_gov_accrual_units,row.charged)==='0'&&
+            exactVaultDelta(item.indexed_claim_event_units,row.claimed)==='0'){
+            marks.set(JSON.stringify([row.chain,row.vault]),item.implied_gov_accrual_current_mark_usd);
+        }
+    }
+    const total=[...marks.values()].reduce((sum,value)=>sum+value,0);
+    return marks.size&&Number.isFinite(total)?{marks,total,overall:accrual.total}:null;
+}
+function governanceIndexCoverage(window){
+    const display={covered:'Indexed interval covers request',block_gap:'Missing indexed blocks',
+        index_missing:'Index unavailable',scope_mismatch:'Index scope differs',anchor_mismatch:'Closing block hash differs',
+        missing_snapshot_evidence:'Comparable snapshot unavailable'};
+    const range=(from,to)=>[from,to].every(n=>Number.isSafeInteger(n)&&n>=0)&&from<=to?
+        fmt(from,0)+'–'+fmt(to,0):'—';
+    const rows=[...new Set(window.rows.map(r=>r.chain))].flatMap(chain=>{
+        const item=window.index_coverage?.[chain];
+        return item&&Object.hasOwn(display,item.status)?[{chain,...item}]:[];
+    });
+    return rows.length?table(['Network','Required blocks','Indexed blocks','Availability'],rows,row=>[
+        esc(chain(row.chain)),range(row.required_from,row.required_to),range(row.indexed_from,row.indexed_to),
+        display[row.status]]):'';
+}
+function governancePeriodReconciliationPanel(window,accrual){
     if(!window)return '';
+    const marks=matchedGovernanceMarks(window,accrual);
     const matched=window.rows.filter(row=>row.status==='matched').length;
     const differences=window.rows.filter(row=>row.status==='difference').length;
     const status={matched:'Matched',difference:'Difference',uncovered:'Index coverage unavailable',event_limit:'Event limit reached',missing_snapshot_evidence:'Comparable balance unavailable'};
@@ -3722,11 +3754,13 @@ function governancePeriodReconciliationPanel(window){
     const date=stamp=>new Date(stamp).toISOString().slice(0,16).replace('T',' ');
     return researchDetails('overview/governance-period',label,()=>
         '<p class="sub">'+date(window.from_utc)+' → '+date(window.to_utc)+' UTC. All amounts use native collateral units. Residual equals change in pending governance fees plus claims minus indexed charges. A match covers governance fees over these snapshot blocks.</p>'+
+        (marks?'<p><strong>'+esc(usd(marks.total))+'</strong> matched at closing prices · '+marks.marks.size+'/'+window.rows.length+' vaults with matching amounts and marks'+
+            (marks.overall===null?'':' · '+esc(usd(marks.overall))+' total accrual estimate')+'</p>':'')+
         table(['Chain','Vault','Pending change','Claims','Indexed charges','Residual','Status'],window.rows,row=>{
             const covered=['matched','difference'].includes(row.status);
             return [esc(row.chain),esc(row.vault),row.status==='missing_snapshot_evidence'?'—':bridgeUnits(row.pending_change),
                 ...['claimed','charged','residual'].map(key=>covered?bridgeUnits(row[key]):'—'),status[row.status]];
-        }));
+        })+governanceIndexCoverage(window));
 }
 function governanceAuditPanel(p){
     const q=governanceAccrual(p);
@@ -3743,7 +3777,7 @@ function governanceAuditPanel(p){
         (q?'<p><strong>'+esc(q.total===null?'Incomplete':usd(q.total))+'</strong> · '+q.valid.length+'/'+q.w.vault_count+' vaults with USD marks · '+dateUTC(q.w.from_utc)+' → '+dateUTC(q.w.to_utc)+' UTC</p>'+
         '<p class="sub">Change in pending fees plus indexed claims, valued at closing prices. Snapshot times differ from completed UTC days. This overlaps the revenue proxy and excludes other revenue sources.</p>'+
         researchDetails('overview/governance-accrual','Accrual by collateral',()=>table(['Chain','Vault','Pending change','Claimed','Accrued units','Closing mark'],q.valid,x=>[esc(x.chain),esc(x.vault),bridgeUnits(x.pending_gov_net_change_units),bridgeUnits(x.indexed_claim_event_units),bridgeUnits(x.implied_gov_accrual_units),usd(x.implied_gov_accrual_current_mark_usd)])):'')+
-        governancePeriodReconciliationPanel(reconciliation)+
+        governancePeriodReconciliationPanel(reconciliation,q)+
         (differences?'<p class="negative" role="status">Review '+differences+' '+(differences===1?'difference':'differences')+' between governance charges and balance movements.</p>':'')+
         (evidence.length?researchDetails('overview/governance-events','Recent snapshot intervals · '+reviewed+'/'+evidence.length+' collateral rows compared',()=>
         '<p class="sub">Residual in collateral units = pending change + claims − governance charges. Uncovered ranges remain blank. A difference may reflect adjustments or missing events. Checks use matching endpoint identities.</p>'+
@@ -9898,12 +9932,16 @@ function networkMatchedDays(e,choice,peer,metric,stat,days){
         const t=Date.parse(r?.day),reverse=r?.right===choice&&r?.left===peer;
         if(!reverse&&!(r?.left===choice&&r?.right===peer))continue;
         if(!Number.isFinite(t)||t%86400000||t<end-days*86400000||t>=end)continue;
-        const pair=r.metrics?.[metric];
+        const rawPair=r.metrics?.[metric];
+        const filtered=e.spike_filter==='daily-upper-mad-v1'?r.filtered_metrics?.[metric]:undefined;
+        const pair=filtered??rawPair;
         if(!Array.isArray(pair)||pair.length!==2||seen.has(t)){seen.set(t,null);continue;}
         const a=pair[reverse?1:0],b=pair[reverse?0:1];
         const left=networkExperimentValue(a?.[stat]),right=networkExperimentValue(b?.[stat]);
         if(!Number.isSafeInteger(a?.n)||a.n<1||a.n>288||a.n!==b?.n||left===null||right===null){seen.set(t,null);continue;}
-        seen.set(t,{left,right,n:a.n});
+        const removed=filtered?rawPair?.[0]?.n-a.n:0;
+        if(!Number.isSafeInteger(removed)||removed<0||removed+a.n>288){seen.set(t,null);continue;}
+        seen.set(t,{left,right,n:a.n,removed});
     }
     return Array.from({length:days},(_,i)=>{
         const t=end-(days-i)*86400000;
@@ -9929,9 +9967,9 @@ function networkPairPanel(e,choice,peers,metric,stat,days,label){
     const options=peers.map(id=>({id,rows:networkMatchedDays(e,choice,id,metric,stat,days)}));
     const {id,rows}=options.find(x=>x.id===networkPeer)||options.find(x=>x.rows.some(r=>r.n))||options[0];
     const names=[networkExperimentNames[choice],networkExperimentNames[id]];
-    const count=rows.reduce((s,r)=>s+(r.n||0),0),valid=rows.filter(r=>r.n);
+    const count=rows.reduce((s,r)=>s+(r.n||0),0),removed=rows.reduce((sum,r)=>sum+(r.removed||0),0),valid=rows.filter(r=>r.n);
     const controls=`<div class="dashboard-filter-row"><label>Compare with <select id="networkPeer">${options.map(x=>`<option value="${x.id}"${x.id===id?' selected':''}>${esc(networkExperimentNames[x.id])}</option>`).join('')}</select></label></div>`;
-    const body=count?`<p><b style="color:#29b3ac">●</b> ${esc(names[0])} &nbsp; <b style="color:#e69b36">■</b> ${esc(names[1])} · ${valid.length}/${days} days · ${fmt(count,0)} shared slots</p>`+
+    const body=count?`<p><b style="color:#29b3ac">●</b> ${esc(names[0])} &nbsp; <b style="color:#e69b36">■</b> ${esc(names[1])} · ${valid.length}/${days} days · ${fmt(count,0)} shared slots${removed?' · '+fmt(removed,0)+' spikes excluded':''}</p>`+
         networkPairChart(rows,names)+researchDetails('network-benchmarks/paired','Daily comparison and coverage',()=>table(['UTC date','Shared slots',...names.map(n=>esc(n)+' (ms)')],rows.slice().reverse(),r=>[r.day,r.n?r.n+' / 288':'—',...['left','right'].map(k=>r.n?fmt(r[k],3):'—')])):
         '<p class="sub">No shared samples in this range. Try another system or a longer range.</p>';
     return panel('Daily comparison · '+networkExperimentMetrics[metric]+' · '+label,'Both series use the same scale and only five-minute UTC slots with valid readings from both systems. Partial days are included. Gaps indicate no paired data.',controls+body);
@@ -9948,10 +9986,11 @@ function networkCalendarRows(e,days){
     }
     return [...seen.values()].filter(Boolean).sort((a,b)=>Date.parse(a.day)-Date.parse(b.day));
 }
-function networkDailyValue(row,metric,stat){
-    const dist=row.distribution?.[metric];
+function networkDailyValue(row,metric,stat,filter=false){
+    const cleaned=filter?row.filtered_distribution?.[metric]:undefined;
+    const dist=cleaned??row.distribution?.[metric];
     if(dist!==undefined&&(!Number.isSafeInteger(dist?.n)||dist.n<1||dist.n>288))return null;
-    return networkExperimentValue(stat==='mean'?row[metric]:dist?.[stat]);
+    return networkExperimentValue(stat==='mean'&&!cleaned?row[metric]:dist?.[stat]);
 }
 function networkExperimentPanel(d=data){
     const e=networkExperimentEvidence(d),ids=Object.keys(networkExperimentNames),windows={'1h':12,'24h':288,'7d':2016,'30d':8640,'90d':25920},period=Object.hasOwn(windows,networkExperimentPeriod)?networkExperimentPeriod:'24h';
@@ -9966,13 +10005,17 @@ function networkExperimentPanel(d=data){
     const cutoff=Date.parse(e?.through),limit=windows[period]*300000;
     const history=daily?networkCalendarRows(e,days):arr(period==='1h'?e?.recent:e?.hourly).filter(r=>Date.parse(r?.day)>=Math.floor(cutoff/cadence)*cadence-limit&&Date.parse(r?.day)<cutoff);
     const labels={mean:'Mean',median:'Median',p95:'P95'},stat=Object.hasOwn(labels,networkDailyStat)?networkDailyStat:'mean';
-    const seriesFor=(c,m)=>history.filter(r=>r?.chain===c).map(r=>({day:r.day,value:daily?networkDailyValue(r,m,stat):networkExperimentValue(r[m])}));
+    const filterSpikes=daily&&e?.spike_filter==='daily-upper-mad-v1';
+    const seriesFor=(c,m)=>history.filter(r=>r?.chain===c).map(r=>({day:r.day,value:daily?networkDailyValue(r,m,stat,filterSpikes):networkExperimentValue(r[m])}));
     const dailyControls=`<div class="dashboard-filter-row"><label>Graph range <select id="networkDailyRange"><option value="auto">Follow summary</option>${[7,30,90].map(n=>`<option value="${n}"${override&&days===n?' selected':''}>Daily · ${n} days</option>`).join('')}</select></label>${daily?`<label>Daily statistic <select id="networkDailyStat">${Object.entries(labels).map(([k,v])=>`<option value="${k}"${stat===k?' selected':''}>${v}</option>`).join('')}</select></label>`:''}</div>`;
     const dailyInfo=daily?'<p class="sub">Last '+days+' completed UTC days · '+labels[stat]+' of valid five-minute samples. Partial days are included. Each system is plotted separately. Summary tables follow the summary period.</p>'+
+        (filterSpikes?'<p class="sub">Daily graphs exclude high outliers when at least 12 samples are available. The cutoff is the highest of three times the median, the median plus eight median absolute deviations, or the median plus 25 ms. Paired graphs drop the full slot if either reading crosses its cutoff.</p>':'')+
         (!history.some(x=>x.distribution)?'<p class="sub">Daily medians, P95 and sample counts require a new monitor publication.</p>':'')+
-        researchDetails('network-benchmarks/daily-values','Daily values and sample coverage · '+networkExperimentNames[choice],()=>table(['UTC date','Valid / 288 slots','Mean','Median','P95'],history.filter(x=>x.chain===choice).reverse(),r=>{
-            const n=r.distribution?.[metric]?.n;
-            return [new Date(r.day).toISOString().slice(0,10),Number.isSafeInteger(n)&&n>0&&n<=288?n+' / 288':r.distribution&&n===undefined&&r[metric]===null?'0 / 288':'—',...Object.keys(labels).map(k=>networkExperimentFormat(networkDailyValue(r,metric,k)))];
+        researchDetails('network-benchmarks/daily-values','Daily values and sample coverage · '+networkExperimentNames[choice],()=>table(['UTC date','Used / 288 slots','Excluded spikes','Mean','Median','P95'],history.filter(x=>x.chain===choice).reverse(),r=>{
+            const rawCount=r.distribution?.[metric]?.n;
+            const n=(filterSpikes?r.filtered_distribution?.[metric]?.n:undefined)??rawCount;
+            const removed=filterSpikes&&Number.isSafeInteger(rawCount)&&Number.isSafeInteger(n)?rawCount-n:null;
+            return [new Date(r.day).toISOString().slice(0,10),Number.isSafeInteger(n)&&n>0&&n<=288?n+' / 288':r.distribution&&n===undefined&&r[metric]===null?'0 / 288':'—',removed===null?'—':fmt(removed,0),...Object.keys(labels).map(k=>networkExperimentFormat(networkDailyValue(r,metric,k,filterSpikes)))];
         })):'';
     const series=seriesFor(choice,metric);
     const historyControls=`<div class="dashboard-filter-row"><label>System <select id="networkExperimentChoice">${ids.map(x=>`<option value="${x}"${x===choice?' selected':''}>${esc(networkExperimentNames[x])}</option>`).join('')}</select></label><label>Measurement <select id="networkExperimentMetric">${allowed.map(x=>`<option value="${x}"${x===metric?' selected':''}>${esc(networkExperimentMetrics[x])}</option>`).join('')}</select></label></div>`;

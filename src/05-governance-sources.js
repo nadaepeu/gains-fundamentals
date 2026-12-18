@@ -1276,12 +1276,16 @@ function networkMatchedDays(e,choice,peer,metric,stat,days){
         const t=Date.parse(r?.day),reverse=r?.right===choice&&r?.left===peer;
         if(!reverse&&!(r?.left===choice&&r?.right===peer))continue;
         if(!Number.isFinite(t)||t%86400000||t<end-days*86400000||t>=end)continue;
-        const pair=r.metrics?.[metric];
+        const rawPair=r.metrics?.[metric];
+        const filtered=e.spike_filter==='daily-upper-mad-v1'?r.filtered_metrics?.[metric]:undefined;
+        const pair=filtered??rawPair;
         if(!Array.isArray(pair)||pair.length!==2||seen.has(t)){seen.set(t,null);continue;}
         const a=pair[reverse?1:0],b=pair[reverse?0:1];
         const left=networkExperimentValue(a?.[stat]),right=networkExperimentValue(b?.[stat]);
         if(!Number.isSafeInteger(a?.n)||a.n<1||a.n>288||a.n!==b?.n||left===null||right===null){seen.set(t,null);continue;}
-        seen.set(t,{left,right,n:a.n});
+        const removed=filtered?rawPair?.[0]?.n-a.n:0;
+        if(!Number.isSafeInteger(removed)||removed<0||removed+a.n>288){seen.set(t,null);continue;}
+        seen.set(t,{left,right,n:a.n,removed});
     }
     return Array.from({length:days},(_,i)=>{
         const t=end-(days-i)*86400000;
@@ -1307,9 +1311,9 @@ function networkPairPanel(e,choice,peers,metric,stat,days,label){
     const options=peers.map(id=>({id,rows:networkMatchedDays(e,choice,id,metric,stat,days)}));
     const {id,rows}=options.find(x=>x.id===networkPeer)||options.find(x=>x.rows.some(r=>r.n))||options[0];
     const names=[networkExperimentNames[choice],networkExperimentNames[id]];
-    const count=rows.reduce((s,r)=>s+(r.n||0),0),valid=rows.filter(r=>r.n);
+    const count=rows.reduce((s,r)=>s+(r.n||0),0),removed=rows.reduce((sum,r)=>sum+(r.removed||0),0),valid=rows.filter(r=>r.n);
     const controls=`<div class="dashboard-filter-row"><label>Compare with <select id="networkPeer">${options.map(x=>`<option value="${x.id}"${x.id===id?' selected':''}>${esc(networkExperimentNames[x.id])}</option>`).join('')}</select></label></div>`;
-    const body=count?`<p><b style="color:#29b3ac">●</b> ${esc(names[0])} &nbsp; <b style="color:#e69b36">■</b> ${esc(names[1])} · ${valid.length}/${days} days · ${fmt(count,0)} shared slots</p>`+
+    const body=count?`<p><b style="color:#29b3ac">●</b> ${esc(names[0])} &nbsp; <b style="color:#e69b36">■</b> ${esc(names[1])} · ${valid.length}/${days} days · ${fmt(count,0)} shared slots${removed?' · '+fmt(removed,0)+' spikes excluded':''}</p>`+
         networkPairChart(rows,names)+researchDetails('network-benchmarks/paired','Daily comparison and coverage',()=>table(['UTC date','Shared slots',...names.map(n=>esc(n)+' (ms)')],rows.slice().reverse(),r=>[r.day,r.n?r.n+' / 288':'—',...['left','right'].map(k=>r.n?fmt(r[k],3):'—')])):
         '<p class="sub">No shared samples in this range. Try another system or a longer range.</p>';
     return panel('Daily comparison · '+networkExperimentMetrics[metric]+' · '+label,'Both series use the same scale and only five-minute UTC slots with valid readings from both systems. Partial days are included. Gaps indicate no paired data.',controls+body);
@@ -1326,10 +1330,11 @@ function networkCalendarRows(e,days){
     }
     return [...seen.values()].filter(Boolean).sort((a,b)=>Date.parse(a.day)-Date.parse(b.day));
 }
-function networkDailyValue(row,metric,stat){
-    const dist=row.distribution?.[metric];
+function networkDailyValue(row,metric,stat,filter=false){
+    const cleaned=filter?row.filtered_distribution?.[metric]:undefined;
+    const dist=cleaned??row.distribution?.[metric];
     if(dist!==undefined&&(!Number.isSafeInteger(dist?.n)||dist.n<1||dist.n>288))return null;
-    return networkExperimentValue(stat==='mean'?row[metric]:dist?.[stat]);
+    return networkExperimentValue(stat==='mean'&&!cleaned?row[metric]:dist?.[stat]);
 }
 function networkExperimentPanel(d=data){
     const e=networkExperimentEvidence(d),ids=Object.keys(networkExperimentNames),windows={'1h':12,'24h':288,'7d':2016,'30d':8640,'90d':25920},period=Object.hasOwn(windows,networkExperimentPeriod)?networkExperimentPeriod:'24h';
@@ -1344,13 +1349,17 @@ function networkExperimentPanel(d=data){
     const cutoff=Date.parse(e?.through),limit=windows[period]*300000;
     const history=daily?networkCalendarRows(e,days):arr(period==='1h'?e?.recent:e?.hourly).filter(r=>Date.parse(r?.day)>=Math.floor(cutoff/cadence)*cadence-limit&&Date.parse(r?.day)<cutoff);
     const labels={mean:'Mean',median:'Median',p95:'P95'},stat=Object.hasOwn(labels,networkDailyStat)?networkDailyStat:'mean';
-    const seriesFor=(c,m)=>history.filter(r=>r?.chain===c).map(r=>({day:r.day,value:daily?networkDailyValue(r,m,stat):networkExperimentValue(r[m])}));
+    const filterSpikes=daily&&e?.spike_filter==='daily-upper-mad-v1';
+    const seriesFor=(c,m)=>history.filter(r=>r?.chain===c).map(r=>({day:r.day,value:daily?networkDailyValue(r,m,stat,filterSpikes):networkExperimentValue(r[m])}));
     const dailyControls=`<div class="dashboard-filter-row"><label>Graph range <select id="networkDailyRange"><option value="auto">Follow summary</option>${[7,30,90].map(n=>`<option value="${n}"${override&&days===n?' selected':''}>Daily · ${n} days</option>`).join('')}</select></label>${daily?`<label>Daily statistic <select id="networkDailyStat">${Object.entries(labels).map(([k,v])=>`<option value="${k}"${stat===k?' selected':''}>${v}</option>`).join('')}</select></label>`:''}</div>`;
     const dailyInfo=daily?'<p class="sub">Last '+days+' completed UTC days · '+labels[stat]+' of valid five-minute samples. Partial days are included. Each system is plotted separately. Summary tables follow the summary period.</p>'+
+        (filterSpikes?'<p class="sub">Daily graphs exclude high outliers when at least 12 samples are available. The cutoff is the highest of three times the median, the median plus eight median absolute deviations, or the median plus 25 ms. Paired graphs drop the full slot if either reading crosses its cutoff.</p>':'')+
         (!history.some(x=>x.distribution)?'<p class="sub">Daily medians, P95 and sample counts require a new monitor publication.</p>':'')+
-        researchDetails('network-benchmarks/daily-values','Daily values and sample coverage · '+networkExperimentNames[choice],()=>table(['UTC date','Valid / 288 slots','Mean','Median','P95'],history.filter(x=>x.chain===choice).reverse(),r=>{
-            const n=r.distribution?.[metric]?.n;
-            return [new Date(r.day).toISOString().slice(0,10),Number.isSafeInteger(n)&&n>0&&n<=288?n+' / 288':r.distribution&&n===undefined&&r[metric]===null?'0 / 288':'—',...Object.keys(labels).map(k=>networkExperimentFormat(networkDailyValue(r,metric,k)))];
+        researchDetails('network-benchmarks/daily-values','Daily values and sample coverage · '+networkExperimentNames[choice],()=>table(['UTC date','Used / 288 slots','Excluded spikes','Mean','Median','P95'],history.filter(x=>x.chain===choice).reverse(),r=>{
+            const rawCount=r.distribution?.[metric]?.n;
+            const n=(filterSpikes?r.filtered_distribution?.[metric]?.n:undefined)??rawCount;
+            const removed=filterSpikes&&Number.isSafeInteger(rawCount)&&Number.isSafeInteger(n)?rawCount-n:null;
+            return [new Date(r.day).toISOString().slice(0,10),Number.isSafeInteger(n)&&n>0&&n<=288?n+' / 288':r.distribution&&n===undefined&&r[metric]===null?'0 / 288':'—',removed===null?'—':fmt(removed,0),...Object.keys(labels).map(k=>networkExperimentFormat(networkDailyValue(r,metric,k,filterSpikes)))];
         })):'';
     const series=seriesFor(choice,metric);
     const historyControls=`<div class="dashboard-filter-row"><label>System <select id="networkExperimentChoice">${ids.map(x=>`<option value="${x}"${x===choice?' selected':''}>${esc(networkExperimentNames[x])}</option>`).join('')}</select></label><label>Measurement <select id="networkExperimentMetric">${allowed.map(x=>`<option value="${x}"${x===metric?' selected':''}>${esc(networkExperimentMetrics[x])}</option>`).join('')}</select></label></div>`;

@@ -3361,8 +3361,40 @@ function governancePeriodReconciliation(period,accrual){
     }
     return window;
 }
-function governancePeriodReconciliationPanel(window){
+function matchedGovernanceMarks(window,accrual){
+    if(!accrual||accrual.w.from_utc!==window.from_utc||accrual.w.to_utc!==window.to_utc)return null;
+    const marks=new Map();
+    for(const row of window.rows){
+        if(row.status!=='matched')continue;
+        const found=accrual.valid.filter(item=>item.chain===row.chain&&item.vault===row.vault&&
+            item.from_block===row.from_block&&item.to_block===row.to_block);
+        if(found.length!==1)continue;
+        const [item]=found;
+        if(exactVaultDelta(item.implied_gov_accrual_units,row.charged)==='0'&&
+            exactVaultDelta(item.indexed_claim_event_units,row.claimed)==='0'){
+            marks.set(JSON.stringify([row.chain,row.vault]),item.implied_gov_accrual_current_mark_usd);
+        }
+    }
+    const total=[...marks.values()].reduce((sum,value)=>sum+value,0);
+    return marks.size&&Number.isFinite(total)?{marks,total,overall:accrual.total}:null;
+}
+function governanceIndexCoverage(window){
+    const display={covered:'Indexed interval covers request',block_gap:'Missing indexed blocks',
+        index_missing:'Index unavailable',scope_mismatch:'Index scope differs',anchor_mismatch:'Closing block hash differs',
+        missing_snapshot_evidence:'Comparable snapshot unavailable'};
+    const range=(from,to)=>[from,to].every(n=>Number.isSafeInteger(n)&&n>=0)&&from<=to?
+        fmt(from,0)+'–'+fmt(to,0):'—';
+    const rows=[...new Set(window.rows.map(r=>r.chain))].flatMap(chain=>{
+        const item=window.index_coverage?.[chain];
+        return item&&Object.hasOwn(display,item.status)?[{chain,...item}]:[];
+    });
+    return rows.length?table(['Network','Required blocks','Indexed blocks','Availability'],rows,row=>[
+        esc(chain(row.chain)),range(row.required_from,row.required_to),range(row.indexed_from,row.indexed_to),
+        display[row.status]]):'';
+}
+function governancePeriodReconciliationPanel(window,accrual){
     if(!window)return '';
+    const marks=matchedGovernanceMarks(window,accrual);
     const matched=window.rows.filter(row=>row.status==='matched').length;
     const differences=window.rows.filter(row=>row.status==='difference').length;
     const status={matched:'Matched',difference:'Difference',uncovered:'Index coverage unavailable',event_limit:'Event limit reached',missing_snapshot_evidence:'Comparable balance unavailable'};
@@ -3370,11 +3402,13 @@ function governancePeriodReconciliationPanel(window){
     const date=stamp=>new Date(stamp).toISOString().slice(0,16).replace('T',' ');
     return researchDetails('overview/governance-period',label,()=>
         '<p class="sub">'+date(window.from_utc)+' → '+date(window.to_utc)+' UTC. All amounts use native collateral units. Residual equals change in pending governance fees plus claims minus indexed charges. A match covers governance fees over these snapshot blocks.</p>'+
+        (marks?'<p><strong>'+esc(usd(marks.total))+'</strong> matched at closing prices · '+marks.marks.size+'/'+window.rows.length+' vaults with matching amounts and marks'+
+            (marks.overall===null?'':' · '+esc(usd(marks.overall))+' total accrual estimate')+'</p>':'')+
         table(['Chain','Vault','Pending change','Claims','Indexed charges','Residual','Status'],window.rows,row=>{
             const covered=['matched','difference'].includes(row.status);
             return [esc(row.chain),esc(row.vault),row.status==='missing_snapshot_evidence'?'—':bridgeUnits(row.pending_change),
                 ...['claimed','charged','residual'].map(key=>covered?bridgeUnits(row[key]):'—'),status[row.status]];
-        }));
+        })+governanceIndexCoverage(window));
 }
 function governanceAuditPanel(p){
     const q=governanceAccrual(p);
@@ -3391,7 +3425,7 @@ function governanceAuditPanel(p){
         (q?'<p><strong>'+esc(q.total===null?'Incomplete':usd(q.total))+'</strong> · '+q.valid.length+'/'+q.w.vault_count+' vaults with USD marks · '+dateUTC(q.w.from_utc)+' → '+dateUTC(q.w.to_utc)+' UTC</p>'+
         '<p class="sub">Change in pending fees plus indexed claims, valued at closing prices. Snapshot times differ from completed UTC days. This overlaps the revenue proxy and excludes other revenue sources.</p>'+
         researchDetails('overview/governance-accrual','Accrual by collateral',()=>table(['Chain','Vault','Pending change','Claimed','Accrued units','Closing mark'],q.valid,x=>[esc(x.chain),esc(x.vault),bridgeUnits(x.pending_gov_net_change_units),bridgeUnits(x.indexed_claim_event_units),bridgeUnits(x.implied_gov_accrual_units),usd(x.implied_gov_accrual_current_mark_usd)])):'')+
-        governancePeriodReconciliationPanel(reconciliation)+
+        governancePeriodReconciliationPanel(reconciliation,q)+
         (differences?'<p class="negative" role="status">Review '+differences+' '+(differences===1?'difference':'differences')+' between governance charges and balance movements.</p>':'')+
         (evidence.length?researchDetails('overview/governance-events','Recent snapshot intervals · '+reviewed+'/'+evidence.length+' collateral rows compared',()=>
         '<p class="sub">Residual in collateral units = pending change + claims − governance charges. Uncovered ranges remain blank. A difference may reflect adjustments or missing events. Checks use matching endpoint identities.</p>'+
