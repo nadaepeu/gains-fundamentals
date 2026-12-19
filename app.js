@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='9.05';
+const DASHBOARD_VERSION='9.13';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -466,6 +466,36 @@ function netOCUnits(v){const c=v?.accounting,base=num(c?.capital_basis_units),ne
 function netOC(v){let units=netOCUnits(v),price=num(v.price_usd);return units===null||price===null||price<0?null:units*price;}
 function vaultUC(v){let n=netOC(v);return n===null?null:Math.max(0,-n);}
 let vaultOCSeries='vault_oc_usd';
+function vaultOCFundingPanel(){
+    const keys={'1d':'24h','7d':'7d','30d':'30d','365d':'365d',all:'all'};
+    const selected=keys[valuationPeriod]?valuationPeriod:'7d', period=settlementCalendarWindow(keys[selected]);
+    const key=(network,address)=>network+'/'+addressKey(address);
+    const evidence=new Map();
+    for(const row of arr(period?.rows)){
+        if(!row?.chain||!addressKey(row.vault_address))continue;
+        const k=key(row.chain,row.vault_address);
+        evidence.set(k,evidence.has(k)?{status:'conflicting observations'}:row);
+    }
+    const rows=filtered(data.vaults);
+    const count=value=>Number.isSafeInteger(value)&&value>=0;
+    const dates=period?' · '+new Date(period.target_from_timestamp*1000).toISOString().slice(0,10)+' to '+
+        new Date((period.target_to_timestamp-86400)*1000).toISOString().slice(0,10)+' UTC':'';
+    const content=table(['Vault','Protocol top-up transactions','Collateral credited','Coverage'],rows,v=>{
+        const match=evidence.get(key(v.chain,v.contract));
+        const row=match?.asset&&addressKey(match.asset)!==addressKey(v.asset)?{status:'identity_changed'}:match;
+        const raw=row?.oc_funding_raw, decimals=row?.asset_decimals;
+        const reviewed=row?.status==='counter_delta_observed'&&(!row.oc_review_status||row.oc_review_status==='oc_reviewed')&&
+            typeof raw==='string'&&/^\d{1,90}$/.test(raw)&&count(decimals)&&decimals<=36;
+        const n=row?.oc_funding_transactions;
+        const complete=reviewed&&count(n)&&((BigInt(raw)===0n)===(n===0));
+        const status=complete?'Reviewed · '+(row.boundary_basis==='recovered_pair'?'recovered boundaries':'retained boundaries'):
+            reviewed?'Repeat funding scan for transaction count':settlementVaultStatus(row,false);
+        return [vaultLink(v),complete?fmt(n,0):'—',reviewed?vaultAmount(signedWalletRawUnits(raw,decimals),vaultCollateralUnit(v)):'—',esc(status)];
+    });
+    return panel('Protocol OC top-ups'+dates,'Counts distinct transactions that credited positive collateral from tracked protocol wallets. Each vault is counted independently. All recovered covers the retained common history.',
+        selector('valuationPeriod',periodOptions.map(([value,label])=>[value,value==='all'?'All recovered':label]),selected)+content+
+        '<p class="sub">A zero count requires a completed review. This measure covers direct protocol funding through the vault settlement contract. Trader losses, public OTC refills and ordinary deposits have separate accounting.</p>');
+}
 function vaultOCMonitoringPanel(){
     const rows=healthVaults(filtered(data.vaults)), key=v=>v.chain+'/'+v.vault;
     const history=stockRows();
@@ -2858,18 +2888,20 @@ function traderPnlPanel(overviewMode=false, selected=valuationPeriod, showLink=o
     const keyForPeriod={'1d':'24h','7d':'7d','30d':'30d','365d':'365d',all:'all'};
     const keys=overviewMode?['24h','7d','30d','365d','all']:['24h','7d','30d'];
     const blocks=keys.map(key=>{
-        const p=periods[key]||{}, n=num(p.expected_vaults), priced=num(p.priced_vaults), v=num(overviewMode?p.observed_counter_change_end_mark_usd:p.observed_counter_change_current_mark_usd);
+        const p=periods[key]||{}, n=num(p.expected_vaults), priced=num(p.oc_adjusted_priced_vaults), v=num(p.oc_adjusted_subtotal_usd);
         const duration={'24h':86400,'7d':604800,'30d':2592000,'365d':31536000}[key];
         const from=p.target_from_timestamp, all=key==='all', allAligned=p.scope==='earliest_common_recovered_boundary'&&Number.isSafeInteger(from)&&from>0&&from<boundary&&from%86400===0;
         const aligned=!overviewMode||(Number.isFinite(boundary)&&p.target_to_timestamp===boundary&&(all?allAligned:from===boundary-duration));
         const valid=aligned&&n!==null&&Number.isInteger(n)&&n>0&&priced!==null&&Number.isInteger(priced)&&priced>0&&priced<=n&&v!==null&&(!all||priced===n);
         const periodLabel=overviewMode?(all?'All recovered':overviewPeriodLabel(Object.keys(keyForPeriod).find(k=>keyForPeriod[k]===key))):key;
         const dates=overviewMode&&aligned?' · '+new Date(from*1000).toISOString().slice(0,10)+' to '+new Date((boundary-86400)*1000).toISOString().slice(0,10):'';
-        const subtitle=valid?priced+'/'+n+' vaults priced · '+(priced===n?'configured scope':'partial subtotal')+dates:overviewMode?'Awaiting matching UTC boundary observations'+(aligned?dates:''):'Awaiting matching pinned observations';
-        const card=kpi(periodLabel+' · vault counter change',valid?(v>0?'+':'')+compact(v):'—',subtitle,all?'Earliest common recovered UTC boundary; not lifetime.':'Signed counter change valued at the end observation; not after-fee trader profit.');
+        const reviewed=p.oc_reviewed_vaults;
+        const reviewCoverage=Number.isSafeInteger(reviewed)&&reviewed>=0&&reviewed<=n?' · '+reviewed+'/'+n+' OC reviewed':'';
+        const subtitle=valid?priced+'/'+n+' vaults priced · '+(priced===n?'configured scope':'partial subtotal')+reviewCoverage+dates:aligned?'Awaiting OC funding review or pricing'+reviewCoverage+dates:'Awaiting matching UTC boundary observations';
+        const card=kpi(periodLabel+' · adjusted settlement',valid?(v>0?'+':'')+compact(v):'—',subtitle,all?'Earliest common recovered UTC boundary; not lifetime.':'Signed counter change valued at the end observation; not after-fee trader profit.');
         return overviewMode&&key===keyForPeriod[selected]?card.replace('class="kpi','class="kpi overview-selected-period'):card;
     });
-    return panel('Trader P&L · vault settlement proxy'+(overviewMode?' · '+overviewPeriodLabel(selected):''),'Actual net trader profit after fees is not yet verified. These blocks show changes in the signed vault totalClosedPnl counter, converted using '+(overviewMode?'end-observation':'current')+' collateral marks; not historical settlement USD or protocol revenue.',kpis(...blocks)+
+    return panel('Trader P&L · vault settlement proxy'+(overviewMode?' · '+overviewPeriodLabel(selected):''),'The settlement proxy removes direct funding receipts from known team and treasury wallets. Values use '+(overviewMode?'end-observation':'current')+' collateral marks and require a completed funding scan for each included vault.',kpis(...blocks)+
         '<p class="sub">'+(overviewMode?'Completed UTC-day windows; All recovered starts at the earliest common recovered boundary, not protocol inception. Selected reporting period is outlined. Nearest pinned observations may differ from each boundary by up to 15 minutes.':'Global configured vault scope · rolling 24h / 7d / 30d relative to the snapshot.')+' Baseline tolerance 15 minutes; missing observations are not zero. Counter continuity between endpoints has not been independently verified.</p>'+ (showLink?'<p><a href="#trading/settlements">View per-vault P&amp;L breakdown →</a></p>':''));
 }
 // Detailed signed counter changes are intentionally separate from headline trader profit.
@@ -2882,26 +2914,56 @@ function traderPnlBreakdown(){
             researchDetails('trading/counter-'+key,'Vault evidence · '+key,table(['Vault','Native counter change','Current-mark USD','Elapsed hours','Status'],rows,r=>[esc(chain(r.chain)+' · '+r.vault),esc(r.status==='counter_delta_observed'?signed(r.delta_units):'—'),esc(r.status==='counter_delta_observed'?compact(r.current_mark_usd):'—'),esc(num(r.elapsed_seconds)===null?'—':fmt(num(r.elapsed_seconds)/3600)),esc(status[r.status]||'Unknown') ]));
     }).join(''));
 }
-// Calendar settlement view: one row per known vault, not repeated empty bar charts.
+const settlementEvidenceLabels={
+    missing_current:'Missing current observation',missing_calendar_endpoint:'Missing end observation',
+    missing_matching_baseline:'Missing baseline',conflicting_endpoint:'Conflicting endpoint',
+    conflicting_baseline:'Conflicting baseline',identity_changed:'Identity changed',
+    counter_delta_unpriced:'Missing USD mark',oc_review_missing:'Awaiting OC funding review',
+    oc_review_in_progress:'OC review in progress',oc_unsupported_implementation:'Unsupported vault implementation',
+    oc_wallet_scope_missing:'Funding wallet scope unavailable',oc_archive_unavailable:'OC funding archive unavailable'
+};
+function settlementVaultStatus(evidence, priced){
+    if(!evidence)return 'Missing matching boundary';
+    if(evidence.status!=='counter_delta_observed')return settlementEvidenceLabels[evidence.status]||'Conflicting observations';
+    const state=evidence.oc_review_status;
+    if(state==='oc_review_in_progress'){
+        const done=evidence.oc_retained_blocks, total=evidence.to_block-evidence.from_block;
+        return Number.isSafeInteger(done)&&Number.isSafeInteger(total)&&done>0&&done<=total
+            ?'OC review in progress · '+fmt(done,0)+' / '+fmt(total,0)+' blocks'
+            :settlementEvidenceLabels[state];
+    }
+    if(state==='oc_reviewed'||evidence.oc_funding_raw!==undefined)return priced?'OC reviewed':'OC reviewed · missing USD mark';
+    return settlementEvidenceLabels[state]||settlementEvidenceLabels.oc_review_missing;
+}
+function settlementCalendarWindow(key){
+    const d=a().trader_pnl_periods, p=d?.calendar_periods?.[key], from=p?.target_from_timestamp;
+    const boundary=Math.floor(Date.parse(data.observed_at)/86400000)*86400;
+    const durations={'24h':86400,'7d':604800,'30d':2592000,'365d':31536000};
+    const aligned=key==='all'?p?.scope==='earliest_common_recovered_boundary'&&Number.isSafeInteger(from)&&from>0&&from<boundary&&from%86400===0:from===boundary-durations[key];
+    return d?.schema===1&&p&&Number.isFinite(boundary)&&p.target_to_timestamp===boundary&&aligned?p:null;
+}
+// Calendar settlement view: one row per known vault.
 function settlementCalendarPanel(){
-    const d=a().trader_pnl_periods||{},periods=d.schema===1?d.calendar_periods||{}:{},boundary=Math.floor(Date.parse(data.observed_at)/86400000)*86400;
-    const keys=['24h','7d','30d','365d','all'],durations=[86400,604800,2592000,31536000],labels=['Day','Week','Month','Year','All recovered'];
-    const valid=keys.map((key,i)=>{const p=periods[key],from=p?.target_from_timestamp;return p&&Number.isFinite(boundary)&&p.target_to_timestamp===boundary&&(i<4?from===boundary-durations[i]:p.scope==='earliest_common_recovered_boundary'&&Number.isSafeInteger(from)&&from>0&&from<boundary&&from%86400===0)?p:null;});
+    const keys=['24h','7d','30d','365d','all'],labels=['Day','Week','Month','Year','All recovered'];
+    const valid=keys.map(settlementCalendarWindow);
     const rows=new Map(),identity=r=>r.chain+'/'+r.vault+'/'+String(r.asset||'').toLowerCase();
     // Published vault registry establishes the display universe even when all periods are missing.
     for(const v of arr(data.vaults)){const asset=String(v.asset||'').split('/').pop();const r={chain:v.chain,vault:v.vault,asset};rows.set(identity(r),{...r,values:Array(5).fill(null),evidence:Array(5).fill(null)});}
-    valid.forEach((p,i)=>{const seen=new Set();for(const r of arr(p?.rows)){if(!r?.chain||!r.vault)continue;const k=identity(r);if(!rows.has(k))rows.set(k,{chain:r.chain,vault:r.vault,asset:r.asset,values:Array(5).fill(null),evidence:Array(5).fill(null)});const row=rows.get(k);if(seen.has(k)){row.values[i]=null;row.evidence[i]={status:'conflicting observations'};continue;}seen.add(k);row.evidence[i]=r;row.values[i]=r.status==='counter_delta_observed'?num(r.end_mark_usd):null;}});
+    valid.forEach((p,i)=>{const seen=new Set();for(const r of arr(p?.rows)){if(!r?.chain||!r.vault)continue;const k=identity(r);if(!rows.has(k))rows.set(k,{chain:r.chain,vault:r.vault,asset:r.asset,values:Array(5).fill(null),evidence:Array(5).fill(null)});const row=rows.get(k);if(seen.has(k)){row.values[i]=null;row.evidence[i]={status:'conflicting observations'};continue;}seen.add(k);row.evidence[i]=r;row.values[i]=r.status==='counter_delta_observed'?num(r.oc_adjusted_usd):null;}});
     const selected=Math.max(0,['1d','7d','30d','365d','all'].indexOf(valuationPeriod)),list=[...rows.values()].sort((a,b)=>((b.values[selected]===null?-1:Math.abs(b.values[selected]))-(a.values[selected]===null?-1:Math.abs(a.values[selected])))||a.chain.localeCompare(b.chain)||a.vault.localeCompare(b.vault)),max=Math.max(0,...list.map(r=>Math.abs(r.values[selected]??0)));
     const money=v=>v===null?'—':positionSignedCell(v,compact);
     const networks=[...new Set(list.map(r=>r.chain))].sort().map(network=>{
         const members=list.filter(r=>r.chain===network),priced=members.filter(r=>r.values[selected]!==null),subtotal=priced.length?priced.reduce((n,r)=>n+r.values[selected],0):null;
-        return {network,expected:members.length,priced:priced.length,subtotal,complete:priced.length===members.length?subtotal:null};
+        const reviewed=members.filter(r=>r.evidence[selected]?.oc_funding_raw!==undefined);
+        const funding=reviewed.map(r=>riskNumber(r.evidence[selected].oc_funding_end_mark_usd)).filter(v=>v!==null&&v>=0);
+        return {network,expected:members.length,priced:priced.length,subtotal,complete:priced.length===members.length?subtotal:null,
+            reviewed:reviewed.length,fundingPriced:funding.length,funding:funding.length?funding.reduce((n,v)=>n+v,0):null};
     });
-    const networkSummary='<h3>Network settlement breakdown · '+esc(labels[selected])+'</h3>'+table(['Network','Vaults priced','Complete network proxy','Observed subtotal'],networks,r=>[esc(chain(r.network)),r.priced+'/'+r.expected,money(r.complete),money(r.subtotal)])+'<p class="sub">Completeness is relative to the displayed vault registry. Missing vaults are not zero. Period-end marks differ from daily historical marks; this is a period comparison, not a daily network series.</p>';
-    return panel('Vault settlement comparison','Signed changes in totalClosedPnl, valued at end-boundary collateral marks. Not verified net trader profit. All recovered uses common recovered history, not protocol inception.',
+    const networkSummary='<h3>Network settlement breakdown · '+esc(labels[selected])+'</h3>'+table(['Network','Vaults OC reviewed','Vaults priced','Complete network proxy','Observed subtotal','Observed OC funding excluded'],networks,r=>[esc(chain(r.network)),r.reviewed+'/'+r.expected,r.priced+'/'+r.expected,money(r.complete),money(r.subtotal),r.funding===null?'—':usd(r.funding)+(r.fundingPriced<r.expected?' · '+r.fundingPriced+'/'+r.expected+' vaults':'')])+'<p class="sub">Coverage is relative to the displayed vault registry. The funding column shows reviewed receipts at period-end marks. The daily series uses the mark at each day’s end.</p>';
+    return panel('Vault settlement comparison','Vault counter changes adjusted for direct funding from known team and treasury wallets, valued at end-boundary collateral marks. All recovered uses common recovered history.',
         '<p class="sub">Completed UTC periods · All configured networks · Select a reporting period to highlight its signed P&amp;L. Missing baselines remain unavailable.</p>'+selector('valuationPeriod',periodOptions,valuationPeriod)+networkSummary+
-        table(['Vault',...labels],list,r=>[esc(chain(r.chain)+' / '+r.vault),...r.values.map((v,i)=>i===selected?pnlNetBar(v,max):money(v))])+ '<p class="sub">Negative = trader loss on the counter proxy; positive = trader gain. Zero is observed, dash is missing. Periods overlap; do not sum them.</p>'+
-        researchDetails('trading/calendar-counter-evidence','Selected period · vault evidence',()=>table(['Vault','Native counter change','End-mark USD','Elapsed hours','Status'],list,r=>{const e=r.evidence[selected];return [esc(chain(r.chain)+' / '+r.vault),esc(e?.status==='counter_delta_observed'?signed(e.delta_units):'—'),money(r.values[selected]),esc(num(e?.elapsed_seconds)===null?'—':fmt(num(e.elapsed_seconds)/3600)),esc(e?.status?.replaceAll('_',' ')||'Missing matching boundary')];})));
+        table(['Vault',...labels],list,r=>[esc(chain(r.chain)+' / '+r.vault),...r.values.map((v,i)=>i===selected?pnlNetBar(v,max):money(v))])+ '<p class="sub">Negative indicates trader losses on the settlement proxy. Zero is an observed value, and a dash indicates missing coverage. The periods overlap.</p>'+
+        researchDetails('trading/calendar-counter-evidence','Selected period · vault evidence',()=>table(['Vault','Raw counter change (native)','OC funding (native)','Adjusted change (native)','Adjusted USD','Status'],list,r=>{const e=r.evidence[selected];return [esc(chain(r.chain)+' / '+r.vault),esc(e?.status==='counter_delta_observed'?signed(e.delta_units):'—'),esc(e?.oc_funding_units===undefined?'—':signed(e.oc_funding_units)),esc(e?.oc_adjusted_units===undefined?'—':signed(e.oc_adjusted_units)),money(r.values[selected]),esc(settlementVaultStatus(e,r.values[selected]!==null))];})));
 }
 function traderRealizedPnlHistorySeries(days=30){
     const history=a().trader_pnl_periods?.daily_history;
@@ -2918,29 +2980,35 @@ function traderRealizedPnlHistorySeries(days=30){
     const rows=[];
     for(let i=days;i>=1;i--){
         const date=boundary-i*86400000,r=dates.get(date),day=new Date(date).toISOString().slice(0,10);
-        const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(r.priced_vaults)&&r.priced_vaults<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
-        const full=valid&&r.priced_vaults===r.expected_vaults&&riskNumber(r.configured_scope_counter_change_end_mark_usd)!==null&&riskNumber(r.configured_scope_counter_change_end_mark_usd)===riskNumber(r.observed_counter_change_end_mark_usd);
-        rows.push({day,value:full?riskNumber(r.configured_scope_counter_change_end_mark_usd):null,partialValue:valid&&r.priced_vaults>0&&r.priced_vaults<r.expected_vaults&&r.configured_scope_counter_change_end_mark_usd===null?riskNumber(r.observed_counter_change_end_mark_usd):null,coverage:valid?r.priced_vaults/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null, observed:valid?r.observed_vaults:null, priced:valid?r.priced_vaults:null, statusCounts:valid?r.status_counts:null,zeroWithoutPrice:valid&&count(r.zero_without_price_vaults)&&r.zero_without_price_vaults<=r.priced_vaults?r.zero_without_price_vaults:0,recoveredPairs:valid&&count(r.recovered_pair_priced_vaults)&&r.recovered_pair_priced_vaults<=r.priced_vaults?r.recovered_pair_priced_vaults:null});
+        const priced=r?.oc_adjusted_priced_vaults, reviewed=r?.oc_reviewed_vaults;
+        const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(priced)&&count(reviewed)&&priced<=reviewed&&reviewed<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
+        const value=riskNumber(r?.oc_adjusted_configured_scope_usd), subtotal=riskNumber(r?.oc_adjusted_subtotal_usd);
+        const zero=r?.oc_adjusted_zero_without_price_vaults, recovered=r?.oc_adjusted_recovered_priced_vaults;
+        const full=valid&&priced===r.expected_vaults&&value!==null&&value===subtotal;
+        rows.push({day,value:full?value:null,
+            partialValue:valid&&priced>0&&priced<r.expected_vaults&&r.oc_adjusted_configured_scope_usd===null?subtotal:null,
+            coverage:valid?priced/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null,
+            observed:valid?r.observed_vaults:null, reviewed:valid?reviewed:null, priced:valid?priced:null, statusCounts:valid?r.oc_adjusted_status_counts:null,
+            zeroWithoutPrice:valid&&count(zero)&&zero<=priced?zero:0,recoveredPairs:valid&&count(recovered)&&recovered<=priced?recovered:null});
     }
     return {rows,fullDays:rows.filter(r=>r.value!==null).length,recoveredDays:rows.some(r=>r.recoveredPairs!==null)?rows.filter(r=>r.value!==null&&r.recoveredPairs===r.expected).length:null};
 }
 function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     const history=traderRealizedPnlHistorySeries(30), scope=context==='trading'?'Global history · all configured vaults. Chain selection does not apply.':'Global history · all configured vaults.';
-    if(!history)return panel('Recent trader realized P&L history','Last 30 completed UTC days · signed vault-counter settlement proxy, not verified net trader profit.','<p class="sub">Historical trader settlement data unavailable. Update Monitor and republish.</p>');
+    if(!history)return panel('Recent trader realized P&L history','Last 30 completed UTC days · settlement proxy adjusted for known team and treasury funding.','<p class="sub">Historical trader settlement data unavailable. Update Monitor and republish.</p>');
     const latest=[...history.rows].reverse().find(r=>r.value!==null);
     const latestLabel=latest?latest.day+' · '+(latest.value>0?'+':'')+compact(latest.value):'Awaiting complete daily pricing';
-    return panel('Recent trader realized P&L history','Last 30 completed UTC days · signed vault-counter settlement proxy, not verified net trader profit.',
+    return panel('Recent trader realized P&L history','Last 30 completed UTC days · settlement proxy adjusted for known team and treasury funding.',
         (context==='overview'?'<p class="overview-basis">Fixed 30 completed UTC days · independent of reporting period</p>':'')+kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest fully priced day',latestLabel,latest?'Configured vault scope · end-observation marks':'No complete days; partial subtotals shown separately'))+
         signedDailyFlowChart('Daily trader realized P&L proxy · configured vault scope',history.rows)+
-        '<p class="sub">This uses changes in the signed vault totalClosedPnl counter with end-of-day collateral marks. Missing days remain gaps; outlined bars are partial vault subtotals, not protocol totals. <a href="#trading/settlements">Full history and coverage →</a></p>');
+        '<p class="sub">Each included vault has been reviewed for direct funding receipts from known protocol wallets. Outlined bars show partial coverage at end-of-day collateral marks. <a href="#trading/settlements">Full history and coverage →</a></p>');
 }
 function traderDailyStatusLabel(r){
     if(r.expected===null)return 'No valid daily row';
     if(r.value!==null)return r.zeroWithoutPrice?'Complete · '+r.zeroWithoutPrice+' exact-zero delta(s), no mark required':'All configured vaults priced';
-    const labels={missing_current:'Missing current',missing_calendar_endpoint:'Missing end observation',missing_matching_baseline:'Missing baseline',conflicting_endpoint:'Conflicting endpoint',conflicting_baseline:'Conflicting baseline',identity_changed:'Identity changed',counter_delta_unpriced:'Missing USD mark'};
     const counts=r.statusCounts;
     if(!counts||typeof counts!=='object'||Array.isArray(counts)||Object.values(counts).some(n=>!Number.isSafeInteger(n)||n<0)||Object.values(counts).reduce((a,b)=>a+b,0)!==r.expected)return 'Detailed reasons unavailable';
-    return Object.entries(counts).filter(([k,n])=>n>0&&k!=='counter_delta_priced').map(([k,n])=>(labels[k]||'Other evidence gap')+' · '+n).join('; ')||'Detailed reasons unavailable';
+    return Object.entries(counts).filter(([k,n])=>n>0&&k!=='counter_delta_priced').map(([k,n])=>(settlementEvidenceLabels[k]||'Other evidence gap')+' · '+n).join('; ')||'Detailed reasons unavailable';
 }
 // Compare native counter deltas only; USD marks differ by date.
 function settlementReconciliationPanel(){
@@ -3019,16 +3087,16 @@ function realizedPnlCumulativeRows(history){
     return arr(history?.rows).map(r=>({day:r.day,value:Number.isFinite(r.value)?(total+=r.value):null}));
 }
 function realizedPnlCumulativePanel(history){
-    return panel('Cumulative realized P&L proxy','Running sum of fully priced daily vault counter changes at daily end marks; incomplete dates are omitted, not assumed zero.',chart('Cumulative observed daily settlement proxy',realizedPnlCumulativeRows(history),'value')+'<p class="sub">The cumulative series restarts at the selected window boundary. Gaps interrupt the line; later points include only fully priced days. This is not lifetime P&amp;L or verified after-fee trader profit.</p>');
+    return panel('Cumulative realized P&L proxy','Running sum of fully priced, funding-adjusted daily changes at daily end marks. Incomplete dates appear as gaps.',chart('Cumulative observed daily settlement proxy',realizedPnlCumulativeRows(history),'value')+'<p class="sub">The cumulative series restarts at the selected window boundary. Gaps interrupt the line; later points include only fully priced days. This is not lifetime P&amp;L or verified after-fee trader profit.</p>');
 }
 function dailyTraderCounterPanel(){
     const days=realizedHistoryPeriod==='7'?7:30, history=traderRealizedPnlHistorySeries(days);
-    if(!history)return panel('Daily vault PnL counter history','Completed UTC days · not verified net trader profit.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
-    return panel('Daily vault PnL counter history','Last '+days+' completed UTC days · end-observation USD marks · not verified net trader profit.',
+    if(!history)return panel('Daily vault PnL counter history','Completed UTC days · adjusted for known team and treasury funding.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
+    return panel('Daily vault PnL counter history','Last '+days+' completed UTC days · funding-adjusted settlement proxy at end-observation USD marks.',
         selector('realizedHistoryPeriod',[['7','7 days'],['30','30 days']],String(days))+kpis(kpi('Fully priced days',fmt(history.fullDays,0)+' / '+days,'Configured vault scope'),kpi('Recovered boundary days',history.recoveredDays===null?'—':fmt(history.recoveredDays,0)+' / '+days,'Both endpoints from archive recovery'))+
-        realizedPnlWindowCards(history)+signedDailyFlowChart('Daily counter change · configured vault scope',history.rows)+realizedPnlCumulativePanel(history)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
-        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults priced','Recovered pairs','Full-scope counter change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.recoveredPairs===null?'—':fmt(r.recoveredPairs,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
-        '<p class="sub">Recovered midnight pins preferred; fallback within 15 minutes. Verified zero counter changes require no collateral price. Nonzero changes without a price remain unavailable. Outlined bars: partial subtotals. Not net trader profit.</p>');
+        realizedPnlWindowCards(history)+signedDailyFlowChart('Daily adjusted settlement · configured vault scope',history.rows)+realizedPnlCumulativePanel(history)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults OC reviewed','Vaults priced','Recovered pairs','Full-scope adjusted change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.reviewed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.recoveredPairs===null?'—':fmt(r.recoveredPairs,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
+        '<p class="sub">Midnight pins may be approximated within 15 minutes. Each included vault requires a funding review. A verified zero adjusted change requires no collateral price. Outlined bars show partial vault subtotals.</p>');
 }
 function dailyOpenPnlPanel(){
     const history=a().trader_pnl_periods?.open_history;
@@ -3212,13 +3280,13 @@ function trading(view=tradingView){
     const query=selectedChain==='all'?'':'?chain='+encodeURIComponent(selectedChain);
     const links=specialist.map(([key,label])=>`<a href="#trading/${esc(key+query)}"${view===key?' aria-current="page"':''}>${esc(key==='open-pnl'?'Open P&L breakdown':label)}</a>`).join(' · ');
     const heading=head('Trading activity','Gains trade protocol activity, trader P&L, exposure and historical data.')+sectionTabs('trading-view',view,primaryTabs)+`<p class="sub">More trading analysis: ${links}</p>`;
-    const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions, network activity and provider pair rankings. Global financial totals and native historical activity remain global.</p></div>';
+    const scoped=()=>'<div class="trading-scope">'+chooseChain()+'<p class="sub">Network selection applies to current positions, network activity, provider pair rankings and daily fee recovery. Global financial totals and native historical activity remain global.</p></div>';
     if(view==='settlements')return heading+dailyTraderCounterPanel()+traderPnlPanel(true,valuationPeriod,false)+settlementCalendarPanel()+researchDetails('trading/settlement-audit','Settlement reconciliation, event evidence and realization methodology',()=>settlementReconciliationPanel()+settlementEventPanel()+traderRealizationEvidence())+researchDetails('trading/rolling-settlements','Rolling 24h / 7d / 30d evidence',()=>traderPnlPanel()+traderPnlBreakdown());
     if(view==='positions')return heading+scoped()+liquidationReadinessPanel(filtered(data.chains))+positionRiskPanel();
     if(view==='open-pnl'){const d=pnlCoverageSummary();return heading+scoped()+tradingExposureSummary(false,d)+pnlSidePanel()+pnlCollateralPanel()+pnlPricingGapsPanel(d)+researchDetails('trading/pnl-breakdown','Detailed open PnL by vault, market and ranked positions',()=>openPnlPanel(filtered(data.chains)));}
     if(view==='history')return heading+'<p class="sub">Global history · all monitored networks. Realized P&amp;L has a selectable 7- or 30-day window; open P&amp;L covers 30 completed days.</p>'+activityLookbackControl()+activityHistoryPanel(activityStatistics(data))+dailyTraderCounterPanel()+settlementReconciliationPanel()+dailyOpenPnlPanel()+traderStakeHistoryPanel('all');
     const stats=activityStatistics(data), p=protocolActivitySections(stats,view!=='financials');
-    if(view==='financials')return heading+p.core+scoped()+p.chainPanel+p.periodPanel+activityLookbackControl()+'<p class="sub">History lookback applies to average activity and daily market research (market history limited to 90 days).</p>'+
+    if(view==='financials')return heading+p.core+scoped()+p.chainPanel+p.periodPanel+dailyRevenueRecoveryPanel(a().independent_revenue?.daily_recovery)+activityLookbackControl()+'<p class="sub">History lookback applies to average activity and daily market research (market history limited to 90 days).</p>'+
         researchDetails('trading/efficiency','Average activity & fee efficiency',()=>p.efficiencyPanel)+
         researchDetails('trading/daily-markets','Daily market activity',()=>dailyPairVolumePanel())+
         researchDetails('trading/rolling-markets','Rolling market volumes & size-model evidence',()=>nativeGranularVolume())+
@@ -3518,6 +3586,88 @@ function feePeriodCoverage(q,days){
 }
 // A chain-day has one first blocking stage; dated event counts are a separate basis.
 const FEE_RECOVERY_BARRIERS=['no_daily_evidence','block_incomplete','timestamp_incomplete','valuation_incomplete','unknown_component','complete'];
+function dailyRevenueRecoveryRows(source,observedAt,scope){
+    const stamp=Date.parse(observedAt), end=Math.floor(stamp/86400000)*86400000;
+    const start=activityDay(source?.from_utc), chains=['arbitrum','base','polygon','megaeth'];
+    const fields=['dated_events','valued_events','missing_mapping','missing_price','unknown_reason'];
+    if(!Number.isFinite(end)||start===null||activityDay(source?.to_exclusive_utc)!==end||start!==end-30*86400000||!Array.isArray(source?.rows)||source.rows.length>120)return null;
+    const observed=new Map(), conflicts=new Set();
+    const component=x=>{
+        if(!FEE_RECOVERY_BARRIERS.slice(1).includes(x?.barrier))return false;
+        const [dated,valued,mapping,price,unknown]=fields.map(k=>x[k]);
+        if([dated,valued,mapping,price,unknown].every(n=>n===null))return !['complete','valuation_incomplete'].includes(x.barrier);
+        return [dated,valued,mapping,price,unknown].every(activityCount)&&valued<=dated&&
+            mapping+price+unknown===dated-valued&&(x.barrier!=='complete'||dated===valued)&&(x.barrier!=='valuation_incomplete'||dated>valued);
+    };
+    for(const row of source.rows){
+        const day=activityDay(row?.day);
+        if(day===null||day<start||day>=end||!chains.includes(row?.chain))continue;
+        const id=row.chain+'/'+row.day, values=[row.components?.governance,row.components?.gns_otc];
+        if(observed.has(id)||!values.every(component)){conflicts.add(id);continue;}
+        observed.set(id,{values,backlog:row.mapping_backlog});
+    }
+    const rows=[];
+    for(const name of chains.filter(n=>scope==='all'||scope===n)){
+        for(let stamp=end-86400000;stamp>=start;stamp-=86400000){
+            const day=new Date(stamp).toISOString().slice(0,10),id=name+'/'+day;
+            const evidence=conflicts.has(id)?null:observed.get(id);
+            const values=evidence?.values||[];
+            const withCounts=values.filter(x=>x.dated_events!==null);
+            const sums=withCounts.map(x=>fields.map(k=>x[k])).reduce((a,b)=>a.map((v,i)=>v+b[i]),fields.map(()=>0));
+            const available=withCounts.length>0&&sums.every(activityCount);
+            const blockers=[...new Set(values.map(x=>x.barrier).filter(x=>x!=='complete'))];
+            rows.push({day,name,blockers,problem:conflicts.has(id),covered:values.length>0,counted:available?withCounts.length:0,
+                totals:available?Object.fromEntries(fields.map((f,i)=>[f,sums[i]])):null,backlog:evidence?.backlog});
+        }
+    }
+    return rows;
+}
+function collateralBacklogPanel(rows){
+    const accepted=[];
+    let omitted=0;
+    for(const r of rows){
+        const q=r.backlog;
+        if(!Array.isArray(q?.indexes)||q.indexes.length<1||q.indexes.length>8||!activityCount(q.omitted_events)||!activityCount(r.totals?.missing_mapping))continue;
+        const indexes=new Set();
+        const valid=q.indexes.every(x=>{
+            if(!x||!(x.collateral_index===null||activityCount(x.collateral_index)&&x.collateral_index<=255)||indexes.has(x.collateral_index))return false;
+            indexes.add(x.collateral_index);
+            const n=x.missing_events, b=x.blocked_events, k=x.lookup_keys;
+            return [n,b,k].every(activityCount)&&n>0&&b<=n&&k<=n-b&&Boolean(k)===(n>b)&&(x.collateral_index||b===n);
+        });
+        if(!valid||q.indexes.reduce((n,x)=>n+x.missing_events,q.omitted_events)!==r.totals.missing_mapping)continue;
+        omitted+=q.omitted_events;
+        accepted.push(...q.indexes.map(x=>({...x,day:r.day,name:r.name})));
+    }
+    if(!accepted.length)return '';
+    const recoverable=x=>x.missing_events-x.blocked_events;
+    accepted.sort((a,b)=>recoverable(b)-recoverable(a)||b.lookup_keys-a.lookup_keys||b.day.localeCompare(a.day)||a.name.localeCompare(b.name));
+    return researchDetails('revenue/collateral-backlog','Collateral mapping backlog by index',()=>
+        '<p class="sub">A lookup is one historical block and collateral index. The same lookup can resolve several dated fee events. Blocked events require reviewing the configured mapping or index. Ranked by events eligible for lookup.</p>'+
+        table(['UTC date','Network','Collateral index','Missing events','Distinct lookup keys','Blocked events'],accepted.slice(0,40),x=>[
+            esc(x.day),esc(chain(x.name)),x.collateral_index===null?'Unknown':fmt(x.collateral_index,0),fmt(x.missing_events,0),fmt(x.lookup_keys,0),fmt(x.blocked_events,0)])+
+        (accepted.length>40||omitted?'<p class="sub">'+fmt(Math.min(accepted.length,40),0)+' / '+fmt(accepted.length,0)+' published index groups shown. Eight groups can be published per chain-day.'+(omitted?' '+fmt(omitted,0)+' events belong to smaller unpublished groups.':'')+'</p>':''));
+}
+function dailyRevenueRecoveryPanel(source){
+    const rows=dailyRevenueRecoveryRows(source,data.observed_at,selectedChain);
+    if(!rows?.length)return '';
+    const labels={block_incomplete:'Block coverage',timestamp_incomplete:'Timestamp coverage',
+        valuation_incomplete:'Valuation',unknown_component:'Component evidence'};
+    const complete=rows.filter(r=>r.covered&&!r.blockers.length).length;
+    const gaps=rows.filter(r=>!r.covered||r.blockers.length).sort((a,b)=>
+        (b.totals?.missing_mapping??-1)-(a.totals?.missing_mapping??-1)||
+        (b.totals?.missing_price??-1)-(a.totals?.missing_price??-1)||b.day.localeCompare(a.day)||a.name.localeCompare(b.name));
+    const count=x=>x==null?'—':fmt(x,0);
+    const renderRows=items=>table(['UTC date','Network','Valued / dated','Missing mapping','Missing price','Unknown reason','First blocker by fee type'],items,r=>[
+        esc(r.day),esc(chain(r.name)),r.totals?count(r.totals.valued_events)+' / '+count(r.totals.dated_events)+' · '+r.counted+'/2 fee types':'—',
+        count(r.totals?.missing_mapping),count(r.totals?.missing_price),count(r.totals?.unknown_reason),
+        esc(r.problem?'Conflicting or invalid evidence':r.covered?r.blockers.map(k=>labels[k]).join(' · '):'No daily evidence')]);
+    return panel('Daily revenue recovery gaps','Latest 30 completed UTC days · governance and GNS OTC events. Ranked by observed missing mappings, then missing prices.',
+        '<p class="sub">'+complete+' / '+rows.length+' chain-days have complete dated and valued evidence for both supported fee types. The table shows dated event counts.</p>'+
+        (gaps.length?renderRows(gaps.slice(0,20)):'<p class="sub">All selected chain-days have complete evidence for the supported fee types.</p>')+
+        (gaps.length>20?researchDetails('revenue/daily-gap-rest','More daily gaps · '+(gaps.length-20)+' chain-days',()=>renderRows(gaps.slice(20))):'')+
+        collateralBacklogPanel(rows));
+}
 function feeRecoveryPeriodRows(r,q,key,days){
     const source=r?.recovery_periods,p=source?.periods?.[key],names=['arbitrum','base','polygon','megaeth'];
     if(source?.status!=='observed_recovery_only'||!Number.isSafeInteger(days)||days<=0||p?.calendar_days!==days||p.from_utc!==q?.from_utc||p.to_exclusive_utc!==q?.to_exclusive_utc)return null;
@@ -3558,7 +3708,27 @@ function independentRevenuePanel(p=valuationPeriod){
 }
 function revenueReliabilityPanel(g,p=valuationPeriod){
     const r=revenueReliability(g,data.observed_at);
-    return '<section class="panel revenue-reliability"><h2>Revenue review</h2><p class="sub"><strong>'+ (r.review?'Revenue · review required':'Revenue · provider reported')+'</strong></p><p>DeFiLlama figures are not independently verified. '+(r.day?'Latest completed UTC day: '+esc(r.day)+'. ':'')+(r.flags.length?esc(r.flags.join(' · '))+'. ':'')+'</p>'+(r.sharp?'<p>Daily valuation multiples and peer ranking are withheld for review; raw provider figures remain visible.</p>':'')+independentRevenuePanel(p)+'</section>';
+    return '<section class="panel revenue-reliability"><h2>Revenue review</h2><p class="sub"><strong>'+ (r.review?'Revenue · review required':'Revenue · provider reported')+'</strong></p><p>DeFiLlama figures are not independently verified. '+(r.day?'Latest completed UTC day: '+esc(r.day)+'. ':'')+(r.flags.length?esc(r.flags.join(' · '))+'. ':'')+'</p>'+(r.sharp?'<p>Daily valuation multiples and peer ranking are withheld for review; raw provider figures remain visible.</p>':'')+independentRevenuePanel(p)+focusedRevenueRecoveryPanel(a().independent_revenue?.focused_recovery)+'</section>';
+}
+function focusedRevenueRecoveryPanel(evidence){
+    const count=x=>Number.isSafeInteger(x)&&x>=0;
+    const chains=['arbitrum','base','polygon','megaeth'];
+    const rows=arr(evidence).filter(x=>{
+        const q=x?.queue, from=activityDay(x?.from_utc), end=activityDay(x?.to_exclusive_utc);
+        return chains.includes(x?.chain)&&from!==null&&end!==null&&end>from&&end-from<=30*86400000&&Number.isFinite(Date.parse(x.generated_at))&&q&&
+            ['queue_processed','queue_resolved','queue_unresolved_attempted','rpc_attempts','queue_budget'].every(k=>count(q[k]))&&
+            q.queue_budget>0&&q.queue_budget<=2000&&q.rpc_attempts<=q.queue_budget&&q.queue_resolved+q.queue_unresolved_attempted<=q.queue_processed&&q.queue_processed<=2*q.queue_budget;
+    });
+    if(!rows.length)return '';
+    const days=(q,max)=>count(q.queue_utc_days_processed)&&count(q.queue_utc_days_selected)&&q.queue_utc_days_processed<=Math.min(q.queue_utc_days_selected,q.queue_processed)&&q.queue_utc_days_selected<=max
+        ?fmt(q.queue_utc_days_processed,0)+' / '+fmt(q.queue_utc_days_selected,0):'—';
+    return researchDetails('revenue/focused-recovery','Focused collateral recovery',()=>table(['Network','UTC dates · end exclusive','Collateral index','Resolved / processed keys','Fee events mapped','Attempted, unresolved','RPC calls / budget','UTC days processed / selected','Completed'],rows,x=>{
+        const q=x.queue;
+        return [esc(chain(x.chain)),esc(x.from_utc+' – '+x.to_exclusive_utc),count(x.collateral_index)&&x.collateral_index>=1&&x.collateral_index<=255?fmt(x.collateral_index,0):'All',
+            fmt(q.queue_resolved,0)+' / '+fmt(q.queue_processed,0),count(q.revenue_rows_resolved)?fmt(q.revenue_rows_resolved,0):'—',fmt(q.queue_unresolved_attempted,0),
+            fmt(q.rpc_attempts,0)+' / '+fmt(q.queue_budget,0),days(q,(Date.parse(x.to_exclusive_utc)-Date.parse(x.from_utc))/86400000),
+            esc(dt(x.generated_at))];
+    })+'<p class="sub">Latest retained focused passes. The accounting totals use the all-chain publication. Resolved collateral keys may still need historical prices.</p>');
 }
 function revenueMultipleUnderReview(r,p){return r.protocol==='gains-network'&&p==='1d'&&revenueReliability(r,data.observed_at).sharp;}
 // A closed calendar window can be incomplete shortly after midnight UTC.
@@ -3730,6 +3900,19 @@ function matchedGovernanceMarks(window,accrual){
     const total=[...marks.values()].reduce((sum,value)=>sum+value,0);
     return marks.size&&Number.isFinite(total)?{marks,total,overall:accrual.total}:null;
 }
+function governanceMissingBlocks(row){
+    const from=row.required_from,to=row.required_to;
+    const valid=(a,b)=>[a,b].every(Number.isSafeInteger)&&a>=0&&a<=b;
+    if(!valid(from,to))return null;
+    if(row.status==='index_missing')return [[from,to]];
+    if(!['block_gap','covered'].includes(row.status)||!valid(row.indexed_from,row.indexed_to))return null;
+    const first=Math.max(from,row.indexed_from),last=Math.min(to,row.indexed_to);
+    if(first>last)return [[from,to]];
+    const missing=[];
+    if(first>from)missing.push([from,first-1]);
+    if(last<to)missing.push([last+1,to]);
+    return missing;
+}
 function governanceIndexCoverage(window){
     const display={covered:'Indexed interval covers request',block_gap:'Missing indexed blocks',
         index_missing:'Index unavailable',scope_mismatch:'Index scope differs',anchor_mismatch:'Closing block hash differs',
@@ -3740,9 +3923,14 @@ function governanceIndexCoverage(window){
         const item=window.index_coverage?.[chain];
         return item&&Object.hasOwn(display,item.status)?[{chain,...item}]:[];
     });
-    return rows.length?table(['Network','Required blocks','Indexed blocks','Availability'],rows,row=>[
-        esc(chain(row.chain)),range(row.required_from,row.required_to),range(row.indexed_from,row.indexed_to),
-        display[row.status]]):'';
+    if(!rows.length)return '';
+    return table(['Network','Required blocks','Indexed blocks','Missing blocks','Missing ranges','Availability'],rows,row=>{
+        const missing=governanceMissingBlocks(row);
+        const count=missing?.reduce((sum,[from,to])=>sum+to-from+1,0);
+        return [esc(chain(row.chain)),range(row.required_from,row.required_to),range(row.indexed_from,row.indexed_to),
+            Number.isSafeInteger(count)?fmt(count,0):'—',missing?.length?missing.map(([from,to])=>range(from,to)).join(', '):count===0?'None':'—',
+            display[row.status]];
+    });
 }
 function governancePeriodReconciliationPanel(window,accrual){
     if(!window)return '';
@@ -4716,6 +4904,83 @@ function ocTeamFundingPanel(report,flows=[],include=()=>true){
 
 // Keep protocol funding, individual compensation and unattributed recipients separate.
 const SEB_ASSOCIATED_ADDRESS='0x211999e5ee74af3e8dacbcd5c4e608cd7d8086fa';
+function developerWalletLabel(network,address){
+    if(address===SEB_ASSOCIATED_ADDRESS)return 'Seb-associated wallet';
+    const matches=arr(a().team_wallets?.rows).filter(r=>r.chain===network&&addressKey(r.address)===address&&r.recipient_role==='developer'&&typeof r.label==='string'&&r.label.length>0&&r.label.length<=80);
+    return matches.length===1?matches[0].label:null;
+}
+function developerWalletReceipts(report,polygon=developmentFundFlowEvidence(),flows=protocolFlowRows(report)){
+    const logs=new Map(), conflicts=new Set(), roles=walletRoleEvidence();
+    const end=Date.parse(data.observed_at)/1000, funds=new Set(Object.keys(historicalDevelopmentLabels));
+    const source=(network,address)=>{
+        if(network==='polygon'&&funds.has(address))return historicalDevelopmentRole(address);
+        const role=confirmedFlowRole(network,address,roles);
+        if(role&&['DAO treasury','Operating wallet','Current governance wallet','Historical governance wallet'].includes(role))return role;
+        if(address===addressKey(a().operating_wallet?.address||'0x467fa8933ec756a52b84bdcdd538b581450ba91f'))return 'Operating wallet';
+        const vaults=arr(data.vaults).filter(v=>v.chain===network&&addressKey(v.contract)===address);
+        return vaults.length===1?'Vault: '+vaults[0].vault:null;
+    };
+    const add=r=>{
+        const recipient=developerWalletLabel(r.chain,r.to), origin=source(r.chain,r.from);
+        if(!recipient||!origin||r.from===r.to||!r.from||!r.to||!r.token||!explorers[r.chain]||
+            selectedChain!=='all'&&r.chain!==selectedChain||
+            !/^0x[0-9a-f]{64}$/.test(r.transaction||'')||!Number.isSafeInteger(r.log_index)||r.log_index<0||
+            !Number.isSafeInteger(r.timestamp)||r.timestamp<=0||!Number.isFinite(end)||r.timestamp>end||
+            !Number.isInteger(r.decimals)||r.decimals<0||r.decimals>36||
+            typeof r.raw!=='string'||!/^\d{1,78}$/.test(r.raw)||BigInt(r.raw)<=0n||BigInt(r.raw)>=2n**256n)return;
+        const day=new Date(r.timestamp*1000).toISOString().slice(0,10);
+        if(report?.archive_month&&!day.startsWith(report.archive_month))return;
+        if(report&&!report.archive_month&&dailyMovementMonth==='recent'&&
+            Math.floor(end/86400)*86400-r.timestamp>=90*86400) return;
+        const k=[r.chain,r.transaction,r.log_index].join('/'), fingerprint=[r.from,r.to,r.token,r.decimals,r.timestamp,BigInt(r.raw)].join('/');
+        if(logs.has(k)&&logs.get(k).fingerprint!==fingerprint){conflicts.add(k);return;}
+        logs.set(k,{...r,day,origin,recipient,fingerprint});
+    };
+    for(const r of flows){
+        if(!['Verified wallet exchange','Unresolved wallet exchange','LP pool interaction','Mint / burn / sink'].includes(r.scope))add(r);
+    }
+    if(polygon){
+        const dedicated=Array.isArray(polygon.developer_transactions)&&polygon.developer_transactions.length<=500;
+        for(const x of dedicated?polygon.developer_transactions:arr(polygon.transactions)){
+            if(!x||!Number.isSafeInteger(x.block)||x.block<polygon.coverage.start||x.block>polygon.coverage.end||
+                x.internal!==false||!funds.has(x.sender))continue;
+            add({chain:'polygon',from:addressKey(x.sender),to:addressKey(x.receiver),token:addressKey(polygon.token),
+                decimals:18,transaction:x.transaction,log_index:x.log_index,timestamp:x.timestamp,raw:x.dai_raw});
+        }
+    }
+    return [...logs].filter(([key])=>!conflicts.has(key)).map(([,row])=>row)
+        .sort((a,b)=>b.timestamp-a.timestamp||b.log_index-a.log_index);
+}
+function developerWalletReceiptPanel(rows,polygon){
+    const groups=new Map();
+    const asset=r=>assetContractCell(r.chain,r.token,walletKnownToken(r)||'Token');
+    const amount=(r,raw)=>vaultAmount(signedWalletRawUnits(raw.toString(),r.decimals));
+    for(const r of rows){
+        const key=[r.chain,r.to,r.token].join('/'),g=groups.get(key)||{...r,total:0n,logs:0,valid:true};
+        g.valid=g.valid&&r.decimals===g.decimals;
+        g.total+=BigInt(r.raw);g.logs++;groups.set(key,g);
+    }
+    const totals=[...groups.values()].filter(r=>r.valid);
+    const coverage=polygon&&['all','polygon'].includes(selectedChain)?'<p class="sub">Polygon DAI fund index · '+fmt(polygon.coverage.start,0)+'–'+fmt(polygon.coverage.end,0)+' reviewed blocks. '+(Number.isSafeInteger(polygon.omitted_developer_transactions)?fmt(polygon.omitted_developer_transactions,0)+' older developer receipt logs omitted from the published detail.':'Uses the recent transfer preview.')+'</p>':'';
+    const renderWallet=r=>addressLink(r.chain,r.to,r.recipient);
+    return panel('Transfers into developer wallets','Observed ERC-20 receipts from the treasury, operating or governance wallets, known development funds and direct vault sends to a tracked recipient. Address labels are operator supplied.',
+        coverage+(rows.length?
+        table(['Network','Recipient','Token','Received · observed','Logs'],totals,r=>[esc(chain(r.chain)),renderWallet(r),asset(r),amount(r,r.total),fmt(r.logs,0)])+
+        table(['Time (UTC)','Network','Sending wallet','Recipient','Token','Amount received','Transaction'],rows.slice(0,200),r=>[
+            esc(new Date(r.timestamp*1000).toISOString().slice(0,19).replace('T',' ')),esc(chain(r.chain)),addressLink(r.chain,r.from,r.origin),renderWallet(r),asset(r),amount(r,r.raw),txLink(r.chain,r.transaction)+' / '+r.log_index])+
+        (rows.length>200?'<p class="sub">Latest 200 receipts displayed. Totals cover all accepted logs in the selection.</p>':''):'<p class="sub">No matching receipts are available in this selection. The indexed archives cover a subset of wallets, tokens and dates.</p>')+
+        '<p class="sub">A transfer confirms receipt at the address. Salary, severance and reimbursement require separate payment records.</p>');
+}
+function developerClaimReceiptPanel(){
+    const networks=['arbitrum','polygon'].filter(n=>selectedChain==='all'||n===selectedChain);
+    const rows=networks.flatMap(n=>arr(teamMonthlyReceiptRows(developmentFeeEvidence(n),n)))
+        .filter(r=>r.role==='development'&&r.wallet&&developerWalletLabel(r.network,r.wallet)&&r.raw>0n)
+        .sort((a,b)=>b.month.localeCompare(a.month));
+    if(!networks.length)return '';
+    return panel('Development fee claims paid to tracked wallets','Retained original DAI claim receipts by month. This history has its own coverage, and a claim receipt can also appear in a transfer archive.',
+        rows.length?table(['Month (UTC)','Network','Recipient','DAI received','Claims'],rows,r=>[esc(r.month),esc(chain(r.network)),addressLink(r.network,r.wallet,developerWalletLabel(r.network,r.wallet)),vaultAmount(signedWalletRawUnits(r.raw.toString(),18),'DAI'),fmt(r.claims,0)]):
+        '<p class="sub">No identified development claim receipts for a tracked recipient in this selection.</p>');
+}
 function developmentFundFlowEvidence(d=data){
     const e=d?.aggregates?.development_fund_flows, funds=Object.keys(historicalDevelopmentLabels), pin=arr(d?.chains).find(r=>r.chain==='polygon'), c=e?.coverage;
     const validRaw=v=>typeof v==='string'&&/^\d{1,100}$/.test(v), count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -5205,13 +5470,18 @@ function dailyMovementPanel(role,view='legacy'){
     const wallet=staking?'0x7edde7e5900633f698eab0dbc97de640fc5dc015':'0xc07eed650ab255190ca9766162cfb47cfdf72f3a';
     const source=`<p class="sub">${addressLink('arbitrum',wallet,'Arbitrum contract')} · ${link('https://debank.com/profile/'+wallet,'DeBank portfolio')} · <a href="${report?.archive_month&&dailyArchiveMonths.includes(report.archive_month)?'governance-'+esc(report.archive_month)+'.json':'governance_daily.json'}" target="_blank" rel="noopener noreferrer">${report?.archive_parts?'Archive descriptor JSON':'Daily archive JSON'} ↗</a></p>`;
     const desc=staking?'Staking custody is separate from DAO assets.':'ERC-20 movements by wallet. Transfers between the treasury and operating wallet appear in both ledgers; claims are not additive.';
-    if(!report&&view==='compensation')return ocTeamFundingPanel(null)+compensationReviewPanel({verified:[],value:()=>null},'all')+callout(dailyGovernanceMessage||'Loading daily archive…');
+    if(!report&&view==='compensation'){
+        const polygon=developmentFundFlowEvidence();
+        return developerWalletReceiptPanel(developerWalletReceipts(null,polygon),polygon)+callout(dailyGovernanceMessage||'Loading daily archive…');
+    }
     if(!report)return panel(title,desc,(!staking&&view==='legacy'?'<h3>Daily wallet movements</h3>':'')+source+callout(dailyGovernanceMessage||'Loading daily archive…'));
     const scope=r=>(r.role===role||!staking&&['governance_claim','operating'].includes(r.role))&&(selectedChain==='all'||r.chain===selectedChain);
     const inRange=r=>(!dailyMovementFrom||r.day>=dailyMovementFrom)&&(!dailyMovementTo||r.day<=dailyMovementTo);
     const active=staking||view==='legacy'?report.daily.filter(r=>scope(r)&&inRange(r)&&activeMovement(r)&&movementBucket(r.day,dailyMovementGroup)):[];
     const outgoing=staking?[]:protocolFlowRows(report).filter(inRange);
-    const dayRows=!staking&&view!=='legacy'?outgoing.filter(r=>walletKnownToken(r)&&(!['external','compensation'].includes(view)||['Inflow','Outflow'].includes(r.scope)||r.scope==='Verified wallet exchange')):[...active,...outgoing];
+    const polygon=view==='compensation'?developmentFundFlowEvidence():null;
+    const receipts=view==='compensation'?developerWalletReceipts(report,polygon,outgoing).filter(inRange):[];
+    const dayRows=view==='compensation'?receipts:!staking&&view!=='legacy'?outgoing.filter(r=>walletKnownToken(r)&&(view!=='external'||['Inflow','Outflow'].includes(r.scope)||r.scope==='Verified wallet exchange')):[...active,...outgoing];
     const exchangeCandidates=[]; // swaps have their own route; no duplicate exchange rendering
     const days=[...new Set([...dayRows,...exchangeCandidates].map(r=>movementBucket(r.day,dailyMovementGroup)).filter(Boolean))].sort().reverse();
     const day=days.includes(dailyMovementDay)?dailyMovementDay:'all', choose=r=>day==='all'||movementBucket(r.day,dailyMovementGroup)===day;
@@ -5223,7 +5493,11 @@ function dailyMovementPanel(role,view='legacy'){
     if(!staking&&view!=='legacy'){
         const controls=`<div class="wallet-movement-controls">${archive}${groups}${activePeriod}${dateForm}</div>`;
         const selected=outgoing.filter(choose);
-        if(view==='compensation'){protocolFlowDrills=new Map();return panel(title,'Select a retained archive and date range. Recurrence requires multiple months.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+previousTeamWalletPanel(protocolFlowSummary(report,selected))+ocTeamFundingPanel(report,selected,r=>inRange(r)&&choose(r)&&(!report.archive_month||r.day.startsWith(report.archive_month)))+compensationReviewPanel(protocolFlowSummary(report,selected),day);}
+        if(view==='compensation'){
+            protocolFlowDrills=new Map();
+            return panel('Developer receipt filters','Choose the retained archive and UTC dates.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`)+developerWalletReceiptPanel(receipts.filter(choose),polygon)+
+                researchDetails('treasury/team-research','Unattributed recipients and public compensation disclosures',()=>{const summary=protocolFlowSummary(report,selected);return previousTeamWalletPanel(summary)+compensationReviewPanel(summary,day);});
+        }
         return panel(title,view==='external'?'Observed external DAO / operating wallet transfers; not verified expenses or profit.':'Audit retained supported-token transfers, including internal movements, LP interactions and verified exchanges.', '<span class="daily-wallet-ledger"></span>'+(dailyGovernanceMessage?callout(dailyGovernanceMessage):'')+controls+(view==='external'?operationalCoveragePanel(report)+protocolFlowPanel(report,selected,day,true):confirmedRoleTransferPanel(selected)+treasuryWalletFlowPanel(report,day)+walletTransactionLedger(report,selected))+`<details class="holdings-detail"><summary>Sources &amp; archive</summary>${source}</details>`);
     }
     const selectedRows=active.filter(choose),dailyRows=selectedRows.filter(r=>staking||walletKnownToken(r)&&nonzeroWalletRow(r)),unverified=staking?[]:selectedRows.filter(r=>!walletKnownToken(r)),rows=movementTotals(dailyRows,dailyMovementGroup);
@@ -5752,9 +6026,9 @@ function governanceFeesByCollateralPanel(){
 }
 function treasury(){const heading=(treasuryView==='liquidity'?head('Protocol-owned liquidity (POL)','Identified LP positions, deployed collateral, collectible balances and historical ownership.'):treasuryView==='previous-team'?head('Previous team costs','Historical development fund and compensation research; not current operating expenditure.'):head('Treasury','Identified assets, accrued governance fees, wallet movements and historical balances.'))+'<div class="treasury-tabs">'+sectionTabs('treasury-view',treasuryView,[['balances','Balances'],['history','Asset history'],['liquidity','POL'],['fees','Governance fees'],['activity','Operational costs'],['previous-team','Previous team expenses'],['swaps','Swaps'],['transactions','Wallet tx']])+'</div>';
 if(treasuryView==='swaps')return heading+chooseChain()+treasurySwapsPage();
-if(treasuryView==='previous-team')return heading+chooseChain()+teamCompensationTermsPanel()+teamWalletBalancesPanel()+teamClaimRecipientsPanel()+developmentFundFlowPanel()+researchDetails('treasury/claim-role-pairs','Development / governance claim connections',claimRolePairsPanel)+researchDetails('treasury/team-monthly-receipts','Monthly fund receipts by wallet',()=>teamMonthlyReceiptPanel()+monthlyClaimValuationPanel())+developmentFeeCombinedPanel()+researchDetails('treasury/team-claim-history','Development fee claim history & recovery evidence',()=>developmentFeeClaimsPanel()+developmentFeeClaimsPanel('arbitrum')+arbitrumDevelopmentResearchPanel())+dailyMovementPanel('treasury','compensation');
+if(treasuryView==='previous-team')return heading+chooseChain()+dailyMovementPanel('treasury','compensation')+developerClaimReceiptPanel()+researchDetails('treasury/team-historical-context','Historical funds, wallet balances and proposed terms',()=>teamCompensationTermsPanel()+teamWalletBalancesPanel()+teamClaimRecipientsPanel()+developmentFundFlowPanel()+claimRolePairsPanel()+teamMonthlyReceiptPanel()+monthlyClaimValuationPanel()+developmentFeeCombinedPanel()+developmentFeeClaimsPanel()+developmentFeeClaimsPanel('arbitrum')+arbitrumDevelopmentResearchPanel());
 if(treasuryView==='activity')return heading+chooseChain()+dailyMovementPanel('treasury','external');
-if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',()=>delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',()=>protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel());
+if(treasuryView==='transactions')return heading+chooseChain()+dailyMovementPanel('treasury','ledger')+researchDetails('treasury/boundary','Reconciled treasury token flows',()=>delistingTreasuryAccounting())+researchDetails('treasury/vault-receipts','Vault receipts and collateral reconciliation',()=>protocolReceiptPanel()+vaultWalletTransferPanel()+ocReconciliationPanel()+ocTeamFundingPanel(dailyGovernance,protocolFlowRows(dailyGovernance)));
 if(treasuryView==='history')return heading+treasuryCorrectionPanel()+assetHistory()+financialHistoryPanel(assetsPeriod)+panel('Wallet &amp; LP history network','Applies to the following wallet, LP and valuation attribution panels.',chooseChain())+treasuryCompositionPanel(assetsPeriod)+treasuryLpHistoryPanel(assetsPeriod)+treasuryEffectsPanel(treasuryCompositionRows(data,assetsPeriod),treasuryLpRows(data,assetsPeriod))+researchDetails('treasury/history-movements','Historical treasury movements',()=>treasuryMovementsPanel())+researchDetails('treasury/history-inventory','Historical inventory evidence',()=>treasuryInventoryPanel())+researchDetails('treasury/history-operating','Operating wallet history',()=>operatingHistoryPanel());
 if(treasuryView==='fees')return heading+chooseChain()+governanceFeesByCollateralPanel()+panel('Pending fee evidence','Balances at pinned blocks',table(['Chain / vault','Pending units','USD','Last observed claim','Elapsed days','Diamond balance','Coverage','Treasury','Diamond','Token'],filtered(data.governance_fees),r=>{const age=governanceFeeClaimAge(r,data.chains,dailyGovernance,governanceReport);return [esc(chain(r.chain)+' / '+r.vault),vaultAmount(r.pending),usd(r.usd),age?esc(dt(new Date(age.timestamp*1000).toISOString()))+' '+txLink(r.chain,age.transaction):'—',esc(governanceFeeClaimAgeText(age)),vaultAmount(r.diamond_balance),yes(r.balance_at_least_pending),link(r.configured_treasury,'Wallet'),link(r.diamond,'Diamond'),assetContractCell(r.chain,r.token,arr(data.vaults).find(v=>v.chain===r.chain&&addressKey(v.asset)===addressKey(r.token))?.asset_symbol||'Token')];}))+governanceMovementPanel();
 if(treasuryView==='liquidity'){
@@ -7993,7 +8267,7 @@ function vaults(view=vaultView){
     const links=specialist.map(([key,label])=>`<a href="#vaults/${esc(key)}"${view===key?' aria-current="page"':''}>${esc(label)}</a>`).join(' · ');
     const heading=head('Vault health','Current collateral coverage, performance, rewards and historical accounting.')+sectionTabs('vault-view',view,primaryTabs)+`<p class="sub">More vault analysis: ${links} · <a href="#trading/settlements">Settlement P&amp;L</a></p>`+chooseChain()+sunsetVaultNote();
     if(view==='capital')return heading+liveVaultPanel('capital');
-    if(view==='accounting')return heading+liveVaultPanel('accounting')+selector('vaultHistoryChoice',healthVaults(filtered(data.vaults)).map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),(()=>{const v=selectedHistoryVault(healthVaults(filtered(data.vaults)));return v?v.chain+'/'+v.contract:'';})())+vaultOCMonitoringPanel();
+    if(view==='accounting')return heading+vaultOCFundingPanel()+liveVaultPanel('accounting')+selector('vaultHistoryChoice',healthVaults(filtered(data.vaults)).map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),(()=>{const v=selectedHistoryVault(healthVaults(filtered(data.vaults)));return v?v.chain+'/'+v.contract:'';})())+vaultOCMonitoringPanel();
     if(view==='performance')return heading+vaultYieldPanel()+vaultShareHistoryPanel();
     if(view==='rewards')return heading+rewardPanel();
     if(view==='locks')return heading+vaultWithdrawalTimingPanel(liveVaultRows(filtered(data.vaults),'withdrawals'))+`<p class="sub"><a href="#vaults/governance">Governance-scheduled capital removals →</a></p>`;
@@ -12120,7 +12394,7 @@ const ROUTE_REQUIRED_FIELDS={
     treasury:['timelocks','gns_distribution','delisting_watch','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history'],
     supply:['legacy_nfts','gns_distribution','timelocks','supply_boundary_history'],
     distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
-    vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage'],
+    vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage','trader_pnl_periods'],
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news','pair_volume_provider','trader_pnl_periods','daily_pair_volume'],
     markets:['news','market_history','free_volume_history'],
     history:['timelocks','gns_distribution'],
@@ -12138,6 +12412,7 @@ const TAB_REQUIRED_FIELDS={
     'trading/overview':['gns_distribution','position_risk','market_history','free_volume_history','pair_volume_provider','trader_pnl_periods'],
     'trading/financials':['gns_distribution','market_history','free_volume_history','daily_pair_volume'],
     'trading/coverage':['gns_distribution','position_risk','market_history','free_volume_history'],
+    'vaults/accounting':['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage','trader_pnl_periods'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
     'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
     'sources/collection':[], 'sources/methods':[], 'sources/wallets':[], 'sources/markets':[],

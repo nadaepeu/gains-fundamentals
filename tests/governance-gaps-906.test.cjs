@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'),ctx=vm.createContext({console,URL,document:{addEventListener(){}},window:{addEventListener(){}},location:{hash:'#sources/performance'}});
+vm.runInContext(src.slice(0,src.indexOf("$('update').onclick=")),ctx);
+const run=s=>vm.runInContext(s,ctx);
+run(`var gap906={status:'block_gap',required_from:10,required_to:100,indexed_from:20,indexed_to:80};
+var gaps906=()=>JSON.stringify(governanceMissingBlocks(gap906))`);
+assert.equal(run('gaps906()'),'[[10,19],[81,100]]');
+run('gap906.indexed_to=8;gap906.indexed_from=1');
+assert.equal(run('gaps906()'),'[[10,100]]');
+run("gap906.status='anchor_mismatch'");
+assert.equal(run('gaps906()'),'null');
+run("gap906.status='index_missing'");
+assert.equal(run('gaps906()'),'[[10,100]]');

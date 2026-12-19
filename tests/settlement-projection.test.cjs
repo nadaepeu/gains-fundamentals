@@ -7,8 +7,8 @@ run(`let p={scope:'aggregates',key:'trader_pnl_periods'},valid={...p,overview_v1
 assert.equal(run('mayDeferMetrics(valid,"overview",{})'),true);
 assert.equal(run('mayDeferMetrics(p,"overview",{})'),false);
 assert.equal(run('mayDeferMetrics(invalid,"overview",{})'),false);
-for(const profile of ['trading','trading/settlements','trading/history','sources'])assert.equal(run(`mayDeferMetrics(valid,${JSON.stringify(profile)},{})`),false);
-for(const profile of ['treasury','distribution','supply','vaults','news','history','markets','timelocks','trading/positions','trading/open-pnl'])assert.equal(run(`mayDeferMetrics(valid,${JSON.stringify(profile)},{})`),true);
+for(const profile of ['trading','trading/settlements','trading/history','vaults','vaults/accounting','sources'])assert.equal(run(`mayDeferMetrics(valid,${JSON.stringify(profile)},{})`),false);
+for(const profile of ['treasury','distribution','supply','news','history','markets','timelocks','trading/positions','trading/open-pnl'])assert.equal(run(`mayDeferMetrics(valid,${JSON.stringify(profile)},{})`),true);
 assert.equal(run('mayDeferMetrics(pairField,"overview",{})'),true);
 assert.equal(run('mayDeferMetrics(pairField,"trading",{})'),false);
 assert.equal(run('mayDeferMetrics(pairField,"sources",{})'),false);

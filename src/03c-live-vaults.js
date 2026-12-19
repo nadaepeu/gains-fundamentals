@@ -729,7 +729,7 @@ function vaults(view=vaultView){
     const links=specialist.map(([key,label])=>`<a href="#vaults/${esc(key)}"${view===key?' aria-current="page"':''}>${esc(label)}</a>`).join(' · ');
     const heading=head('Vault health','Current collateral coverage, performance, rewards and historical accounting.')+sectionTabs('vault-view',view,primaryTabs)+`<p class="sub">More vault analysis: ${links} · <a href="#trading/settlements">Settlement P&amp;L</a></p>`+chooseChain()+sunsetVaultNote();
     if(view==='capital')return heading+liveVaultPanel('capital');
-    if(view==='accounting')return heading+liveVaultPanel('accounting')+selector('vaultHistoryChoice',healthVaults(filtered(data.vaults)).map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),(()=>{const v=selectedHistoryVault(healthVaults(filtered(data.vaults)));return v?v.chain+'/'+v.contract:'';})())+vaultOCMonitoringPanel();
+    if(view==='accounting')return heading+vaultOCFundingPanel()+liveVaultPanel('accounting')+selector('vaultHistoryChoice',healthVaults(filtered(data.vaults)).map(r=>[r.chain+'/'+r.contract,chain(r.chain)+' · '+r.vault]),(()=>{const v=selectedHistoryVault(healthVaults(filtered(data.vaults)));return v?v.chain+'/'+v.contract:'';})())+vaultOCMonitoringPanel();
     if(view==='performance')return heading+vaultYieldPanel()+vaultShareHistoryPanel();
     if(view==='rewards')return heading+rewardPanel();
     if(view==='locks')return heading+vaultWithdrawalTimingPanel(liveVaultRows(filtered(data.vaults),'withdrawals'))+`<p class="sub"><a href="#vaults/governance">Governance-scheduled capital removals →</a></p>`;
