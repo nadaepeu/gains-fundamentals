@@ -957,6 +957,21 @@ function teamTransferPanel(visible){
             vaultAmount(liveVaultUnits(e.raw,18)),addressLink(e.network,e.other,e.other.slice(0,8)+'…'+e.other.slice(-4)),
             esc(role(e)),txLink(e.network,e.tx)+' / '+e.index]):'<p class="sub">No reconciled transfer records available.</p>');
 }
+function watchedTraderWalletsPanel(){
+    const wallets=[
+        '0x3da3B64E63b57Ed4926D4D9836cd08e0FFc830a0',
+        '0xC19286cDFd63461228d3A0e0328DFC1e210b0dA4'
+    ];
+    const networks=['arbitrum','base','polygon'];
+    const rows=selectedChain==='all'||networks.includes(selectedChain)?wallets:[];
+    if(!rows.length)return '';
+    const visibleNetworks=selectedChain==='all'?networks:[selectedChain];
+    return panel('Watched trader wallets','Wallets flagged for trading research. Team affiliation is unverified.',
+        '<p class="sub">Team affiliation unverified · trading research watchlist.</p>'+
+        table(['Wallet','Network explorers'],rows,wallet=>[
+            esc(wallet),visibleNetworks.map(network=>link(explorers[network]+'/address/'+wallet,chain(network))).join(' · ')
+        ]));
+}
 function teamWalletBalancesPanel(){
     const source=a().team_wallets, rows=arr(source?.rows), end=Date.parse(data.observed_at)/1000;
     const amount=v=>typeof v==='string'&&/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)>=0?v:null;

@@ -6,6 +6,15 @@ ctx.fixture={observed_at:'2026-12-11T07:00:00Z',chains:[{chain:'polygon',block:1
 run('data=fixture;selectedChain="all";restoreViewHash();');assert.equal(run('treasuryView'),'previous-team');assert.equal(run('metricsProfile("treasury")'),'treasury/previous-team');
 let html=run('treasury()');assert.match(html,/Previous-team compensation disclosures/);assert.match(html,/\$99,000 \/ month/);assert.match(html,/\$14,750 \/ month/);assert.match(html,/\$40,000 advisory/);assert.match(html,/community comment/);assert.match(html,/No team-wide severance total or confirmed compensation paid is calculated/);assert.match(html,/No individual salary, severance or advisory total established/);assert.match(html,/make-gains-great-again\/226/);assert.match(html,/Previous team/);assert.match(html,/Historical development fund/);assert.match(run('compensationReviewPanel({verified:[],value:()=>null},"all")'),/1,000,000 GNS/);assert.match(html,/not yet available/);assert.match(html,/Previous team costs/);assert.match(html,/data-treasury-view="activity"/);assert.match(html,/data-treasury-view="previous-team" aria-pressed="true"/);assert.doesNotMatch(html,/Liquidity positions/);
 const row=(block,n)=>({block,transaction:hash(n),block_hash:hash(block),timestamp:1600000000+block,development_dai_raw:'1000000000000000000',governance_dai_raw:'2000000000000000000'});
+assert.match(html,/Watched trader wallets/);
+assert.match(html,/Team affiliation unverified/);
+for(const address of ['0x3da3B64E63b57Ed4926D4D9836cd08e0FFc830a0','0xC19286cDFd63461228d3A0e0328DFC1e210b0dA4']){
+    const watch=run('watchedTraderWalletsPanel()');
+    for(const host of ['arbiscan.io','basescan.org','polygonscan.com'])assert.ok(watch.includes('https://'+host+'/address/'+address));
+    assert.ok(!run('teamWalletBalancesPanel()').includes(address));
+}
+assert.doesNotMatch(run('selectedChain="base";watchedTraderWalletsPanel()'),/arbiscan\.io|polygonscan\.com/);
+run('selectedChain="all"');
 ctx.fixture.aggregates.development_fee_claims={schema:1,chain:'polygon',storage:'0xaee4d11a16b2bc65edd6416fb626eb404a6d65bd',asset:'0x8f3cf7ad23cd3cadbd9735aff958023239c6a063',decimals:18,status:'observed',retained_candidates:2,scan_windows:4,rows:[row(10,1),row(11,2)]};
 html=run('developmentFeeClaimsPanel()');assert.match(html,/2\.000000000000000000/);assert.match(html,/4\.000000000000000000/);assert.match(html,/Receipt evidence/);assert.match(html,/not revalidated/);assert.match(html,/polygonscan\.com\/tx\//);
 ctx.fixture.aggregates.development_fee_claims.rows[1].transaction=hash(1);assert.match(run('developmentFeeClaimsPanel()'),/totals withheld/);

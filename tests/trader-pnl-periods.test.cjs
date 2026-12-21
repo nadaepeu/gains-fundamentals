@@ -66,6 +66,18 @@ assert.match(run(`signedDailyFlowChart('Test',[{day:'2026-12-01',value:-25},{day
 assert.equal(run(`traderDailyStatusLabel({expected:2,value:null,statusCounts:{missing_matching_baseline:1,counter_delta_priced:1}})`),'Missing baseline · 1');
 assert.equal(run(`traderDailyStatusLabel({expected:2,value:null,statusCounts:{missing_matching_baseline:3}})`),'Detailed reasons unavailable');
 
+ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows=[
+ {day:'2026-12-08',expected_vaults:10,observed_vaults:10,priced_vaults:10,configured_scope_counter_change_end_mark_usd:'48259.75'}];
+const oldDaily=run('dailyTraderCounterPanel()');
+assert.match(oldDaily,/10\/10 vault counter changes observed/);
+assert.match(oldDaily,/predates OC funding adjustments/);
+assert.doesNotMatch(oldDaily,/48259|48,259|48\.26K/);
+Object.assign(ctx.fixture.aggregates.trader_pnl_periods.daily_history.rows[0],{oc_reviewed_vaults:0,oc_adjusted_priced_vaults:0,oc_adjusted_configured_scope_usd:null,oc_adjusted_subtotal_usd:null,oc_adjusted_status_counts:{oc_review_missing:9,oc_unsupported_implementation:1}});
+const pendingDaily=run('traderRealizedPnlHistoryPreviewPanel()');
+assert.match(pendingDaily,/0\/10 OC reviewed/);
+assert.match(pendingDaily,/Unsupported vault implementation/);
+assert.doesNotMatch(pendingDaily,/predates OC funding adjustments/);
+
 ctx.fixture.aggregates.trader_pnl_periods.calendar_periods['7d']={expected_vaults:4,oc_reviewed_vaults:2,oc_adjusted_priced_vaults:2,oc_adjusted_subtotal_usd:'-250',target_from_timestamp:boundary-604800,target_to_timestamp:boundary,rows:[{chain:'base',vault:'gUSDC',asset:'0x123',status:'counter_delta_observed',oc_adjusted_usd:'-250',oc_funding_raw:'0',delta_units:'-250',elapsed_seconds:604800}]};
 assert.match(run('data=fixture;valuationPeriod="7d";settlementCalendarPanel()'),/Base \/ gUSDC/);assert.match(run('settlementCalendarPanel()'),/pnl-net-fill negative/);assert.match(run('settlementCalendarPanel()'),/Missing baselines remain unavailable/);
 ctx.fixture.aggregates.trader_pnl_periods.calendar_periods['7d'].target_to_timestamp-=86400;

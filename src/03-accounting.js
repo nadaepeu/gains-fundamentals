@@ -2634,17 +2634,28 @@ function traderRealizedPnlHistorySeries(days=30){
     for(let i=days;i>=1;i--){
         const date=boundary-i*86400000,r=dates.get(date),day=new Date(date).toISOString().slice(0,10);
         const priced=r?.oc_adjusted_priced_vaults, reviewed=r?.oc_reviewed_vaults;
-        const valid=r&&count(r.expected_vaults)&&count(r.observed_vaults)&&count(priced)&&count(reviewed)&&priced<=reviewed&&reviewed<=r.observed_vaults&&r.observed_vaults<=r.expected_vaults&&r.expected_vaults>0;
+        const counters=r&&count(r.expected_vaults)&&r.expected_vaults>0&&count(r.observed_vaults)&&r.observed_vaults<=r.expected_vaults;
+        const valid=counters&&count(priced)&&count(reviewed)&&priced<=reviewed&&reviewed<=r.observed_vaults;
+        const legacy=counters&&r.oc_adjusted_priced_vaults===undefined&&r.oc_reviewed_vaults===undefined&&r.oc_adjusted_configured_scope_usd===undefined;
         const value=riskNumber(r?.oc_adjusted_configured_scope_usd), subtotal=riskNumber(r?.oc_adjusted_subtotal_usd);
         const zero=r?.oc_adjusted_zero_without_price_vaults, recovered=r?.oc_adjusted_recovered_priced_vaults;
         const full=valid&&priced===r.expected_vaults&&value!==null&&value===subtotal;
         rows.push({day,value:full?value:null,
             partialValue:valid&&priced>0&&priced<r.expected_vaults&&r.oc_adjusted_configured_scope_usd===null?subtotal:null,
-            coverage:valid?priced/r.expected_vaults*100:null, expected:valid?r.expected_vaults:null,
-            observed:valid?r.observed_vaults:null, reviewed:valid?reviewed:null, priced:valid?priced:null, statusCounts:valid?r.oc_adjusted_status_counts:null,
+            coverage:valid?priced/r.expected_vaults*100:null, expected:valid||legacy?r.expected_vaults:null,
+            observed:valid||legacy?r.observed_vaults:null, reviewed:valid?reviewed:null, priced:valid?priced:null, statusCounts:valid?r.oc_adjusted_status_counts:null,legacy,
             zeroWithoutPrice:valid&&count(zero)&&zero<=priced?zero:0,recoveredPairs:valid&&count(recovered)&&recovered<=priced?recovered:null});
     }
     return {rows,fullDays:rows.filter(r=>r.value!==null).length,recoveredDays:rows.some(r=>r.recoveredPairs!==null)?rows.filter(r=>r.value!==null&&r.recoveredPairs===r.expected).length:null};
+}
+function traderDailyFundingNotice(history){
+    if(history.rows.some(r=>r.value!==null||r.partialValue!==null))return '';
+    const latest=history.rows.findLast(r=>r.expected!==null);
+    if(!latest)return '<p class="sub">No valid daily vault counter rows in this window.</p>';
+    const status=latest.legacy?'This snapshot predates OC funding adjustments. Update Monitor and publish after the OC funding review.':traderDailyStatusLabel(latest)+'.';
+    const observed=latest.observed+'/'+latest.expected+' vault counter changes observed';
+    const reviewed=latest.reviewed===null?'':' · '+latest.reviewed+'/'+latest.expected+' OC reviewed · '+latest.priced+'/'+latest.expected+' adjusted values priced';
+    return '<p class="sub"><strong>No adjusted daily values yet.</strong> '+esc(latest.day+' UTC · '+observed+reviewed+'. '+status)+'</p>';
 }
 function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     const history=traderRealizedPnlHistorySeries(30), scope=context==='trading'?'Global history · all configured vaults. Chain selection does not apply.':'Global history · all configured vaults.';
@@ -2653,11 +2664,12 @@ function traderRealizedPnlHistoryPreviewPanel(context='overview'){
     const latestLabel=latest?latest.day+' · '+(latest.value>0?'+':'')+compact(latest.value):'Awaiting complete daily pricing';
     return panel('Recent trader realized P&L history','Last 30 completed UTC days · settlement proxy adjusted for known team and treasury funding.',
         (context==='overview'?'<p class="overview-basis">Fixed 30 completed UTC days · independent of reporting period</p>':'')+kpis(kpi('Days with all configured vaults priced',fmt(history.fullDays,0)+' / 30',scope),kpi('Latest fully priced day',latestLabel,latest?'Configured vault scope · end-observation marks':'No complete days; partial subtotals shown separately'))+
-        signedDailyFlowChart('Daily trader realized P&L proxy · configured vault scope',history.rows)+
+        traderDailyFundingNotice(history)+signedDailyFlowChart('Daily trader realized P&L proxy · configured vault scope',history.rows)+
         '<p class="sub">Each included vault has been reviewed for direct funding receipts from known protocol wallets. Outlined bars show partial coverage at end-of-day collateral marks. <a href="#trading/settlements">Full history and coverage →</a></p>');
 }
 function traderDailyStatusLabel(r){
     if(r.expected===null)return 'No valid daily row';
+    if(r.legacy)return 'Snapshot predates OC funding adjustments';
     if(r.value!==null)return r.zeroWithoutPrice?'Complete · '+r.zeroWithoutPrice+' exact-zero delta(s), no mark required':'All configured vaults priced';
     const counts=r.statusCounts;
     if(!counts||typeof counts!=='object'||Array.isArray(counts)||Object.values(counts).some(n=>!Number.isSafeInteger(n)||n<0)||Object.values(counts).reduce((a,b)=>a+b,0)!==r.expected)return 'Detailed reasons unavailable';
@@ -2747,8 +2759,8 @@ function dailyTraderCounterPanel(){
     if(!history)return panel('Daily vault PnL counter history','Completed UTC days · adjusted for known team and treasury funding.','<p class="sub">Historical counter data unavailable. Update Monitor and republish.</p>');
     return panel('Daily vault PnL counter history','Last '+days+' completed UTC days · funding-adjusted settlement proxy at end-observation USD marks.',
         selector('realizedHistoryPeriod',[['7','7 days'],['30','30 days']],String(days))+kpis(kpi('Fully priced days',fmt(history.fullDays,0)+' / '+days,'Configured vault scope'),kpi('Recovered boundary days',history.recoveredDays===null?'—':fmt(history.recoveredDays,0)+' / '+days,'Both endpoints from archive recovery'))+
-        realizedPnlWindowCards(history)+signedDailyFlowChart('Daily adjusted settlement · configured vault scope',history.rows)+realizedPnlCumulativePanel(history)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
-        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults OC reviewed','Vaults priced','Recovered pairs','Full-scope adjusted change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.reviewed,0)+' / '+fmt(r.expected,0),r.expected===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.recoveredPairs===null?'—':fmt(r.recoveredPairs,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
+        traderDailyFundingNotice(history)+realizedPnlWindowCards(history)+signedDailyFlowChart('Daily adjusted settlement · configured vault scope',history.rows)+realizedPnlCumulativePanel(history)+chartGroup(chart('Daily priced vault coverage',history.rows,'coverage',pct,null,86400000,false,100))+
+        researchDetails('trading/daily-settlement-evidence','Daily settlement coverage',()=>table(['day','Vaults observed','Vaults OC reviewed','Vaults priced','Recovered pairs','Full-scope adjusted change','Partial subtotal','Missing evidence'],[...history.rows].reverse(),r=>[esc(r.day),r.expected===null?'—':fmt(r.observed,0)+' / '+fmt(r.expected,0),r.reviewed===null?'—':fmt(r.reviewed,0)+' / '+fmt(r.expected,0),r.priced===null?'—':fmt(r.priced,0)+' / '+fmt(r.expected,0),r.recoveredPairs===null?'—':fmt(r.recoveredPairs,0)+' / '+fmt(r.expected,0),r.value===null?'—':colored(usd(r.value),r.value),r.partialValue===null?'—':colored(usd(r.partialValue),r.partialValue),esc(traderDailyStatusLabel(r))]))+
         '<p class="sub">Midnight pins may be approximated within 15 minutes. Each included vault requires a funding review. A verified zero adjusted change requires no collateral price. Outlined bars show partial vault subtotals.</p>');
 }
 function dailyOpenPnlPanel(){
