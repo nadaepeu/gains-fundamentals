@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='9.13';
+const DASHBOARD_VERSION='9.14';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -2122,14 +2122,19 @@ function basePolFeeSnapshot(positions,marks){
     const totals=Object.fromEntries(fields.map(f=>[f,Object.fromEntries(keys.map(k=>[k,rawRows.every(p=>p.raw[f][k]!==null)?rawRows.reduce((n,p)=>n+p.raw[f][k],0n):null]))]));
     return {rows:rawRows.map(p=>({id:p.id,...make(p.raw)})),...make(totals),covered:rawRows.filter(p=>keys.every(k=>p.raw.collectible[k]!==null)).length,expected:positions.length};
 }
-function basePolRangeText(r){
+function basePolRangeBounds(r){
     const b=r.price_range;
-    if(!b||b.quote_token!==provisionalBaseUsdc||![b.tick_lower,b.tick_upper,b.current_tick].every(t=>Number.isSafeInteger(t)&&Math.abs(t)<=887272)||b.tick_lower>=b.tick_upper||b.liquidity!==r.liquidity_raw)return '—';
+    if(!b||b.quote_token!==provisionalBaseUsdc||![b.tick_lower,b.tick_upper,b.current_tick].every(t=>Number.isSafeInteger(t)&&Math.abs(t)<=887272)||b.tick_lower>=b.tick_upper||b.liquidity!==r.liquidity_raw)return null;
     // USDC is token0 (6 decimals), GNS token1 (18); invert the tick price.
     const lo=1e12/Math.pow(1.0001,b.tick_upper),hi=1e12/Math.pow(1.0001,b.tick_lower),l=financialNonnegative(b.lower_quote_per_gns),h=financialNonnegative(b.upper_quote_per_gns);
-    if(!(l>0)||!(h>l)||Math.abs(l/lo-1)>1e-8||Math.abs(h/hi-1)>1e-8)return '—';
+    return l>0&&h>l&&Math.abs(l/lo-1)<=1e-8&&Math.abs(h/hi-1)<=1e-8?{lower:l,upper:h}:null;
+}
+function basePolRangeText(r){
+    const bounds=basePolRangeBounds(r);
+    if(!bounds)return '—';
+    const b=r.price_range;
     const price=v=>v<0.00001||v>=100000?v.toExponential(4):fmt(v,5);
-    return '<span title="'+esc(b.lower_quote_per_gns+' – '+b.upper_quote_per_gns+' USDC/GNS')+'">'+esc(price(l)+' – '+price(h))+'</span>';
+    return '<span title="'+esc(b.lower_quote_per_gns+' – '+b.upper_quote_per_gns+' USDC/GNS')+'">'+esc(price(bounds.lower)+' – '+price(bounds.upper))+'</span>';
 }
 function basePolEventProgress(e,ids){
     const rows=arr(e?.rows).filter(p=>ids.includes(p.id)&&p.status==='observed'),known=rows.length;
@@ -6035,7 +6040,8 @@ if(treasuryView==='liquidity'){
     const confirmed=liquidityWalletConfirmed(),combined=expandedPolPrincipalPanel(),expandedDepth=expandedPolDepthMap(data,2,'sell',selectedChain)!==null;
     const safeInventory=()=>polInventoryHistoryPanel(assetsPeriod,selectedChain)+polUsdcPanel(selectedChain)+overviewOwnershipHistory(assetsPeriod,'treasury/pol-ownership-history',true)+treasuryLpInventoryPanel(selectedChain)+researchDetails('treasury/pol-position-evidence','DEX positions, fee bounds & ranges',()=>panel('DEX positions','Assets are distinct tokens in each recorded LP position. Token amounts show position principal and collectibles, not whole-pool reserves.',table(['Chain / DEX','NFT','Pair','Assets','Position token amounts','Principal','Collectible','Total','Pool','Owner','Manager'],filtered(data.dex_positions),r=>[esc(chain(r.chain)+' / '+r.dex),nftLink(r),arr(r.tokens).map(t=>assetContractCell(r.chain,t.token,displayTokenSymbol(t.symbol||'Token'))).join(' / '),fmt(dexAssets(r),0),dexAmounts(r),vaultDollar(r.principal_usd),vaultDollar(r.collectible_usd),vaultDollar(r.total_usd),link(r.pool,'Pool'),link(r.owner,'Wallet'),link(r.manager,'Manager')]))+dexFeeBoundsPanel(filtered(data.dex_positions))+dexPositionRanges(filtered(data.dex_positions)));
     return heading+(confirmed?(combined||panel('POL health','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined principal unavailable. Safe-only figures are available in the reference below; missing Base evidence is not zero.</p>')):polHealthPanel())+
-        panel('POL history controls',confirmed?'Period applies to combined daily history and short-period collectible rates (hourly when available); network applies to depth and reference details. Combined health and token history cover all core networks.':'The period and network apply to token inventory history and position details. Ownership health is all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
+        panel('POL history controls',confirmed?'Period applies to combined daily history and short-period collectible rates (hourly when available). Network applies to pool ranges, depth and reference details. Combined health and token history cover all core networks.':'Network applies to pool ranges. Period and network apply to token inventory history and position details. Ownership health covers all core networks.',selector('assetsPeriod',periodOptions,assetsPeriod)+chooseChain())+
+        polPoolRangesPanel(data,selectedChain)+
         (confirmed?polCollectiblesPanel(data,assetsPeriod)+basePolPrincipalPanel(data)+basePolRetiredPanel(data)+basePolInventoryTimeline(data,assetsPeriod)+basePolNftHistoryPanel(data,assetsPeriod)+combinedPolInventoryHistoryPanel(data,assetsPeriod):'')+
         (expandedDepth?expandedPolDepthPanel(data,selectedChain)+expandedPolHistoryPanel(data,selectedChain,assetsPeriod):confirmed?panel('POL contribution to market depth','Configured Safe and confirmed Base liquidity wallet.','<p class="sub">Combined depth attribution unavailable. See the Safe-only reference; missing Base attribution is not zero.</p>'):polDepthPanel(selectedChain,assetsPeriod))+
         (confirmed?researchDetails('treasury/base-pol-evidence','Base liquidity wallet · position and balance evidence',()=>provisionalTreasurySummary(audit().valuation?.effective_supply_gns??supply().sum_effective_chain_supply,true)):'')+
@@ -7359,6 +7365,44 @@ function lpPriceText(v, dollar=false){
     return (dollar?'$':'')+f;
 }
 function lpFullRange(p){const lo=num(p.tick_lower),hi=num(p.tick_upper);return lo!==null&&hi!==null&&lo<=-887000&&hi>=887000;}
+function polPoolRangesPanel(d,chainFilter){
+    const safe=treasuryGnsLiquidity(d).rows;
+    const rows=safe.flatMap(({position:p,range})=>{
+        const gns=addressKey(arr(d.chains).find(c=>c.chain===p.chain)?.token);
+        const pool=addressKey(p.pool),tokens=arr(p.tokens);
+        if(!pool||!tokens.some(t=>addressKey(t.token)===gns))return [];
+        const quoteToken=tokens.find(t=>addressKey(t.token)!==gns),quoteAddress=addressKey(quoteToken.token);
+        const price=addressKey(p.price_range?.quote_token)===quoteAddress?p.price_range:null;
+        const lower=num(price?.lower_quote_per_gns),upper=num(price?.upper_quote_per_gns);
+        const quote=displayTokenSymbol(quoteToken.symbol||price?.quote_symbol||quoteAddress.slice(0,10)+'…');
+        return [{chain:p.chain,pool,quote,venue:p.dex,nft:nftLink(p),wallet:'Treasury Safe',price,bounds:lower>0&&upper>lower?{lower,upper}:null,status:range,block:p.block}];
+    });
+    const w=d?.aggregates?.provisional_treasury;
+    const safeBaseIds=new Set(safe.filter(({position:p})=>p.chain==='base'&&addressKey(p.manager)===provisionalBaseManager).map(({position:p})=>String(p.id).replace(/^0+(?=\d)/,'')));
+    if(chainFilter==='all'||chainFilter==='base'){
+        for(const p of basePolPrincipalRows(d)||[]){
+            if(safeBaseIds.has(p.id))continue;
+            const bounds=basePolRangeBounds(p);
+            rows.push({chain:'base',pool:p.pool,quote:'USDC',venue:'Uniswap V3',nft:basePolUniswapNftLink(p.id),wallet:'Base liquidity wallet',price:bounds?p.price_range:null,bounds,status:p.range_status,block:w.block});
+        }
+    }
+    const visible=rows.filter(r=>chainFilter==='all'||r.chain===chainFilter).sort((a,b)=>a.chain.localeCompare(b.chain)||a.pool.localeCompare(b.pool)||(a.bounds?.lower??Infinity)-(b.bounds?.lower??Infinity));
+    const funded=visible.filter(r=>r.status!=='empty'),empty=visible.filter(r=>r.status==='empty');
+    const view=positions=>table(['Network / pool','Position / wallet','Price range','Pool spot','Status'],positions,r=>{
+        const {price,bounds}=r,spot=num(price?.spot_quote_per_gns),unit=esc(r.quote)+'/GNS';
+        const status={in_range:'In range',out_of_range:'Out of range',below_range:'Out of range',above_range:'Out of range',empty:'No liquidity'}[r.status]||'Range status unavailable';
+        const side=status==='Out of range'&&bounds&&spot>0?(spot<bounds.lower?' · spot below':spot>bounds.upper?' · spot above':''):'';
+        const range=bounds?(lpFullRange(price)?'Full range':lpPriceText(bounds.lower)+' – '+lpPriceText(bounds.upper)+' '+unit):'Range unavailable';
+        const exact=bounds?' title="'+esc(price.lower_quote_per_gns+' – '+price.upper_quote_per_gns+' '+r.quote+'/GNS')+'"':'';
+        return [esc(chain(r.chain)+' · GNS/'+r.quote)+'<br><span class="sub">'+esc(r.venue)+' · '+addressLink(r.chain,r.pool,r.pool.slice(0,8)+'…'+r.pool.slice(-4))+'</span>',
+            r.nft+'<br><span class="sub">'+esc(r.wallet)+'</span>',
+            '<span'+exact+'>'+range+'</span>',
+            spot>0?lpPriceText(spot)+' '+unit+'<br><span class="sub">Block '+fmt(r.block,0)+'</span>':'—',esc(status+side)];
+    },'positions');
+    return panel('POL pool ranges','Each row shows one protocol-owned NFT range in quote tokens per GNS. The pool spot is from the position’s snapshot block.',
+        (funded.length?view(funded):'<p class="sub">'+(empty.length?'All identified positions on this selection are empty.':'No verified GNS liquidity positions for this network selection.')+'</p>')+
+        (empty.length?researchDetails('treasury/pol-empty-pool-ranges','Empty positions ('+empty.length+')',()=>view(empty)):''));
+}
 function dexPositionRanges(rows){
     const r=arr(rows).filter(x=>arr(x.tokens).some(t=>t.native_gns===true));
     if(!r.length)return '';

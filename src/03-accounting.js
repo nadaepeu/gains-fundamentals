@@ -1770,14 +1770,19 @@ function basePolFeeSnapshot(positions,marks){
     const totals=Object.fromEntries(fields.map(f=>[f,Object.fromEntries(keys.map(k=>[k,rawRows.every(p=>p.raw[f][k]!==null)?rawRows.reduce((n,p)=>n+p.raw[f][k],0n):null]))]));
     return {rows:rawRows.map(p=>({id:p.id,...make(p.raw)})),...make(totals),covered:rawRows.filter(p=>keys.every(k=>p.raw.collectible[k]!==null)).length,expected:positions.length};
 }
-function basePolRangeText(r){
+function basePolRangeBounds(r){
     const b=r.price_range;
-    if(!b||b.quote_token!==provisionalBaseUsdc||![b.tick_lower,b.tick_upper,b.current_tick].every(t=>Number.isSafeInteger(t)&&Math.abs(t)<=887272)||b.tick_lower>=b.tick_upper||b.liquidity!==r.liquidity_raw)return '—';
+    if(!b||b.quote_token!==provisionalBaseUsdc||![b.tick_lower,b.tick_upper,b.current_tick].every(t=>Number.isSafeInteger(t)&&Math.abs(t)<=887272)||b.tick_lower>=b.tick_upper||b.liquidity!==r.liquidity_raw)return null;
     // USDC is token0 (6 decimals), GNS token1 (18); invert the tick price.
     const lo=1e12/Math.pow(1.0001,b.tick_upper),hi=1e12/Math.pow(1.0001,b.tick_lower),l=financialNonnegative(b.lower_quote_per_gns),h=financialNonnegative(b.upper_quote_per_gns);
-    if(!(l>0)||!(h>l)||Math.abs(l/lo-1)>1e-8||Math.abs(h/hi-1)>1e-8)return '—';
+    return l>0&&h>l&&Math.abs(l/lo-1)<=1e-8&&Math.abs(h/hi-1)<=1e-8?{lower:l,upper:h}:null;
+}
+function basePolRangeText(r){
+    const bounds=basePolRangeBounds(r);
+    if(!bounds)return '—';
+    const b=r.price_range;
     const price=v=>v<0.00001||v>=100000?v.toExponential(4):fmt(v,5);
-    return '<span title="'+esc(b.lower_quote_per_gns+' – '+b.upper_quote_per_gns+' USDC/GNS')+'">'+esc(price(l)+' – '+price(h))+'</span>';
+    return '<span title="'+esc(b.lower_quote_per_gns+' – '+b.upper_quote_per_gns+' USDC/GNS')+'">'+esc(price(bounds.lower)+' – '+price(bounds.upper))+'</span>';
 }
 function basePolEventProgress(e,ids){
     const rows=arr(e?.rows).filter(p=>ids.includes(p.id)&&p.status==='observed'),known=rows.length;
