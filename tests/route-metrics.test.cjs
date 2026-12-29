@@ -49,14 +49,15 @@ const run=s=>vm.runInContext(s,ctx);
  const raw=await run('readCompleteMetrics(false,"news")'),partial=JSON.parse(raw),spec=partial.aggregates._publication_parts;
  assert.ok(spec.fields.length>0);assert.ok(!spec.fields.some(f=>f.key==='news'));assert.ok(spec.fields.some(f=>f.key==='position_risk'));
  for(const f of spec.fields)for(const p of f.parts)assert.ok(!loads.includes(p.file),p.file);
- const newsLoads=loads.slice();ctx.raw=raw;run('acceptMetrics(raw,true,"news");autoRefresh=false');
+ const newsCached=new Set(run('[...verifiedMetricsParts.keys()]'));ctx.raw=raw;run('acceptMetrics(raw,true,"news");autoRefresh=false');
  assert.equal(run('routeMetricsReady("news")'),true);assert.equal(run('routeMetricsReady("treasury")'),false);
  assert.equal(run('routeMetricsReady("trading")'),false);assert.equal(run('routeNeedsArchive("news")'),true);
  // The route guard must not paint missing required fields as absent data.
  run('location.hash="#trading";render()');assert.match(get('notice').textContent,/Loading required metrics/);
  run('showUpdate=()=>{};render=()=>{if(!routeMetricsReady(currentRoute()))throw Error("Partial render")};loadPublishedGovernance=async()=>false;loadDailyGovernance=async()=>false;checkUpdates=async()=>{}');
  loads.length=0;await run('load(false,false,"trading")');assert.equal(run('routeMetricsReady("trading")'),true);assert.equal(run('autoRefresh'),false);assert.ok(!loads.includes('metrics.json'),'pinned navigation must not fetch a newer core');
- assert.ok(!newsLoads.filter(f=>f.startsWith('metrics-part-')).some(f=>loads.includes(f)),'already verified pieces must not refetch');
+ const allParts=JSON.parse(run('acceptedMetricsCore')).aggregates._publication_parts.fields.flatMap(f=>f.parts);
+ assert.ok(!allParts.some(p=>newsCached.has(p.sha256+':'+p.bytes)&&loads.includes(p.file)),'resident verified content must not refetch');
  const fullExpected=await require('./metrics-fixture.cjs').readMetricsFixture(root);
  assert.equal(await run('ensureFullMetrics()'),true);assert.equal(run('overviewMetricsOnly'),false);assert.deepEqual(JSON.parse(run('loadedMetricsText')),fullExpected);
  // Compare rendered HTML for every view on each selective route. Sources loads everything.

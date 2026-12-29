@@ -2,6 +2,8 @@
 
 [Current priorities and verification criteria](CURRENT-WORK.md) · 17 December 2026
 
+- [x] v9.17: bounded route-metrics cache reuse (resident fragments survive concurrent eviction, same-content aliases share one load); pin the publication transport catalog for accepted split metrics and disclose memory-fragment cache diagnostics. Offline regression coverage; live deployment check remains pending.
+
 8.89 adds per-network team history with UTC dates and missing-day gaps. Check deployed mobile charts.
 
 - 8.77: Native chronological funding evidence for matched Base POL collection and direct mint payment receipts. Exact-unit validation, separate earlier-block scenario and same-block-inclusive maximum, receipt coverage and explicit unknowns. No proven reinvestment or added fee income.

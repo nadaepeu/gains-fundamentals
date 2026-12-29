@@ -10233,8 +10233,8 @@ function collectionRuntimePanel(){
         '<p class="sub">RPC calls are also counted as HTTP calls. Cumulative durations overlap; transport helpers do not include every external request. Full hourly stage timings (history, audit, backup and publication) remain local: <code>python3 src/runtime_status.py</code>.</p>');
 }
 function publicationTransferPanel(){
-    const disk=diskCacheDiagnostics(),r=renderTimingSummary(),t=publicationTransferStats(),size=v=>v===null?'—':fmt(v/1000000,2)+' MB';
-    return panel('Publication transfer diagnostics','Logical JSON remains checksum verified; immutable gzip chunks are reused by the browser. Resource Timing transfer sizes may be zero for cached responses. Compressed payload counts are not total HTTP wire bytes.',kpis(kpi('Logical publication',size(t.logical||null)),kpi('Unique compressed chunks',size(t.compressed),t.chunks+' chunks'),kpi('Resource Timing transfer',size(t.resourceTransfer),t.requests+' recorded requests'),kpi('Compressed responses',size(t.networkBytes)),kpi('Verified disk reuse',size(t.cacheBytes)),kpi('Decoded logical data',size(t.logicalBytes)),kpi('Raw fallbacks',fmt(t.rawFallbacks,0)),kpi('Worker chunks decoded',fmt(t.workerChunks,0)),kpi('Verified cache hits',fmt(disk.hits,0),disk.misses+' misses · '+disk.invalid+' invalid entries'),kpi('Pending cache writes',fmt(disk.pending,0),size(disk.pendingBytes)+(disk.disabled?' · timed out / disabled':'')),kpi('Logical text cache',size(publicTextCacheBytes()),publicResponseCache.size+' entries · conservative string estimate'),kpi('Previous render',r.last===null?'—':fmt(r.last,1)+' ms','Synchronous DOM work; excludes paint'),kpi('Median render',r.median===null?'—':fmt(r.median,1)+' ms',r.count+' recent renders in this tab')));
+    const disk=diskCacheDiagnostics(),parts=metricsPartCacheDiagnostics(),r=renderTimingSummary(),t=publicationTransferStats(),size=v=>v===null?'—':fmt(v/1000000,2)+' MB';
+    return panel('Publication transfer diagnostics','Logical JSON remains checksum verified; immutable gzip chunks are reused by the browser. Resource Timing transfer sizes may be zero for cached responses. Compressed payload counts are not total HTTP wire bytes.',kpis(kpi('Logical publication',size(t.logical||null)),kpi('Unique compressed chunks',size(t.compressed),t.chunks+' chunks'),kpi('Resource Timing transfer',size(t.resourceTransfer),t.requests+' recorded requests'),kpi('Compressed responses',size(t.networkBytes)),kpi('Verified disk reuse',size(t.cacheBytes)),kpi('Decoded logical data',size(t.logicalBytes)),kpi('Raw fallbacks',fmt(t.rawFallbacks,0)),kpi('Worker chunks decoded',fmt(t.workerChunks,0)),kpi('Verified cache hits',fmt(disk.hits,0),disk.misses+' misses · '+disk.invalid+' invalid entries'),kpi('Verified metric fragments',fmt(parts.entries,0),size(parts.bytes)+' · '+fmt(parts.evictions,0)+' evictions'),kpi('Metric fragment reuse',fmt(parts.hits,0),fmt(parts.residentHits,0)+' protected from eviction · '+fmt(parts.misses,0)+' loads'),kpi('Pending cache writes',fmt(disk.pending,0),size(disk.pendingBytes)+(disk.disabled?' · timed out / disabled':'')),kpi('Logical text cache',size(publicTextCacheBytes()),publicResponseCache.size+' entries · conservative string estimate'),kpi('Previous render',r.last===null?'—':fmt(r.last,1)+' ms','Synchronous DOM work; excludes paint'),kpi('Median render',r.median===null?'—':fmt(r.median,1)+' ms',r.count+' recent renders in this tab')));
 }
 function validPoolUniverseComparison(p){
     const validIds=v=>Array.isArray(v)&&v.every(k=>typeof k==='string'&&/^(arbitrum|base|polygon|megaeth|apechain)\/0x[0-9a-f]{40}$/.test(k))&&new Set(v).size===v.length;
@@ -12413,15 +12413,16 @@ function publicationTransferStats(){
     const timing=typeof performance!=='undefined'&&typeof performance.getEntriesByType==='function'?performance.getEntriesByType('resource').filter(r=>{try{const u=new URL(r.name);return u.origin===location.origin&&(isPublicDataset(u.pathname.split('/').at(-1))||/^public-chunk-[a-f0-9]{64}\.gz$/.test(u.pathname.split('/').at(-1))||u.pathname.endsWith('/publication.json'));}catch{return false;}}):[];
     return {logical:files.reduce((n,[,m])=>n+(Number.isSafeInteger(m.bytes)?m.bytes:0),0),compressed:unique.size?[...unique.values()].reduce((a,b)=>a+b,0):null,chunks:unique.size,resourceTransfer:timing.length?timing.reduce((n,r)=>n+(r.transferSize||0),0):null,requests:timing.length,...transportStats};
 }
-async function freshText(file,useManifest=false,expectedPart=null){
-    const cached=publicResponseCache.get(file),meta=publicationFiles[file],expected=meta?.sha256;
+async function freshText(file,useManifest=false,expectedPart=null,catalog=null){
+    const files=catalog?.files??publicationFiles,transport=catalog?.transport??publicationTransport;
+    const cached=publicResponseCache.get(file),meta=files[file],expected=meta?.sha256;
     if(useManifest&&expected&&cached?.sha256===expected)return cached.text;
     if(useManifest&&isPublicDataset(file)&&validDiskIdentity(expected,meta?.bytes)){
         const disk=await readDiskPublic(expected,meta.bytes);if(disk!==null){rememberPublicText(file,disk,expected);return disk;}
     }
     // Cache policy must not disable transport: large datasets have no raw URL in Pages.
-    const useTransport=(!expectedPart||expectedPart.sha256===expected&&expectedPart.bytes===meta?.bytes)&&transportSpec(meta,publicationTransport[file],file);
-    if(useTransport&&globalThis.crypto?.subtle&&typeof DecompressionStream==='function'&&typeof TextDecoder==='function'){try{return await transportText(file,meta,publicationTransport[file]);}catch{transportStats.rawFallbacks++;}}
+    const useTransport=(!expectedPart||expectedPart.sha256===expected&&expectedPart.bytes===meta?.bytes)&&transportSpec(meta,transport[file],file);
+    if(useTransport&&globalThis.crypto?.subtle&&typeof DecompressionStream==='function'&&typeof TextDecoder==='function'){try{return await transportText(file,meta,transport[file]);}catch{transportStats.rawFallbacks++;}}
     const sep=file.includes('?')?'&':'?';let r=await fetch(file+sep+'_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(file==='publication.json'?4000:20000)});if(!r.ok)throw Error('HTTP '+r.status);
     const raw=await r.text();
     if(useTransport&&globalThis.crypto?.subtle){const bytes=new TextEncoder().encode(raw);if(bytes.length!==meta.bytes||await sha256Text(bytes)!==expected)throw Error('Raw fallback checksum mismatch');}
@@ -12543,7 +12544,7 @@ function mayDeferMetrics(f,profile,core){
     if(f.key==='timelocks'&&!Array.isArray(core?.aggregates?.address_aliases?.rows)&&!arr(core?.aggregates?._publication_parts?.fields).some(f=>f.scope==='aggregates'&&f.key==='address_aliases'&&overviewProjection(f)&&Array.isArray(f.overview_v1.rows)))return false;
     return !required.includes(f.key);
 }
-let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedProjectionFields=new Set();
+let acceptedDeferredFields=[],acceptedMetricsCore=null,acceptedMetricsCatalog=null,acceptedProjectionFields=new Set();
 function metricsCoreFor(raw,profile){const cache=profile?overviewMetricsCache:splitMetricsCache;return cache?.full===raw?cache.core:raw;}
 function routeMetricsReady(route){if(route===currentRoute())route=metricsProfile(route);return local||!overviewMetricsOnly||acceptedDeferredFields.every(f=>mayDeferMetrics(f,route,data)&&(!profileProjection(f,route)||acceptedProjectionFields.has(f.scope+':'+f.key)));}
 const routeNeedsArchive=route=>route==='news'||route==='sources'&&!['collection','methods','wallets','markets','performance'].includes(sourceView)||route==='treasury'&&['fees','activity','previous-team','transactions'].includes(treasuryView)||route==='history'&&['wallet','vault'].includes(historyView)||route==='timelocks'&&timelockView==='contests';
@@ -12580,10 +12581,13 @@ let overviewMetricsOnly=false,overviewCoreText=null;
 // Cache only parts that passed the descriptor's byte and SHA-256 checks.
 // A content digest (not its numbered filename) identifies immutable content.
 const verifiedMetricsParts=new Map();let verifiedMetricsPartBytes=0;
+const METRICS_PART_CACHE_ENTRIES=128,METRICS_PART_CACHE_BYTES=24000000;
+const metricsPartCacheStats={hits:0,misses:0,evictions:0,residentHits:0};
+function metricsPartCacheDiagnostics(){return {...metricsPartCacheStats,entries:verifiedMetricsParts.size,bytes:verifiedMetricsPartBytes};}
 function rememberMetricsPart(key,piece,bytes){
     const old=verifiedMetricsParts.get(key);if(old)verifiedMetricsPartBytes-=old.bytes;
     verifiedMetricsParts.delete(key);verifiedMetricsParts.set(key,{piece,bytes});verifiedMetricsPartBytes+=bytes;
-    while(verifiedMetricsParts.size>128||verifiedMetricsPartBytes>24000000){const first=verifiedMetricsParts.keys().next().value;verifiedMetricsPartBytes-=verifiedMetricsParts.get(first).bytes;verifiedMetricsParts.delete(first);}
+    while(verifiedMetricsParts.size>METRICS_PART_CACHE_ENTRIES||verifiedMetricsPartBytes>METRICS_PART_CACHE_BYTES){const first=verifiedMetricsParts.keys().next().value;verifiedMetricsPartBytes-=verifiedMetricsParts.get(first).bytes;verifiedMetricsParts.delete(first);metricsPartCacheStats.evictions++;}
 }
 
 // Restore only the explicitly versioned split GNS coverage-key shorthand.
@@ -12600,7 +12604,11 @@ function expandMetricsCoverageDictionary(text,field){
     return text.replace(/("coverage_key":")~([0-9a-f]{12})(")/g,(_match,left,key,right)=>{if(!Object.hasOwn(dictionary,key))throw Error('Unknown coverage dictionary reference');return left+dictionary[key]+right;});
 }
 async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCore=null){
-    const raw=pinnedCore??await freshText('metrics.json',useManifest);
+    // Manifest updates replace the global maps. Keep the matching generation
+    // for the accepted split core, and capture a stable catalog for this read.
+    const catalog=pinnedCore!==null&&pinnedCore===acceptedMetricsCore&&acceptedMetricsCatalog
+        ?acceptedMetricsCatalog:{files:publicationFiles,transport:publicationTransport};
+    const raw=pinnedCore??await freshText('metrics.json',useManifest,null,catalog);
     const cache=overviewOnly?overviewMetricsCache:splitMetricsCache;
     if(useManifest&&cache?.core===raw&&(!overviewOnly||cache.profile===overviewOnly))return cache.full;
     const core=JSON.parse(raw),spec=core?.aggregates?._publication_parts;
@@ -12616,14 +12624,50 @@ async function readCompleteMetrics(useManifest=false,overviewOnly=false,pinnedCo
     const deferred=overviewOnly?spec.fields.filter(f=>mayDeferMetrics(f,overviewOnly,core)):[];
     const deferredFiles=new Set(deferred.flatMap(f=>f.parts.map(p=>p.file)));
     const selectedJobs=jobs.filter(p=>!deferredFiles.has(p.file));
-    const pieces=new Map();let cursor=0;
-    async function worker(){while(cursor<selectedJobs.length){const part=selectedJobs[cursor++],key=part.sha256+':'+part.bytes;const cached=useManifest?verifiedMetricsParts.get(key):null;if(cached){rememberMetricsPart(key,cached.piece,cached.bytes);pieces.set(part.file,cached.piece);continue;}let text=useManifest?await readDiskPublic(part.sha256,part.bytes):null;const diskHit=text!==null;if(!diskHit){text=await freshText(part.file,false,part);const bytes=new TextEncoder().encode(text);if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');if(await sha256Text(bytes)!==part.sha256)throw Error('Metrics part checksum mismatch');}const piece=JSON.parse(text);if(typeof piece!=='string')throw Error('Invalid metrics part content');if(!diskHit)void storeDiskPublic(part.sha256,part.bytes,text);rememberMetricsPart(key,piece,part.bytes);pieces.set(part.file,piece);}}
+    const pieces=new Map(),resident=new Map();let cursor=0;
+    // Keep references only to selected fragments resident at reconstruction
+    // start. A worker loading another fragment cannot evict them from this read.
+    const identity=part=>part.sha256+':'+part.bytes;
+    if(useManifest)for(const part of selectedJobs){const key=identity(part),cached=verifiedMetricsParts.get(key);if(cached)resident.set(key,cached);}
+    const inFlight=new Map();
+    async function verifiedPart(part,key){
+        let text=useManifest?await readDiskPublic(part.sha256,part.bytes):null;
+        const diskHit=text!==null;
+        if(!diskHit){
+            text=await freshText(part.file,false,part,catalog);
+            const bytes=new TextEncoder().encode(text);
+            if(bytes.length!==part.bytes)throw Error('Metrics part size mismatch');
+            if(await sha256Text(bytes)!==part.sha256)throw Error('Metrics part checksum mismatch');
+        }
+        const piece=JSON.parse(text);
+        if(typeof piece!=='string')throw Error('Invalid metrics part content');
+        if(!diskHit)void storeDiskPublic(part.sha256,part.bytes,text);
+        rememberMetricsPart(key,piece,part.bytes);
+        return piece;
+    }
+    async function worker(){
+        while(cursor<selectedJobs.length){
+            const part=selectedJobs[cursor++],key=identity(part);
+            const live=useManifest?verifiedMetricsParts.get(key):null;
+            const cached=resident.get(key)||live;
+            if(cached){
+                metricsPartCacheStats.hits++;if(!live)metricsPartCacheStats.residentHits++;
+                rememberMetricsPart(key,cached.piece,cached.bytes);
+                pieces.set(part.file,cached.piece);continue;
+            }
+            // Identical aliases in the same reconstruction share one verified
+            // operation; requests are scoped to this catalog, not mutable names.
+            let request=inFlight.get(key);
+            if(!request){metricsPartCacheStats.misses++;request=verifiedPart(part,key);inFlight.set(key,request);}
+            pieces.set(part.file,await request);
+        }
+    }
     await Promise.all(Array.from({length:Math.min(4,selectedJobs.length)},()=>worker()));
     const rootFields=rawObjectFields(raw),aggFields=rawObjectFields(rootFields.get('aggregates'));
     for(const f of spec.fields){if(deferred.includes(f)){const parent=f.scope==='root'?rootFields:aggFields;if(profileProjection(f,overviewOnly))parent.set(f.key,JSON.stringify(f.overview_v1));else if(f.scope==='aggregates')parent.delete(f.key);continue;}const text=expandMetricsCoverageDictionary(f.parts.map(p=>pieces.get(p.file)).join(''),f);JSON.parse(text);(f.scope==='root'?rootFields:aggFields).set(f.key,text);}
     if(deferred.length)aggFields.set('_publication_parts',JSON.stringify({schema:spec.schema,fields:deferred}));else aggFields.delete('_publication_parts');
     rootFields.set('aggregates',rawObjectText(aggFields));
-    const full=rawObjectText(rootFields);if(overviewOnly)overviewMetricsCache={core:raw,full,profile:overviewOnly};else splitMetricsCache={core:raw,full};return full;
+    const full=rawObjectText(rootFields);if(overviewOnly)overviewMetricsCache={core:raw,full,profile:overviewOnly,catalog};else splitMetricsCache={core:raw,full,catalog};return full;
 }
 
 function shouldRenderArchiveChange(route,view){return ['treasury','distribution','sources','trading','history','vaults','news'].includes(route)||route==='timelocks'&&view==='contests';}
@@ -12637,7 +12681,7 @@ function acceptMetrics(raw,allowOlder=false,allowOverview=false){
     const parsed=JSON.parse(raw),spec=parsed?.aggregates?._publication_parts;
     // Only the verified page loader may supply an incomplete publication.
     if(spec&&allowOverview){if(!Array.isArray(spec.fields)||!spec.fields.length||!spec.fields.every(f=>mayDeferMetrics(f,allowOverview,parsed)))throw Error('Unexpected deferred metrics');delete parsed.aggregates._publication_parts;}
-    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;acceptedMetricsCore=metricsCoreFor(raw,allowOverview);pruneMetricsReconstructionCaches(acceptedMetricsCore);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];acceptedProjectionFields=new Set(acceptedDeferredFields.filter(f=>profileProjection(f,allowOverview)).map(f=>f.scope+':'+f.key));overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
+    const next=validate(parsed);if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)<Date.parse(data.observed_at))throw Error('Older metrics response');if(!allowOlder&&data&&!local&&Date.parse(next.observed_at)>Date.now()+300000)throw Error('Future-dated metrics response');data=next;const nextCore=metricsCoreFor(raw,allowOverview),reconstruction=allowOverview?overviewMetricsCache:splitMetricsCache;acceptedMetricsCatalog=reconstruction?.full===raw?(reconstruction.catalog??null):nextCore===acceptedMetricsCore?acceptedMetricsCatalog:null;acceptedMetricsCore=nextCore;pruneMetricsReconstructionCaches(acceptedMetricsCore);overviewMetricsOnly=!!spec&&!!allowOverview;acceptedDeferredFields=overviewMetricsOnly?spec.fields:[];acceptedProjectionFields=new Set(acceptedDeferredFields.filter(f=>profileProjection(f,allowOverview)).map(f=>f.scope+':'+f.key));overviewCoreText=overviewMetricsOnly&&overviewMetricsCache?.full===raw?overviewMetricsCache.core:null;if(!overviewMetricsOnly)overviewMetricsCache=null;loadedMetricsText=raw;lastRefresh=new Date().toISOString();pendingData=false;refreshError='';versionLabel();}
 async function checkUpdates(){
     if(checking||loading||local||document.hidden)return;checking=true;const generation=sourceGeneration;
     try{await readPublicationManifest();if(local||loading||generation!==sourceGeneration)return;const route=currentRoute(),profile=metricsProfile(route);const [code,metrics]=await Promise.allSettled([freshText('version.json'),readCompleteMetrics(true,profile)]);if(local||loading||generation!==sourceGeneration||profile!==metricsProfile())return;lastChecked=new Date().toISOString();
@@ -12655,7 +12699,7 @@ async function load(manual=false,forceFull=false,requestedRoute=null){
         try{if(coldStart||manual)await readPublicationManifest();if(generation!==sourceGeneration)return;const preview=forceFull?false:startProfile;
             // Navigating reuses checksum-verified pieces from the accepted publication.
             // Use the accepted core, not a newer publication, for deferred navigation.
-            // If mutable part filenames have changed, checksum failure requires a refresh.
+            // Keep its transport catalog too. If old chunks disappeared, a refresh is required.
             let raw=await readCompleteMetrics(coldStart||manual||forceFull||!!requestedRoute,preview,(forceFull||requestedRoute)?(acceptedMetricsCore??overviewCoreText):null);if(generation!==sourceGeneration)return;const changed=raw!==loadedMetricsText||local;const wasReady=routeMetricsReady(currentRoute());if(changed||!wasReady)acceptMetrics(raw,local,preview);else{lastRefresh=new Date().toISOString();pendingData=false;refreshError='';}local=false;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}$('download').href='metrics.json';notice('');if(changed||!wasReady)render();else if(manual)updateStatus();if(manual)refreshFeedback=changed?'Published data loaded.':'Latest published data already loaded.';}
         catch(e){if(generation!==sourceGeneration)return;refreshError='Data refresh failed; retained data.';notice('Could not load metrics.json. '+e.message+' '+(data?(overviewMetricsOnly&&(forceFull||requestedRoute)?'Retaining the previous snapshot. Press Refresh to load the latest publication.':'Showing last loaded data.'):'Use Open JSON or run a local HTTP server.'));}
         // Finish the normal audit/archive load before starting an update check.
@@ -12748,7 +12792,7 @@ const themeNames=['dark','light','synthwave'],themeStorageKey='gf-theme-v3';let 
 function setTheme(name){currentTheme=themeNames.includes(name)?name:'dark';document.documentElement.style.colorScheme=currentTheme==='light'?'light':'dark';document.body.classList.remove('synthwave','dark');if(currentTheme!=='light')document.body.classList.add(currentTheme);$('theme').textContent=({synthwave:'Synthwave',dark:'Dark',light:'Light'})[currentTheme];$('theme').setAttribute('aria-label','Theme: '+currentTheme+'. Click to change');}
 try{setTheme(localStorage.getItem(themeStorageKey)||'dark')}catch{setTheme('dark')}
 $('theme').onclick=()=>{setTheme(themeNames[(themeNames.indexOf(currentTheme)+1)%themeNames.length]);try{localStorage.setItem(themeStorageKey,currentTheme)}catch{}};
-$('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const candidate=validate(JSON.parse(await f.text()));++sourceGeneration;++governanceRequest;++dailyMovementRequest;data=candidate;overviewMetricsOnly=false;acceptedDeferredFields=[];acceptedMetricsCore=null;overviewCoreText=null;pruneMetricsReconstructionCaches(null);loadedMetricsText=null;acceptedProjectionFields.clear();local=true;pendingRender=false;pendingData=false;pendingCode=false;advertisedVersion=null;codeUpdateWarning='';refreshFeedback='';showUpdate();versionLabel();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);$('download').href=objectUrl;notice('Viewing local JSON. Automatic refresh is disabled until Refresh is pressed.');render()}catch(err){notice(err.message)}e.target.value=''};
+$('upload').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const candidate=validate(JSON.parse(await f.text()));++sourceGeneration;++governanceRequest;++dailyMovementRequest;data=candidate;overviewMetricsOnly=false;acceptedDeferredFields=[];acceptedMetricsCore=null;acceptedMetricsCatalog=null;overviewCoreText=null;pruneMetricsReconstructionCaches(null);loadedMetricsText=null;acceptedProjectionFields.clear();local=true;pendingRender=false;pendingData=false;pendingCode=false;advertisedVersion=null;codeUpdateWarning='';refreshFeedback='';showUpdate();versionLabel();if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(f);$('download').href=objectUrl;notice('Viewing local JSON. Automatic refresh is disabled until Refresh is pressed.');render()}catch(err){notice(err.message)}e.target.value=''};
 window.addEventListener('hashchange',event=>{if(event.oldURL&&event.newURL&&event.oldURL===event.newURL)return;restoreViewHash();requestRouteMetrics();render();window.scrollTo(0,0);if(focusPageOnNavigation){focusPageOnNavigation=false;$('content').focus({preventScroll:true});}});setInterval(checkUpdates,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkUpdates();}});setInterval(updateStatus,60000);setInterval(maybeRefreshLiveVaults,30000);cleanDashboardLocation();restoreViewHash();showUpdate();load();
 
 document.addEventListener('click',e=>{const b=e.target.closest?.('button[data-flow-drill]');if(b)openProtocolFlowDrill(b.dataset.flowDrill);});
