@@ -9,7 +9,8 @@ const run=s=>vm.runInContext(s,ctx);
 run('data=validate(JSON.parse(JSON.stringify(snapshot)))');
 assert.match(run("distributionView='lending';distribution()"),/Silo Finance · GNS lending market/);
 assert.match(run("a().lending_markets={};distribution()"),/No verified current Silo market data/);
-assert.match(run('distribution()'),/No verified current Vibe custody observation/);
+// Explicitly simulate a missing Vibe dataset even when the publication contains it.
+assert.match(run('a().external_perp_markets={};distribution()'),/No verified current Vibe custody observation/);
 run(`a().external_perp_markets={vibe_gns:{latest:{token_pair_verified:true,chain_id:42161,address:VIBE_POOL_ADDRESS,status:'ok',block:537799141,timestamp:data.observed_at,gns_held:'843.106460990000000000',usdc_held:'0.000000',paused:false},history:[]}}`);
 assert.match(run('distribution()'),/Vibe Trading · GNS perpetual liquidity/);
 assert.match(run('distribution()'),/843\.106460990000000000/);
