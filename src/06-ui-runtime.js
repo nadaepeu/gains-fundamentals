@@ -314,12 +314,13 @@ function pageHealthRows(route,now=Date.now()){
         add('Treasury LP price ranges',positions.length>0&&ready.length===positions.length,ready.length+' / '+positions.length+' tracked GNS positions with pool spot and bounds. Not whole-pool liquidity coverage.');
     }
     if(route==='distribution'&&distributionView==='lending'){const m=ag.lending_markets?.silo_v1?.latest;add('Silo lending market',siloMarketVerified(m)&&m.status==='ok',siloMarketVerified(m)?'Pinned market observations; account-level positions not indexed.':m?.reason||'Not collected.',m?.timestamp);}
+    if(route==='distribution'&&['all','lending'].includes(distributionView)){const m=ag.external_perp_markets?.vibe_gns?.latest;add('Vibe GNS custody',vibeCustodyVerified(m)&&m.status==='ok',vibeCustodyVerified(m)?'Pinned custody only; trading and LP accounting not indexed.':m?.reason||'Not collected.',m?.timestamp);}
     if(route==='distribution'&&distributionView==='dex'){const ps=filtered(ag.gns_distribution?.dex_liquidity_ranges?.rows||[]),excluded=filtered(ag.gns_distribution?.dex_liquidity_ranges?.excluded||[]);const ticks=ps.filter(r=>r.profile_kind!=='constant_product');add('Pool-wide liquidity windows',ticks.length>0&&ticks.every(r=>r.status==='observed_window')&&!excluded.length,ticks.filter(r=>r.status==='observed_window').length+' / '+ticks.length+' supported tick/bin pools observed; '+ticks.filter(dexFullRange).length+' full range; '+excluded.length+' excluded. Constant-product reserve profiles separate.');}
     if(route==='overview'){const h=ag.gns_distribution?.identified_holdings;add('GNS holdings inventory',h?.complete_identified===true&&!!h.coverage_key,(h?.read_count??'?')+' / '+(h?.expected_count??'?')+' identified addresses read.',ag.gns_distribution?.observed_at||data.observed_at);}
     if(route==='distribution'&&!source.some(r=>r.dataset==='GNS holdings'))add('GNS address inventory',false,'Holdings coverage checks not published.');
     if(['overview','sources'].includes(route))for(const r of arr(ag.collection_integrity?.checks))add(r.check,r.status==='pass',r.detail);
     const ext=arr(ag.extended_source_health);
-    const extendedGroups=route==='sources'?['collection','nfts','vaults','dex','governance','lending']:route==='overview'?['collection']:[];
+    const extendedGroups=route==='sources'?['collection','nfts','vaults','dex','governance','lending','external_markets']:route==='overview'?['collection']:[];
     for(const r of ext.filter(r=>extendedGroups.includes(r.group)))rows.push({...r,freshness:sourceAgeState(r.observed_at,now)});
     if(route==='overview'&&!ext.some(r=>r.group==='collection'))add('Collection provenance',data.collection_version_status==='recorded','Raw collector version not independently recorded in legacy snapshots.');
     return rows;
@@ -552,7 +553,7 @@ function pruneMetricsReconstructionCaches(core){
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history','pair_volume_provider','daily_pair_volume']);
+const OVERVIEW_DEFERRED_FIELDS=new Set(['external_perp_markets','dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history','pair_volume_provider','daily_pair_volume']);
 // Page-wide (all tabs, filters and details) dependencies. Unknown fields and
 // root fields remain eager. Sources is deliberately a full audit view.
 const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history','trader_pnl_periods']);
@@ -560,7 +561,7 @@ const ROUTE_REQUIRED_FIELDS={
     overview:[...ROUTE_SPLIT_FIELDS].filter(k=>!OVERVIEW_DEFERRED_FIELDS.has(k)),
     treasury:['timelocks','gns_distribution','delisting_watch','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history'],
     supply:['legacy_nfts','gns_distribution','timelocks','supply_boundary_history'],
-    distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
+    distribution:['external_perp_markets','dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
     vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage','trader_pnl_periods'],
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news','pair_volume_provider','trader_pnl_periods','daily_pair_volume'],
     markets:['news','market_history','free_volume_history'],
@@ -581,10 +582,10 @@ const TAB_REQUIRED_FIELDS={
     'trading/coverage':['gns_distribution','position_risk','market_history','free_volume_history'],
     'vaults/accounting':['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage','trader_pnl_periods'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
-    'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
+    'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution','external_perp_markets'],
     'sources/collection':[], 'sources/methods':[], 'sources/wallets':[], 'sources/markets':[],
     'sources/history':['gns_distribution','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','trader_pnl_periods','dex_liquidity_history','dex_event_history','dex_swap_history'],
-    'distribution/all':['gns_distribution','delisting_watch'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
+    'distribution/all':['gns_distribution','delisting_watch','external_perp_markets'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
     'distribution/cex':['gns_distribution','delisting_watch','dex_liquidity_history'], 'distribution/staking':['gns_distribution'],
     'distribution/hourly':['gns_distribution'], 'distribution/vault':['gns_distribution','vault_coverage_history','vault_hourly_coverage'],
     'distribution/capital-migration':['gns_distribution','delisting_watch'],

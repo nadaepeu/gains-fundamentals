@@ -1,5 +1,5 @@
 'use strict';
-const DASHBOARD_VERSION='9.18';
+const DASHBOARD_VERSION='9.19';
 const METRICS_PARTS_SCHEMA = 1;
 const METRICS_COVERAGE_DICTIONARY_SCHEMA = 1;
 // All values are escaped; source links are limited to HTTPS. No remote scripts.
@@ -10522,7 +10522,39 @@ function siloMarketPanel(){
         (history.length?`<details class="holdings-detail"><summary>Daily lending observations (${history.length})</summary>${chart('Available GNS lending liquidity',history,r=>siloNumber(siloGnsAsset(r).available_liquidity),compactAmountLabel)}${chart('GNS utilization history',history,r=>siloNumber(siloGnsAsset(r).utilization_pct),pct)}${chart('GNS deposits history',history,r=>siloNumber(siloGnsAsset(r).total_deposits),fmt)}${chart('GNS debt history',history,r=>siloNumber(siloGnsAsset(r).borrowed),fmt)}${chart('Supply APY history',history,r=>siloNumber(siloGnsAsset(r).supply_apy_pct),pct)}${chart('Borrow APY history',history,r=>siloNumber(siloGnsAsset(r).borrow_apy_pct),pct)}${table(['day','GNS held','Deposited','Borrowed','Supply APY','Borrow APY'],history.slice(-30).reverse(),r=>[esc(r.day),vaultAmount(siloNumber(r.gns_held)===null?null:r.gns_held),vaultAmount(siloNumber(siloGnsAsset(r).total_deposits)===null?null:siloGnsAsset(r).total_deposits),vaultAmount(siloNumber(siloGnsAsset(r).borrowed)===null?null:siloGnsAsset(r).borrowed),siloRate(siloGnsAsset(r).supply_apy_pct),siloRate(siloGnsAsset(r).borrow_apy_pct)])}</details>`:'<p class="sub">No verified daily lending observations yet.</p>')+
         '<p class="sub">Deposit and withdrawal events, borrower rankings and liquidation exposure are not indexed.</p>');
 }
-const distributionTabs=[['all','Overview'],['staking','Direct staking & Earn'],['vault','Arbitrum / gGNS'],['cex','CEX'],['dex','DEX'],['comparison','CEX vs DEX'],['lending','Silo'],['delisting','Delisting watch'],['delisting-cex','CEX liquidity'],['delisting-dex','DEX liquidity'],['capital-migration','Capital migration']];
+const VIBE_POOL_ADDRESS='0xaadff8e4840098d4cccf6e267221190e7e832e7d';
+function vibeCustodyVerified(m){return m?.token_pair_verified===true&&m.chain_id===42161&&String(m.address).toLowerCase()===VIBE_POOL_ADDRESS&&['ok','partial'].includes(m.status);}
+function vibeProviderPanel(provider){
+    const m=provider?.latest||{}, valid=m.identity_verified===true&&m.chain_id===42161&&m.symbol_id===68&&String(m.token_address).toLowerCase()==='0x18c11fd286c5ec11c3b683caa813b77f5163a122'&&['ok','partial'].includes(m.status);
+    const v=valid?m.metrics||{}:{}, amount=k=>siloNumber(v[k]), rate=k=>num(v[k])===null?'—':pct(v[k]), count=k=>amount(k)===null?'—':fmt(v[k],0);
+    const history=arr(provider?.history).filter(r=>typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&r.day<=String(data.observed_at||'').slice(0,10));
+    const status=valid?('Provider report · '+dt(m.observed_at)+' · '+(m.status==='ok'?'All endpoints available':'Partial coverage')):'No current Vibe market API observation. Collect and publish Monitor v0.7.600 or newer.';
+    return '<h3>Vibe market activity</h3><p class="sub">'+esc(status)+'</p>'+
+        kpis(kpi('TVL (provider)',usd(amount('tvl_usd'))),kpi('30-day APY (provider)',rate('apy_30d_pct')),kpi('Lifetime APY (provider)',rate('apy_lifetime_pct')),kpi('24h volume',usd(amount('volume_24h_usd'))),kpi('Open interest',usd(amount('open_interest_usd'))),kpi('24h rewards',usd(amount('reward_24h_usd'))),kpi('30d rewards',usd(amount('reward_30d_usd'))),kpi('Lifetime rewards',usd(amount('reward_lifetime_usd'))),kpi('Max leverage',amount('max_leverage')===null?'—':count('max_leverage')+'×'),kpi('Buyback setting',rate('buyback_pct')),kpi('Active LPs',count('active_lps')),kpi('Market status',esc(v.market_status||'Unknown')))+
+        table(['Provider pool / trading metric','Reported value'],[
+            ['GNS in pool',compactAmountLabel(amount('pool_gns'))],['USDC in pool',vaultAmount(amount('pool_usdc')===null?null:v.pool_usdc)],
+            ['Available long liquidity (GNS)',compactAmountLabel(amount('available_long_gns'))],['Available short liquidity (GNS)',compactAmountLabel(amount('available_short_gns'))],
+            ['Long position value',usd(amount('long_value_usd'))],['Short position value',usd(amount('short_value_usd'))],
+            ['Funding rate · long (raw per epoch)',num(v.funding_long_raw)===null?'—':esc(v.funding_long_raw)],['Funding rate · short (raw per epoch)',num(v.funding_short_raw)===null?'—':esc(v.funding_short_raw)],
+            ['Funding epoch (seconds)',count('funding_epoch_seconds')],['Market locked',typeof v.locked==='boolean'?(v.locked?'Yes':'No'):'—']
+        ],r=>[esc(r[0]),r[1]])+
+        '<p class="sub">Provider APY values are reported percentages, not audited yields or promised returns. Buyback is the configured profit allocation, not executed buybacks. Funding is shown as the raw provider rate per epoch (not annualized). Provider pool balances are independent of pinned custody.</p>'+
+        (history.length?'<details class="holdings-detail"><summary>Provider market history ('+history.length+' UTC days)</summary>'+
+            chart('Vibe TVL',history,r=>siloNumber(r.tvl_usd),usd)+chart('Vibe daily trading volume',history,r=>siloNumber(r.volume_usd),usd)+chart('Vibe daily rewards',history,r=>siloNumber(r.reward_usd),usd)+chart('Vibe observed 30-day APY',history,r=>num(r.apy_30d_pct),pct)+
+            table(['UTC day','TVL','Volume','Rewards','30d APY','Max leverage','Buyback','Active LPs'],history.slice(-30).reverse(),r=>[esc(r.day),usd(siloNumber(r.tvl_usd)),usd(siloNumber(r.volume_usd)),usd(siloNumber(r.reward_usd)),num(r.apy_30d_pct)===null?'—':pct(r.apy_30d_pct),siloNumber(r.max_leverage)===null?'—':fmt(r.max_leverage,0)+'×',siloRate(r.buyback_pct),fmt(siloNumber(r.active_lps),0)])+'</details>':'<p class="sub">No provider history collected yet.</p>');
+}
+function vibeMarketPanel(){
+    const envelope=a().external_perp_markets?.vibe_gns||{},m=envelope.latest||{},valid=vibeCustodyVerified(m);
+    const held=valid?siloNumber(m.gns_held):null,usdc=valid?siloNumber(m.usdc_held):null;
+    const history=arr(envelope.history).filter(r=>typeof r.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)&&r.day<=String(data.observed_at||'').slice(0,10)&&siloNumber(r.gns_held)!==null&&siloNumber(r.usdc_held)!==null);
+    return panel('Vibe Trading · GNS perpetual liquidity','External perpetual-market custody, not Silo lending, staking or spot liquidity.',
+        `<p class="sub">Arbitrum · ${link('https://app.vibe.trading/pools/0x18c11FD286C5EC11c3b683Caa813B77f5163A122?from=discover','Market')} · ${addressLink('arbitrum',VIBE_POOL_ADDRESS,'Contract')}</p>`+
+        (!valid?callout('No verified current Vibe custody observation. Refresh and publish Monitor v0.7.599 or newer.'): `<p class="sub">${esc(dt(m.timestamp))} · block ${esc(m.block)} · ${m.status==='partial'?'Partial observation':'Token pair checked at pinned block'}</p>`)+
+        kpis(tokenKpi('GNS held in Vibe contract',held===null?null:m.gns_held),tokenKpi('USDC held in Vibe contract',usdc===null?null:m.usdc_held),kpi('Contract paused',valid&&typeof m.paused==='boolean'?(m.paused?'Yes':'No'):'—'))+
+        '<p class="sub">Contract source is not verified; token-pair getter and actual ERC-20 custody are checked on-chain. No LP entitlement, actual buybacks or withdrawal eligibility is inferred from custody. Balances are not added to identified GNS distribution totals.</p>'+
+        (history.length?`<details class="holdings-detail"><summary>Daily custody observations (${history.length})</summary>${chart('Vibe GNS custody',history,r=>siloNumber(r.gns_held),compactAmountLabel)}${table(['UTC day','GNS held','USDC held'],history.slice(-30).reverse(),r=>[esc(r.day),vaultAmount(r.gns_held),vaultAmount(r.usdc_held)])}</details>`:'<p class="sub">No complete daily custody observations yet.</p>')+vibeProviderPanel(envelope.provider));
+}
+const distributionTabs=[['all','Overview'],['staking','Direct staking & Earn'],['vault','Arbitrum / gGNS'],['cex','CEX'],['dex','DEX'],['comparison','CEX vs DEX'],['lending','Silo & Vibe'],['delisting','Delisting watch'],['delisting-cex','CEX liquidity'],['delisting-dex','DEX liquidity'],['capital-migration','Capital migration']];
 const stakingDistributionView=view=>['staking','vault'].includes(view);
 const distributionDomainLinks=(view=distributionView)=>{const group=stakingDistributionView(view)?'staking':['delisting','delisting-cex','delisting-dex','capital-migration'].includes(view)?'delisting':'all';return '<nav class="domain-links" aria-label="Liquidity and staking sections">'+[['all','Liquidity overview'],['staking','Staking'],['delisting','Exchange accessibility & delistings']].map(([key,label])=>`<a href="#distribution/${key}"${group===key?' aria-current="true" class="domain-active"':''}>${esc(label)}</a>`).join('')+'</nav>';};
 const distributionSectionTabs=view=>distributionDomainLinks(view)+sectionTabs('distribution-view',view,distributionTabs.filter(([k])=>!['delisting','delisting-cex','delisting-dex','capital-migration'].includes(k)&&stakingDistributionView(k)===stakingDistributionView(view)));
@@ -11118,9 +11150,9 @@ function gnsSpotMarketsOverview(){
     const silo=a().lending_markets?.silo_v1?.latest,valid=siloMarketVerified(silo),g=valid?siloGnsAsset(silo):{};
     const venueRows=spotOverviewRows(),depth=liveDepthSummary(venueRows).find(r=>r.band===Number(spotOverviewBand));
     const go=(route,label)=>`<p class="sub"><a href="#distribution/${route}">${label} →</a></p>`;
-    return head('GNS markets','Spot exchange trading, executable-depth estimates and Silo lending. Custody, staking and protocol ownership are separate accounting concepts.')+distributionSectionTabs('all')+
+    return head('GNS markets','Spot exchange trading, executable-depth estimates, Silo lending and Vibe perpetual custody. Custody, staking and protocol ownership are separate accounting concepts.')+distributionSectionTabs('all')+
         selector('spotOverviewBand',VENUE_DEPTH_BANDS.map(v=>[String(v),'±'+v+'%']),spotOverviewBand)+`<div class="spot-overview-grid">${spotOverviewCard('CEX',depth,d,w)}${spotOverviewCard('DEX',depth,d,w)}</div>`+spotOverviewShare(depth)+go('comparison','Compare CEX vs DEX in detail')+researchDetails('distribution/spot-volume','Spot volume and market coverage',()=>spotActivitySummary(d,w,'all','cex',coreRows('cex'),price,supply,true)+spotActivitySummary(d,w,'all','dex',coreRows('dex'),price,supply,true))+
-        panel('Silo Finance · GNS lending market','Arbitrum · lending balances and rates, not exchange liquidity.',kpis(tokenKpi('Available GNS liquidity',siloNumber(g.available_liquidity)),tokenKpi('GNS deposited',siloNumber(g.total_deposits)),tokenKpi('GNS borrowed',siloNumber(g.borrowed)),kpi('Supply APY',siloRate(g.supply_apy_pct)),kpi('Borrow APY',siloRate(g.borrow_apy_pct)),kpi('Utilization',siloRate(g.utilization_pct)))+(!valid?callout('No verified current Silo market data.'): `<p class="sub">${esc(dt(silo.timestamp))} · ${silo.status==='partial'?'Partial observation':'Observed'}</p>`))+go('lending','Explore Silo lending')+
+        panel('Silo Finance · GNS lending market','Arbitrum · lending balances and rates, not exchange liquidity.',kpis(tokenKpi('Available GNS liquidity',siloNumber(g.available_liquidity)),tokenKpi('GNS deposited',siloNumber(g.total_deposits)),tokenKpi('GNS borrowed',siloNumber(g.borrowed)),kpi('Supply APY',siloRate(g.supply_apy_pct)),kpi('Borrow APY',siloRate(g.borrow_apy_pct)),kpi('Utilization',siloRate(g.utilization_pct)))+(!valid?callout('No verified current Silo market data.'): `<p class="sub">${esc(dt(silo.timestamp))} · ${silo.status==='partial'?'Partial observation':'Observed'}</p>`))+go('lending','Explore Silo & Vibe')+vibeMarketPanel()+
         researchDetails('distribution/market-discovery','Market listings & missing address coverage',()=>spotDiscoveryPanel(d,'all','all'));
 }
 function delistingTabs(){return distributionDomainLinks()+sectionTabs('distribution-view',distributionView,[['delisting','Overview'],['delisting-cex','CEX liquidity'],['delisting-dex','DEX liquidity'],['capital-migration','Capital migration']]);}
@@ -11191,7 +11223,7 @@ function distribution(){
     if(distributionView==='comparison')return gnsSpotComparisonPage();
     if(distributionView==='dex')return dexMarketPage();
     if(distributionView==='hourly')return head('GNS markets','Comparable hourly balances and supply shares.')+distributionSectionTabs(distributionView)+'<p class="sub"><a href="#distribution/all">Back to GNS markets overview</a> · <a href="#overview">Daily holdings history</a></p>'+hourlyCustodyPanel()+researchDetails('distribution/holdings-evidence','Identified holdings and registry evidence',()=>identifiedHoldingsEvidencePanel());
-    if(distributionView==='lending')return head('GNS markets','GNS lending markets are separate from exchange liquidity and staking.')+distributionSectionTabs(distributionView)+siloMarketPanel();
+    if(distributionView==='lending')return head('GNS markets','External lending and perpetual-market custody are separate from spot exchange liquidity and staking.')+distributionSectionTabs(distributionView)+siloMarketPanel()+vibeMarketPanel();
     if(distributionView==='capital-migration')return head('Post-Delisting Capital Migration','Independent evidence of exchange funding, bridges and LP deployment.')+delistingTabs()+capitalMigrationPanel();
     if(['delisting','delisting-cex','delisting-dex'].includes(distributionView))return head('Delisting Watch','Independent liquidity and exchange event monitoring.')+delistingTabs()+delistingWatch();
     const d=a().gns_distribution||{}, rows=arr(d.rows), totals=arr(d.totals), core=totals.filter(t=>t.scope==='four_chains'), t=c=>core.find(r=>r.category===c)||{}, names={staking:'Staked GNS',legacy_staking:'GNS in legacy staking',vault:'GNS backing gGNS',cex:'Identified CEX wallets',dex:'Identified DEX pool balances',lending:'Lending markets'}, four=num(audit().four_chain_effective_supply),price=num(audit().valuation?.price_usd), p=v=>num(v)!==null&&four!==null&&four>0?Number(v)/four*100:null, val=v=>num(v)!==null&&price!==null?Number(v)*price:null;
@@ -12219,12 +12251,13 @@ function pageHealthRows(route,now=Date.now()){
         add('Treasury LP price ranges',positions.length>0&&ready.length===positions.length,ready.length+' / '+positions.length+' tracked GNS positions with pool spot and bounds. Not whole-pool liquidity coverage.');
     }
     if(route==='distribution'&&distributionView==='lending'){const m=ag.lending_markets?.silo_v1?.latest;add('Silo lending market',siloMarketVerified(m)&&m.status==='ok',siloMarketVerified(m)?'Pinned market observations; account-level positions not indexed.':m?.reason||'Not collected.',m?.timestamp);}
+    if(route==='distribution'&&['all','lending'].includes(distributionView)){const m=ag.external_perp_markets?.vibe_gns?.latest;add('Vibe GNS custody',vibeCustodyVerified(m)&&m.status==='ok',vibeCustodyVerified(m)?'Pinned custody only; trading and LP accounting not indexed.':m?.reason||'Not collected.',m?.timestamp);}
     if(route==='distribution'&&distributionView==='dex'){const ps=filtered(ag.gns_distribution?.dex_liquidity_ranges?.rows||[]),excluded=filtered(ag.gns_distribution?.dex_liquidity_ranges?.excluded||[]);const ticks=ps.filter(r=>r.profile_kind!=='constant_product');add('Pool-wide liquidity windows',ticks.length>0&&ticks.every(r=>r.status==='observed_window')&&!excluded.length,ticks.filter(r=>r.status==='observed_window').length+' / '+ticks.length+' supported tick/bin pools observed; '+ticks.filter(dexFullRange).length+' full range; '+excluded.length+' excluded. Constant-product reserve profiles separate.');}
     if(route==='overview'){const h=ag.gns_distribution?.identified_holdings;add('GNS holdings inventory',h?.complete_identified===true&&!!h.coverage_key,(h?.read_count??'?')+' / '+(h?.expected_count??'?')+' identified addresses read.',ag.gns_distribution?.observed_at||data.observed_at);}
     if(route==='distribution'&&!source.some(r=>r.dataset==='GNS holdings'))add('GNS address inventory',false,'Holdings coverage checks not published.');
     if(['overview','sources'].includes(route))for(const r of arr(ag.collection_integrity?.checks))add(r.check,r.status==='pass',r.detail);
     const ext=arr(ag.extended_source_health);
-    const extendedGroups=route==='sources'?['collection','nfts','vaults','dex','governance','lending']:route==='overview'?['collection']:[];
+    const extendedGroups=route==='sources'?['collection','nfts','vaults','dex','governance','lending','external_markets']:route==='overview'?['collection']:[];
     for(const r of ext.filter(r=>extendedGroups.includes(r.group)))rows.push({...r,freshness:sourceAgeState(r.observed_at,now)});
     if(route==='overview'&&!ext.some(r=>r.group==='collection'))add('Collection provenance',data.collection_version_status==='recorded','Raw collector version not independently recorded in legacy snapshots.');
     return rows;
@@ -12457,7 +12490,7 @@ function pruneMetricsReconstructionCaches(core){
 // Only datasets not used by the Overview renderer are deferred. Unknown fields
 // are eager by default so future publisher additions cannot silently disappear.
 // market_history is eager because Overview renders provider revenue history.
-const OVERVIEW_DEFERRED_FIELDS=new Set(['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history','pair_volume_provider','daily_pair_volume']);
+const OVERVIEW_DEFERRED_FIELDS=new Set(['external_perp_markets','dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','position_risk','timelocks','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history','pair_volume_provider','daily_pair_volume']);
 // Page-wide (all tabs, filters and details) dependencies. Unknown fields and
 // root fields remain eager. Sources is deliberately a full audit view.
 const ROUTE_SPLIT_FIELDS=new Set([...OVERVIEW_DEFERRED_FIELDS,'gns_distribution','delisting_watch','market_history','news','free_volume_history','trader_pnl_periods']);
@@ -12465,7 +12498,7 @@ const ROUTE_REQUIRED_FIELDS={
     overview:[...ROUTE_SPLIT_FIELDS].filter(k=>!OVERVIEW_DEFERRED_FIELDS.has(k)),
     treasury:['timelocks','gns_distribution','delisting_watch','treasury_composition_history','treasury_lp_history','pol_depth','expanded_custody_history','expanded_pol_history'],
     supply:['legacy_nfts','gns_distribution','timelocks','supply_boundary_history'],
-    distribution:['dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
+    distribution:['external_perp_markets','dex_liquidity_history','dex_event_history','dex_swap_history','dex_fee_history','gns_distribution','delisting_watch','news','timelocks','vault_coverage_history','vault_hourly_coverage'],
     vaults:['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage','trader_pnl_periods'],
     trading:['gns_distribution','position_risk','market_history','free_volume_history','news','pair_volume_provider','trader_pnl_periods','daily_pair_volume'],
     markets:['news','market_history','free_volume_history'],
@@ -12486,10 +12519,10 @@ const TAB_REQUIRED_FIELDS={
     'trading/coverage':['gns_distribution','position_risk','market_history','free_volume_history'],
     'vaults/accounting':['gns_distribution','timelocks','delisting_watch','vault_coverage_history','vault_hourly_coverage','trader_pnl_periods'],
     'vaults/locks':[], 'vaults/performance':['vault_coverage_history'], 'vaults/rewards':[],
-    'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution'],
+    'timelocks/contests':['news'], 'timelocks/proposals':['news'], 'distribution/lending':['gns_distribution','external_perp_markets'],
     'sources/collection':[], 'sources/methods':[], 'sources/wallets':[], 'sources/markets':[],
     'sources/history':['gns_distribution','legacy_nfts','vault_coverage_history','vault_hourly_coverage','supply_boundary_history','treasury_composition_history','treasury_lp_history','trader_pnl_periods','dex_liquidity_history','dex_event_history','dex_swap_history'],
-    'distribution/all':['gns_distribution','delisting_watch'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
+    'distribution/all':['gns_distribution','delisting_watch','external_perp_markets'], 'distribution/comparison':['gns_distribution','delisting_watch','dex_swap_history','dex_liquidity_history','dex_event_history','dex_fee_history'],
     'distribution/cex':['gns_distribution','delisting_watch','dex_liquidity_history'], 'distribution/staking':['gns_distribution'],
     'distribution/hourly':['gns_distribution'], 'distribution/vault':['gns_distribution','vault_coverage_history','vault_hourly_coverage'],
     'distribution/capital-migration':['gns_distribution','delisting_watch'],

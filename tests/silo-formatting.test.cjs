@@ -9,6 +9,25 @@ const run=s=>vm.runInContext(s,ctx);
 run('data=validate(JSON.parse(JSON.stringify(snapshot)))');
 assert.match(run("distributionView='lending';distribution()"),/Silo Finance · GNS lending market/);
 assert.match(run("a().lending_markets={};distribution()"),/No verified current Silo market data/);
+assert.match(run('distribution()'),/No verified current Vibe custody observation/);
+run(`a().external_perp_markets={vibe_gns:{latest:{token_pair_verified:true,chain_id:42161,address:VIBE_POOL_ADDRESS,status:'ok',block:537799141,timestamp:data.observed_at,gns_held:'843.106460990000000000',usdc_held:'0.000000',paused:false},history:[]}}`);
+assert.match(run('distribution()'),/Vibe Trading · GNS perpetual liquidity/);
+assert.match(run('distribution()'),/843\.106460990000000000/);
+assert.match(run('distribution()'),/not added to identified GNS distribution totals/);
+assert.match(run('distribution()'),/No current Vibe market API observation/);
+run(`a().external_perp_markets.vibe_gns.provider={latest:{identity_verified:true,chain_id:42161,symbol_id:68,token_address:'0x18c11fd286c5ec11c3b683caa813b77f5163a122',status:'ok',observed_at:data.observed_at,metrics:{tvl_usd:'138.353503402210365860',apy_30d_pct:'3.534228809229345654',open_interest_usd:'0',max_leverage:12,buyback_pct:75,active_lps:4,funding_long_raw:'-0.000000418569254185'}},history:[{day:String(data.observed_at).slice(0,10),tvl_usd:'138.35',volume_usd:'0',reward_usd:'0'}]}`);
+let vibeHtml=run('distribution()');
+for(const value of [/\$138\.35/,/3\.53%/,/12×/,/75%/,/\$0/,/Vibe market activity/,/Provider market history/,/-0\.000000418569254185/])assert.match(vibeHtml,value);
+run('a().external_perp_markets.vibe_gns.provider.latest.symbol_id=69');
+vibeHtml=run('distribution()');
+assert.match(vibeHtml,/No current Vibe market API observation/);
+assert.doesNotMatch(vibeHtml,/12×/);
+
+assert.match(run("distributionView='all';distribution()"),/Vibe Trading · GNS perpetual liquidity/);
+run("distributionView='lending';a().external_perp_markets.vibe_gns.latest.token_pair_verified=false");
+assert.match(run('distribution()'),/No verified current Vibe custody observation/);
+assert.doesNotMatch(run('distribution()'),/843\.106460990000000000/);
+
 run(`a().lending_markets={silo_v1:{latest:{market_identity_verified:true,chain_id:42161,address:SILO_MARKET_ADDRESS,status:'ok',block:531476134,timestamp:data.observed_at,gns_held:'1200000.123456789',assets:[{address:SILO_GNS_ADDRESS,symbol:'GNS',held:'1200000.123456789',total_deposits:'1500000',protected_deposits:'100000',borrowed:'300000',available_liquidity:'1200000',supply_apy_pct:'0.001',borrow_apy_pct:'3.4',utilization_pct:'20',max_ltv_pct:'50',liquidation_threshold_pct:'60',restriction:'active'},{address:'0x'+'1'.repeat(40),symbol:'USDC.e',borrowed:'12000',held:null}]},history:[]}};`);
 run(`a().gns_distribution={identified_holdings:{gns:'2000000',categories:[{key:'lending',gns:'1200000.123456789',expected_count:1,read_count:1}],complete_identified:true,read_count:1,expected_count:1},rows:[{category:'lending',chain:'arbitrum',address:SILO_MARKET_ADDRESS,status:'balance_read',balance_gns:'1200000.123456789'}],totals:[{scope:'four_chains',category:'lending',gns:'1200000.123456789'}]}`);
 let html=run('distribution()');assert.match(html,/Matches published custody balance/);assert.match(html,/title="1200000.123456789"/);assert.match(html,/1.2M/);assert.match(html,/USDC.e/);assert.match(html,/0.001%/);

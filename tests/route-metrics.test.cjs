@@ -12,6 +12,9 @@ const run=s=>vm.runInContext(s,ctx);
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"treasury_lp_history"},"treasury/liquidity",{})'),false,'POL history must be loaded on the POL tab even when the baseline lacks history');
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"pol_depth"},"treasury/liquidity",{})'),false,'POL depth attribution must load on its own tab');
  assert.equal(run('mayDeferMetrics({scope:"aggregates",key:"pol_depth"},"overview",{})'),true,'POL depth is deferred on overview');
+ for(const profile of ['distribution','distribution/all','distribution/lending','sources'])assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'external_perp_markets'},${JSON.stringify(profile)}, {})`),false,profile);
+ for(const profile of ['overview','distribution/cex','distribution/staking','trading'])assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'external_perp_markets'},${JSON.stringify(profile)}, {})`),true,profile);
+
  for(const profile of ['distribution/all','distribution/cex','distribution/staking','distribution/hourly','distribution/vault','distribution/capital-migration','distribution/delisting-cex'])assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'dex_swap_history'},${JSON.stringify(profile)}, {})`),true,profile);
  for(const profile of ['distribution/dex','distribution/comparison','distribution/delisting','distribution/delisting-dex','sources'])assert.equal(run(`mayDeferMetrics({scope:'aggregates',key:'dex_swap_history'},${JSON.stringify(profile)}, {})`),false,profile);
  // Trading overview can reuse verified summaries, but evidence tabs cannot.
