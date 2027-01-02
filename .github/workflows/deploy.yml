@@ -1,0 +1,177 @@
+name: Deploy Gains Fundamentals
+
+on:
+  push:
+    branches: [main, dashboard-publication]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.refs.outputs.source_sha }}
+      publication_sha: ${{ steps.refs.outputs.publication_sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Pin source and publication generation
+        id: refs
+        run: |
+          set -euo pipefail
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          status=0
+          result=$(git ls-remote --exit-code origin refs/heads/dashboard-publication) || status=$?
+          if [ "$status" = 2 ] && [ "$GITHUB_REF" != refs/heads/dashboard-publication ]; then
+            echo 'publication_sha=' >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 0 ]; then
+            sha=${result%%$'\t'*}
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            echo "publication_sha=$sha" >> "$GITHUB_OUTPUT"
+          else
+            echo 'Publication branch lookup failed' >&2
+            exit 1
+          fi
+  build:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+      dashboard_version: ${{ steps.version.outputs.value }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.source_sha }}
+      - name: Checkout pinned compact publication
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.publication_sha }}
+          path: .publication-input
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Overlay verified publication data
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        run: node scripts/overlay-publication.cjs .publication-input
+      - name: Verify dashboard source bundle
+        run: node scripts/build-app.cjs --check && node --check app.js
+      - name: Verify published data files and release markers
+        run: node scripts/verify-release.cjs
+      - name: Run dashboard regression tests
+        run: node scripts/test-release.cjs
+      - name: Prepare verified website (no development files)
+        run: node scripts/prepare-pages.cjs _site
+      - name: Record dashboard version
+        id: version
+        run: echo "value=$(node -p 'require("./version.json").dashboard_version')" >> "$GITHUB_OUTPUT"
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+      - name: Upload website
+        id: upload
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: "_site"
+          retention-days: 1
+
+  browser-smoke:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.source_sha }}
+      - name: Checkout pinned compact publication
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.publication_sha }}
+          path: .publication-input
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Overlay verified publication data
+        if: ${{ needs.resolve.outputs.publication_sha != '' }}
+        run: node scripts/overlay-publication.cjs .publication-input
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Chromium test runner
+        run: |
+          python --version
+          python -m pip install -r scripts/browser-requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Build the compact-only website for browser tests
+        run: node scripts/prepare-pages.cjs _site
+      - name: Browser smoke tests
+        env:
+          GF_SITE_DIR: _site
+        run: python scripts/browser-smoke.py
+      - name: Browser compact worker tests
+        if: ${{ !cancelled() }}
+        run: python scripts/browser-compact.py
+
+  deploy:
+    needs: [build, browser-smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for uploaded artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --paginate | jq -e --arg id "$ARTIFACT_ID" 'any(.artifacts[]; .name == "github-pages" and .expired == false and ($id == "" or (.id | tostring) == $id))' > /dev/null; then
+              echo "Pages artifact metadata is visible."
+              exit 0
+            fi
+            echo "Artifact not visible yet (attempt $attempt/12)."
+            sleep 10
+          done
+          echo "::error::Pages artifact metadata remained unavailable. Re-run all jobs."
+          exit 1
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v5
+      - name: Verify published dashboard version
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED: ${{ needs.build.outputs.dashboard_version }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            actual=$(curl -fsSL --max-time 15 "${PAGE_URL%/}/version.json?run=$GITHUB_RUN_ID&attempt=$attempt" | jq -er '.dashboard_version' || true)
+            if [ "$actual" = "$EXPECTED" ]; then
+              echo "Published dashboard version: $actual"
+              exit 0
+            fi
+            echo "Expected $EXPECTED, received ${actual:-unavailable} (attempt $attempt/12)."
+            sleep 10
+          done
+          echo "::error::Deployment reported success but public dashboard version did not match."
+          exit 1
